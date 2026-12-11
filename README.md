@@ -175,7 +175,7 @@ The objective is to establish a traceable publication process and reduce rework 
 | Raster Processing      | GDAL                         | Raster and imagery processing                         |
 | Point Cloud Processing | PDAL                         | LiDAR and point cloud processing                      |
 | GIS Editing            | QGIS                         | Spatial data editing and analysis                     |
-| File Storage           | S3-compatible object storage | Imagery, point clouds, and large datasets             |
+| File Storage           | File or object storage     | Imagery, point clouds, and large datasets             |
 | Background Processing  | Go                           | Reference ingestion, scheduled jobs, and integrations |
 | Specialized Processing | Python, where required       | Scientific and specialized geospatial workflows       |
 
@@ -196,7 +196,7 @@ The objective is to establish a traceable publication process and reduce rework 
 | Local Kubernetes    | kind                      | Future Kubernetes development and testing          |
 | Kubernetes          | K3s                       | Potential future orchestration platform            |
 | Authentication      | Clerk (temporary) → Okta  | Application identity and SSO                       |
-| Error Tracking      | Sentry                    | Application error tracking                         |
+| Production Monitoring | To be determined       | Observability and application error tracking       |
 | CAD Documents       | Autodesk Docs             | Access to relevant drawings and documents          |
 
 The technology stack represents the proposed implementation. Library selections, infrastructure requirements, and enterprise integration details will be documented through Architecture Decision Records (ADRs).
@@ -207,41 +207,9 @@ Atlas follows a modular, API-driven architecture maintained within a single repo
 
 The frontend, core API, background workers, and storage systems have distinct responsibilities and deployment boundaries.
 
-```text
-                       +----------------------+
-                       |    React Frontend    |
-                       |   Dashboard / Maps   |
-                       +-----------+----------+
-                                   |
-                             HTTP / REST
-                                   |
-                       +-----------v----------+
-                       |        Go API        |
-                       |  Application Logic   |
-                       |  Auth / Permissions  |
-                       +-----------+----------+
-                                   |
-                       +-----------v----------+
-                       |  PostgreSQL/PostGIS  |
-                       |                      |
-                       |    atlas database    |
-                       |  reference database  |
-                       +-----------+----------+
-                                   |
-                       +-----------v----------+
-                       |  Background Workers  |
-                       |   Go / GDAL / OGR    |
-                       | Specialized Workers  |
-                       +-----------+----------+
-                                   |
-                       +-----------v----------+
-                       |  External Services   |
-                       |  GIS / Procore /     |
-                       |  Object Storage      |
-                       +----------------------+
-```
+The React frontend communicates with the Go API over same-origin HTTP. The API and independently running Go workers access the databases through their own connections and exchange work through defined job contracts. Workers also interact with GIS providers, storage and approved enterprise services.
 
-The diagram represents logical responsibilities and data relationships rather than a required physical deployment arrangement.
+See the [architecture document](docs/architecture.md) for separate logical and deployment diagrams.
 
 ### Modular Architecture
 
@@ -266,7 +234,7 @@ The frontend communicates through a documented API rather than accessing applica
 
 Background workers execute independently of the API process and communicate using defined job contracts and controlled database and storage access.
 
-The API and Go workers may share internal packages within the same Go module while producing separate executables and container images.
+The API and Go workers will share the Go module and may share internal packages while producing separate executables and container images.
 
 These boundaries support independent deployment and scaling without introducing unnecessary microservice complexity.
 
@@ -396,7 +364,7 @@ The ingestion engine will support:
 
 - Configurable source definitions.
 - Federal and state-specific sources.
-- File downloads and remote GIS services.
+- File downloads, remote GIS services, and supported file-sharing sources.
 - Shared download caching.
 - Source availability and update checks.
 - Coordinate transformation to the established reference CRS.
@@ -892,7 +860,7 @@ ADRs document significant technology choices, the problems they address, alterna
 
 An accepted ADR records a decision at a point in time. It does not prevent future changes. Decisions may be superseded by new ADRs as requirements evolve.
 
-Relevant decisions from the original Atlas implementation will be reviewed and incorporated where they remain applicable.
+The [ADR index](docs/adr/README.md) maps the original decisions to the Go foundation. See [CONTRIBUTING.md](CONTRIBUTING.md) for development and review standards.
 
 ## Project Status
 
