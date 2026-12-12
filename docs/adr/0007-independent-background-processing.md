@@ -2,6 +2,7 @@
 
 - **Status** — Accepted
 - **Date** — 2026-12-10 (recorded)
+- **Amended** — 2026-12-11 (project owner approval in the ETL architecture brief)
 
 ## Context
 
@@ -13,11 +14,13 @@ Long-running work needs durable state, explicit ownership and release isolation.
 
 ## Considered Options
 
-API-owned tasks are easy to start but tied to API uptime. Independent processes isolate resource use and lifecycles.
+API-owned tasks tie execution to API uptime. Independent processes with a durable PostgreSQL queue isolate lifecycles and support transactional enqueue.
 
 ## Decision
 
-Execute long-running work in independent Go workers. The API validates requests and reports durable state. Define explicit, versioned job payloads and ownership.
+Use River backed by PostgreSQL for durable job execution in independent Go worker processes. The API validates submissions and reports persistent execution state. Use transactional job submission where the job and application writes share a database transaction. If placement prevents a common transaction, require a recoverable submission protocol before accepting work. Use versioned job payloads and explicit execution ownership.
+
+River manages execution infrastructure. Atlas owns ingestion history, progress, provenance, validation and publication outcomes.
 
 ## Positive Consequences
 
@@ -33,7 +36,9 @@ Require duplicate-execution protection, bounded retries, cancellation, deadlines
 
 ## Implementation Constraints
 
-Defer durable queue and scheduling implementations. Do not add queue tables through the foundation. Worker startup must not treat another live worker's jobs as abandoned.
+Enforce shared provider concurrency and request-rate budgets across worker instances under [ADR 0022](0022-provider-communication-rate-limiting-and-failure-recovery.md). Recover only abandoned work. Worker shutdown must stop claims and allow work to drain or recover safely. Keep worker deployments independent and ensure overlapping application and worker releases can handle queued and in-flight payload versions and shared schema changes.
+
+Implementation begins in the durable execution phase. River edition, database placement, queue topology and worker allocation remain [open](../open-decisions.md).
 
 ## References
 

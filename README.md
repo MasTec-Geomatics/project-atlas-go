@@ -141,6 +141,8 @@ The objective is to establish a traceable publication process and reduce rework 
 | Migrations            | Goose                       | Version-controlled SQL database migrations            |
 | API Specification     | OpenAPI                     | Documented API contracts                              |
 | API Code Generation   | oapi-codegen                | Go types and HTTP interfaces                          |
+| Durable Jobs          | River / PostgreSQL          | Persistent job execution for independent Go workers   |
+| Instrumentation      | OpenTelemetry               | Metrics, distributed tracing, and correlation          |
 | Logging               | log/slog                    | Structured application logging                        |
 | Testing               | Go testing / Testcontainers | Unit and integration testing                          |
 | Code Quality          | golangci-lint               | Static analysis and linting                           |
@@ -196,10 +198,14 @@ The objective is to establish a traceable publication process and reduce rework 
 | Local Kubernetes    | kind                      | Future Kubernetes development and testing          |
 | Kubernetes          | K3s                       | Potential future orchestration platform            |
 | Authentication      | Clerk (temporary) → Okta  | Application identity and SSO                       |
-| Production Monitoring | To be determined       | Observability and application error tracking       |
+| Telemetry Collection | Grafana Alloy             | Collect application and infrastructure telemetry   |
+| Centralized Logs    | Grafana Loki              | Log storage and querying                           |
+| Metrics             | Prometheus                | Metrics storage and querying                       |
+| Tracing             | Grafana Tempo             | Distributed trace storage and querying             |
+| Operations          | Grafana                   | Dashboards, investigation, and alerting            |
 | CAD Documents       | Autodesk Docs             | Access to relevant drawings and documents          |
 
-The technology stack represents the proposed implementation. Library selections, infrastructure requirements, and enterprise integration details will be documented through Architecture Decision Records (ADRs).
+The stack describes the Go target. Chi, pgx, sqlc, Goose and oapi-codegen remain proposed in the [ADR index](docs/adr/README.md). The accepted [observability stack](docs/adr/0023-observability-structured-logging-and-distributed-tracing.md) is part of the initial application foundation.
 
 ## Architecture
 
@@ -207,7 +213,7 @@ Atlas follows a modular, API-driven architecture maintained within a single repo
 
 The frontend, core API, background workers, and storage systems have distinct responsibilities and deployment boundaries.
 
-The React frontend communicates with the Go API over same-origin HTTP. The API and independently running Go workers access the databases through their own connections and exchange work through defined job contracts. Workers also interact with GIS providers, storage and approved enterprise services.
+The React frontend communicates with the Go API over same-origin HTTP. The API and independently running Go workers access the databases through their own connections and exchange work through versioned River jobs. Workers also interact with GIS providers, storage and approved enterprise services.
 
 See the [architecture document](docs/architecture.md) for separate logical and deployment diagrams.
 
@@ -242,7 +248,7 @@ These boundaries support independent deployment and scaling without introducing 
 
 OpenAPI will define the interface between the backend and frontend.
 
-The specification will be used to generate Go API interfaces and TypeScript clients through oapi-codegen and Orval.
+The specification will drive TypeScript client generation with Orval. The Go API interface generator is proposed in [ADR 0006](docs/adr/0006-openapi-contracts-and-code-generation.md).
 
 API changes must consider compatibility with existing clients, particularly when multiple application versions are running during deployment.
 
@@ -265,7 +271,7 @@ Planned worker responsibilities include:
 
 Go will be the primary language for background processing and orchestration.
 
-Specialized Python workers may be introduced where Python's geospatial or scientific libraries provide a practical advantage.
+Specialized Python workers may be introduced when justified by specific geospatial or scientific requirements.
 
 Background processing must support:
 
@@ -277,7 +283,7 @@ Background processing must support:
 - Graceful shutdown.
 - Recovery from interrupted processing.
 
-The durable job queue and scheduling implementation remain under evaluation.
+PostgreSQL-backed River will provide durable execution. Scheduling mechanics and River deployment details remain open. [Background processing decision](docs/adr/0007-independent-background-processing.md)
 
 ### Database
 
@@ -305,7 +311,7 @@ Database-level auditing must capture changes made through both the application a
 
 #### Reference Database
 
-The `reference` database provides GIS layers for the Risk Management and Estimating team, initially focusing on Texas.
+The `reference` database will provide GIS layers for the Risk Management and Estimating teams, initially focusing on Texas.
 
 Reference datasets include:
 
@@ -326,58 +332,14 @@ The reference database follows these principles:
 - Authorized maintainers manage dataset ingestion and refresh operations.
 - Source definitions and dataset metadata are maintained within the database.
 - State-based datasets use a `state` column rather than separate tables for every state.
-- Elevation rasters and other large raster datasets are maintained in object storage.
+- Elevation rasters and other large raster datasets will be maintained in file or object storage.
 - Dataset publication must be transactional to prevent incomplete data from becoming available to users.
 
 ### Reference Data Ingestion
 
-The Go implementation will preserve the established data-driven ingestion model from the original Atlas implementation.
+The planned reference subsystem is a configuration-driven geospatial ETL platform. Authorized maintainers will manage database-backed source definitions and revisions through the web. Reusable provider adapters will acquire data independently of spatial processing, and River workers will reuse persistent, verified artifacts across eligible runs. GDAL/OGR and PostGIS will prepare data for validation gates and transactional state-slice publication.
 
-Reference data ingestion will use GDAL/OGR for spatial transformations and PostgreSQL/PostGIS for staging, normalization, and publication.
-
-```text
-Source Definition
-       |
-       v
-Download / Remote Service
-       |
-       v
-Archive Extraction / Cache
-       |
-       v
-GDAL / OGR Processing
-       |
-       v
-PostGIS Staging Tables
-       |
-       v
-Validation / Normalization
-       |
-       v
-Transactional Publication
-       |
-       v
-Published Reference Layers
-```
-
-The ingestion engine will support:
-
-- Configurable source definitions.
-- Federal and state-specific sources.
-- File downloads, remote GIS services, and supported file-sharing sources.
-- Shared download caching.
-- Source availability and update checks.
-- Coordinate transformation to the established reference CRS.
-- Dynamic provider attribute handling.
-- State-specific spatial filtering.
-- Transactional replacement of published datasets.
-- Load history and progress tracking.
-- Controlled concurrency and cancellation.
-- Temporary file and staging table cleanup.
-
-The existing ingestion implementation and its tests will serve as functional references during development.
-
-Performance improvements will be evaluated through representative dataset benchmarks rather than assuming that a change in programming language alone will improve ingestion throughput.
+Atlas will expose status, history and diagnostics, with correlated logs and traces available in Grafana. Coverage will expand incrementally from Texas across the contiguous United States, incorporating federal, state, regional, county and licensed sources. The independent Python implementation and its tests provide compatibility evidence. [ETL architecture](docs/architecture.md#reference-ingestion-and-publication) · [ADR index](docs/adr/README.md)
 
 ## Containers and Deployment
 
@@ -398,7 +360,7 @@ Docker Compose will provide the initial deployment environment, with Kubernetes 
 
 Application services will produce independently deployable container images.
 
-PostgreSQL/PostGIS and persistent object storage will remain independent of the application release lifecycle.
+Databases, the River job store, persistent asset and acquisition artifact storage, and observability services will have lifecycles independent of application releases.
 
 ### Application Routing
 
@@ -417,36 +379,7 @@ This architecture avoids unnecessary cross-origin communication between the fron
 
 Pangolin and Newt will provide secure external connectivity to authorized development and demonstration environments.
 
-```text
-                    +----------------------+
-                    |        Users         |
-                    +-----------+----------+
-                                |
-                              HTTPS
-                                |
-                    +-----------v----------+
-                    |       Pangolin       |
-                    | TLS / Access Control |
-                    +-----------+----------+
-                                |
-                         Encrypted Tunnel
-                                |
-       +------------------------v------------------------+
-       |               Application Server               |
-       |                                                 |
-       |                      Newt                       |
-       |                       |                         |
-       |                    Traefik                      |
-       |                       |                         |
-       |           +-----------+-----------+             |
-       |           |                       |             |
-       |       Atlas Web               Atlas API         |
-       |                                   |             |
-       |                           Background Workers    |
-       +-----------------------------------+-------------+
-                                           |
-                                  PostgreSQL / PostGIS
-```
+See the [deployment diagram](docs/architecture.md#deployment-architecture) for the optional demonstration access path.
 
 Pangolin is an infrastructure-level access gateway, not a replacement for Atlas authentication and authorization.
 
@@ -461,21 +394,7 @@ Two application environments will temporarily operate alongside one another:
 - **Blue:** The currently active release.
 - **Green:** The candidate release.
 
-```text
-                         Traefik
-                            |
-                 +----------+----------+
-                 |                     |
-          Blue Environment      Green Environment
-          +---------------+     +---------------+
-          | Atlas Web     |     | Atlas Web     |
-          | Atlas API     |     | Atlas API     |
-          +-------+-------+     +-------+-------+
-                  |                     |
-                  +----------+----------+
-                             |
-                  PostgreSQL / PostGIS
-```
+See the [deployment architecture](docs/architecture.md#deployment-architecture) for the application slots, independently deployed ETL workers, persistent jobs and artifacts, and observability services.
 
 The deployment process will:
 
@@ -804,18 +723,20 @@ The roadmap separates the Go implementation and migration effort from the broade
 
 ### Implementation and Migration
 
-| Phase | Scope                                                                        | Status      |
-| ----- | ---------------------------------------------------------------------------- | ----------- |
-| 1     | Repository setup and architecture decisions                                  | In progress |
-| 2     | Docker, Doppler, Just, and local PostGIS infrastructure                      | Planned     |
-| 3     | Go application foundation, configuration, logging, and database connectivity | Planned     |
-| 4     | Database schemas, SQL migrations, and API contracts                          | Planned     |
-| 5     | Reference database API and source management                                 | Planned     |
-| 6     | Reference ingestion engine and independent background processing             | Planned     |
-| 7     | Existing React frontend integration                                          | Planned     |
-| 8     | CI/CD, container registry, and demonstration deployment                      | Planned     |
-| 9     | Blue/green deployment and rollback validation                                | Planned     |
-| 10    | Feature parity, performance benchmarking, and transition                     | Planned     |
+Architecture documentation is in progress. The proposed development sequence is a planning guide. Each subsystem will ship with observability instrumentation from its first implementation.
+
+1. Application and observability foundation
+2. Durable job execution
+3. Source registry and configuration revision management
+4. Administrative API and web interfaces
+5. Acquisition adapters and artifact storage
+6. Spatial transformation and staging
+7. Validation and transactional publication
+8. Source health monitoring and scheduling
+9. Existing source migration and compatibility verification
+10. Incremental Lower 48 expansion
+
+See the [open-decisions register](docs/open-decisions.md) for dependencies.
 
 The original Python/FastAPI implementation will remain independent throughout development.
 
@@ -844,7 +765,6 @@ The roadmap is directional rather than a fixed implementation schedule. Prioriti
 
 Planned after MVP. Not yet scheduled.
 
-- **Nationwide reference data:** Expand existing reference layers to additional states.
 - **Licensed reference data:** Integrate approved commercial datasets, including potential Regrid parcel data.
 - **Scheduling view:** Calendar and Gantt views of tasks, including critical path calculations.
 - **Resource loading:** Visualize employee workload across project schedules.

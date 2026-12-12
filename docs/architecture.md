@@ -14,11 +14,11 @@ flowchart LR
     API -->|"Verify identity"| IdP
     API --> Atlas[("atlas")]
     API --> Reference[("reference")]
-    API <-->|"Versioned jobs and status"| Jobs["Durable processing boundary"]
+    API <-->|"Versioned jobs and status"| Jobs[("River backed by PostgreSQL")]
     Worker["Independent Go workers"] <-->|"Claim and report"| Jobs
     Worker --> Atlas
     Worker --> Reference
-    Worker -->|"GDAL / OGR"| Providers["GIS data providers"]
+    Worker -->|"Provider adapters"| Providers["GIS data providers"]
     Worker --> Assets["Restricted file or object storage"]
     Worker --> Corporate["Approved enterprise interfaces"]
     API --> Assets
@@ -29,13 +29,13 @@ flowchart LR
     QGIS -->|"Authorized operational edits"| Atlas
 ```
 
-The processing boundary denotes a contract and ownership requirement. Its persistence and scheduling design is deferred.
+River provides persistent job execution. See the [open-decisions register](open-decisions.md) for database placement, queue topology and other unresolved implementation choices.
 
 ### Application boundaries
 
 - **Web** owns presentation, navigation, mapping and browser-only state. TanStack Query manages server state and Orval supplies typed HTTP calls. [Frontend decision](adr/0003-react-and-typescript-frontend.md)
 - **API** is a modular monolith with domains for projects, tasks, users and permissions, reference, survey and standards, datasets, deliverables and integrations. Transport and application rules have distinct responsibilities. The API validates inputs, enforces permissions and reports background job status. [Monorepo decision](adr/0001-modular-monorepo-architecture.md)
-- **Workers** share the Go module and reusable domain logic with the API. Each executable has its own process lifetime, dependencies, credentials and resource limits. Jobs require persistent state, explicit execution ownership, cancellation, deadlines, bounded retries, recovery and graceful shutdown. [Background processing decision](adr/0007-independent-background-processing.md)
+- **Workers** share the Go module and reusable domain logic with the API. Each executable has its own process lifetime, dependencies, credentials and resource limits. River handles durable execution, and Atlas owns domain history and outcomes. [Background processing decision](adr/0007-independent-background-processing.md)
 
 A version-controlled OpenAPI specification will drive both Go interfaces and TypeScript clients. Preserve published methods, paths, payloads, status codes, streaming behavior and operation IDs where consumers rely on them. Business paths use `/api/v1` and process health remains at `/api/health`. Compatibility applies both at cutover and during overlapping releases. [Contract decision](adr/0006-openapi-contracts-and-code-generation.md)
 
@@ -62,17 +62,106 @@ Large imagery, raster and point-cloud assets live in file or object storage. Pos
 
 ### Reference ingestion and publication
 
-1. Preserve the batch `POST /api/v1/reference/loads` contract. Validate the complete layer/state request before accepting any of its pairs. Persist accepted runs before returning `202`. Return `422` for invalid batches, conflicting modes or active duplicates. Plan from one source snapshot. Prefer enabled state sources over federal fallback and honor explicit federal-only requests, including all-states requests. Federal-only success replaces that state's existing rows even when previously sourced from a state provider.
-2. Acquire files, supported shares or GIS services under shared and per-host limits. Reuse verified cached downloads, safely extract archives, and bound retries, subprocess execution and database operations by the job deadline. Load state outlines ahead of dependent work.
-3. Stage with GDAL/OGR and transform to the target CRS. Use configured filters and state clipping where needed. Validate layer names, identifiers, geometry and fields before writing. Preserve supported source attributes and add dynamic columns under publication controls. Use full-detail Census boundaries for states, counties and places. Census places can straddle county lines.
-4. Serialize publication for the layer. Within one transaction, replace only the state's rows, maintain its view, and persist success and row count. Failed or canceled publication preserves the previous committed slice. Reconcile an ambiguous commit against persisted state before retrying.
-5. Report queued, running, failed, canceled and successful work with progress and source lineage. Preserve run-level cancellation and the source-check endpoints’ newline-delimited JSON event stream where existing clients depend on it. Clean staging and temporary resources, retaining reusable failed-load downloads under the cache policy. Check versions separately from loads. Update notices must match the effective retrieval settings, installed version and federal-only mode. Older or unverified observations must not overwrite current results. Keep the newest outcome for each load mode visible independently.
+Atlas will use a configuration-driven ETL platform for authoritative federal, state, regional, county and licensed datasets across the contiguous United States. The [reference model](adr/0017-reference-database-architecture.md) defines the registry and state-selection rules. [Provider adapters](adr/0021-configuration-driven-etl-and-provider-adapters.md) resolve supported source configurations into stage inputs. [Provider policy](adr/0022-provider-communication-rate-limiting-and-failure-recovery.md) governs native Go HTTP acquisition before spatial processing.
 
-[Ingestion decision](adr/0018-reference-data-ingestion-and-transactional-publication.md) · [State and boundary design](adr/0017-reference-database-architecture.md)
+```mermaid
+flowchart LR
+    Admin["React administration"] --> API["Go API"]
+    API <-->|"Manage revisions and report runs"| Registry[("Reference source configuration registry")]
+    API -->|"Submit versioned jobs"| Jobs[("River backed by PostgreSQL")]
+    Jobs -->|"Claim jobs"| Worker["Independent Go ETL workers"]
+    Worker --> Adapter["Reusable provider adapters"]
+    Adapter <-->|"Go-controlled acquisition"| Providers["External sources"]
+    Adapter -->|"Persist or reuse verified inputs"| Artifact[("Persistent acquisition artifacts")]
+    Artifact --> GDAL["GDAL/OGR spatial processing"]
+    GDAL --> Stage[("PostGIS staging")]
+    Stage --> Gate["Validation gate"]
+    Gate -->|"Pass"| Publish["Transactional state-slice publication"]
+    Publish --> Published[("Published reference layers and views")]
+    Published -->|"Read-only over verified TLS"| QGIS["Individual QGIS readers"]
+```
+
+The following sequence depicts the target behavior. The job store's physical placement is open. Job and run persistence must be coordinated before acceptance under [ADR 0007](adr/0007-independent-background-processing.md). The authoritative publication outcome commits inside the reference database transaction under [ADR 0018](adr/0018-reference-data-ingestion-and-transactional-publication.md).
+
+```mermaid
+sequenceDiagram
+    actor Admin as Administrator
+    participant API as Go API
+    participant Ref as Reference registry and run history
+    participant River as River and PostgreSQL
+    participant Worker as Go ETL worker
+    participant Store as Acquisition artifact storage
+    participant DB as PostGIS in the reference database
+    Admin->>API: Submit a load
+    API->>API: Validate complete request and permissions
+    alt Invalid or conflicting request
+        API-->>Admin: Reject request
+    else Valid request
+        API->>Ref: Resolve effective sources and persist run snapshot
+        API->>River: Persist job coordinated with run records
+        API-->>Admin: Accept with run identifiers
+        Worker->>River: Claim durable job
+        Worker->>Ref: Read immutable run snapshot
+        Worker->>Worker: Enforce shared policy and acquire through adapter if needed
+        Worker->>Store: Persist newly acquired or read existing artifact
+        Worker->>Worker: Verify completeness and artifact integrity
+        alt Acquisition or verification fails
+            Worker->>Ref: Record failure and preserve previous slice
+        else Verified artifact
+            Worker->>DB: Transform with GDAL/OGR and stage in PostGIS
+            Worker->>Worker: Evaluate validation gate
+            alt Transformation, staging or validation fails
+                Worker->>Ref: Record failure and preserve previous slice
+            else Validation passes
+                Worker->>DB: Commit state slice, views, provenance and outcome atomically
+                alt Commit confirmed
+                    Worker->>Ref: Report committed execution outcome
+                else Rollback confirmed
+                    Worker->>Ref: Record outcome and preserve previous slice
+                else Commit outcome uncertain
+                    Worker->>DB: Reconcile against authoritative publication outcome
+                    Worker->>Ref: Report verified outcome or retain unresolved status
+                end
+            end
+        end
+        Note over Worker,Ref: Persist stage progress throughout execution
+        Admin->>API: Query progress and diagnostics during or after execution
+        API->>Ref: Read run and stage outcomes
+        API-->>Admin: Status, diagnostics and authorized Grafana links
+    end
+```
+
+Retain the batch `POST /api/v1/reference/loads` compatibility baseline. The Python API validates the entire batch before acceptance, records queued runs before returning `202` and uses `422` for invalid batches, conflicting modes or active duplicates. Preserve run cancellation and the source-check newline-delimited JSON stream where clients depend on it. Federal-only success replaces the selected state's rows even if they previously came from a state provider. Readers retain access to the prior committed slice through failed acquisition or validation and confirmed publication rollback.
+
+Reuse verified acquisition artifacts across recovery attempts under the [artifact lifecycle](adr/0020-geospatial-file-and-object-storage.md). Apply [validation and schema policies](adr/0024-dataset-validation-and-schema-management.md) before replacing a state slice. [Source lifecycle](adr/0025-source-lifecycle-health-monitoring-and-scheduling.md) governs monitoring and authorized refresh. [Reference administration](adr/0026-reference-administration-security-and-configuration-auditing.md) governs web control, RBAC and auditing.
+
+### Observability
+
+Start instrumentation with the application foundation and deliver it with each subsystem. [ADR 0023](adr/0023-observability-structured-logging-and-distributed-tracing.md) owns telemetry, dashboard and investigation requirements. Atlas persists execution progress and provenance and provides authorized correlation links for detailed investigation.
+
+```mermaid
+flowchart LR
+    API["Go API"] --> OTel["OpenTelemetry instrumentation"]
+    Workers["Independent Go workers"] --> OTel
+    API --> Logs["Structured JSON application logs via log/slog"]
+    Workers --> Logs
+    API -. "Correlation context through River jobs" .-> Workers
+    OTel --> Alloy["Grafana Alloy"]
+    Logs --> Alloy
+    Infra["Infrastructure and database telemetry"] --> Alloy
+    Alloy --> Loki[("Grafana Loki")]
+    Alloy --> Prom[("Prometheus")]
+    Alloy --> Tempo[("Grafana Tempo")]
+    Loki --> Grafana["Grafana dashboards and investigation"]
+    Prom --> Grafana
+    Tempo --> Grafana
+    Web["Authorized Atlas administration"] -->|"Run status and correlation context"| API
+    Web -. "Authorized links to correlated logs and traces" .-> Grafana
+```
 
 ### Database design evidence
 
-The [Atlas DBML](atlas-db.dbml) and [reference DBML](reference-db.dbml) are byte-for-byte snapshots from the original checkout at `d3d4764`. ADR numbers inside those files refer to the original repository. The original migrations are authoritative for migrated schema. Loader-created objects are evidenced separately by the source and tests. Review both before authoring a Go migration baseline.
+The [Atlas DBML](atlas-db.dbml) and [reference DBML](reference-db.dbml) are historical design snapshots from the original checkout at `d3d4764`. The proposed Go physical schema remains open. The accepted logical target, including its entities and relationships, is in [ADR 0017](adr/0017-reference-database-architecture.md). ADR numbers inside those files refer to the original repository. The original migrations are authoritative for migrated schema. Loader-created objects are evidenced separately by the source and tests. Review both before authoring a Go migration baseline.
 
 | Area | Verified difference or limitation |
 | --- | --- |
@@ -81,8 +170,11 @@ The [Atlas DBML](atlas-db.dbml) and [reference DBML](reference-db.dbml) are byte
 | Load status | The DBML lists running, succeeded and failed. Migration `3c4c45f04d7e` also allows queued and canceled. |
 | Layer tables and views | The DBML depicts subject layer columns and indexes. The loader creates publication tables and state views and adds provider columns at runtime. New tables use an identity, a required state, generic EPSG:4326 geometry, a state index and a GiST index. The historical DBML includes narrower geometry types and layer-specific uniqueness rules that this runtime creation path does not generally install. Alembic establishes schemas, grants, bookkeeping, layer styles and raster metadata. The source catalog seeds layers beyond the DBML examples. Runtime layer layouts cannot be verified solely from migration files. |
 | Access scope | Original reference migrations also grant readers access to bookkeeping tables and schema usage in staging. They grant broad DML to maintainers on subject schemas. The Go target requires least-privilege access to published data. Review grants before any compatibility baseline, preserving explicit maintainer style access and documenting any intentional changes. |
+| Source fingerprints and historical provenance | Revisions `2d738f74cc39` and `41b8ac9e6d30` add source signatures to runs and checks, `53cae0c14fb7` adds retrieval-only comparison and translates verifiable stored signatures, and `79a3bf15c84e` records installed version information for checks. Historical signatures provide retrieval-equivalence evidence. Full historical configuration is available only where separately recorded. The target links immutable run snapshots, stage inputs and outputs, and publication provenance. Preserve verified history and identify legacy gaps during migration. |
 
-## Physical deployment topology
+The Go baseline must reconcile the historical designs, migrated schema and objects generated by the Python loader. Physical tables, keys, grants, indexes, view generation, dynamic attribute representation and the migration strategy remain open. No proposed physical DBML is needed to express the logical model.
+
+## Deployment architecture
 
 ```mermaid
 flowchart TB
@@ -90,14 +182,28 @@ flowchart TB
     External["Authorized external demo access"] --> Tunnel["Pangolin / Newt"]
     Tunnel --> Ingress
     subgraph Env["One environment"]
-        Ingress --> Blue["Blue web and API services"]
-        Ingress -. "Inactive or candidate route" .-> Green["Green web and API services"]
-        Blue --> Data[("Persistent PostgreSQL / PostGIS")]
+        subgraph Slots["Blue/green application release boundary"]
+            Blue["Blue web and API services"]
+            Green["Green web and API services"]
+        end
+        Ingress --> Blue
+        Ingress -. "Inactive or candidate route" .-> Green
+        Blue --> Data[("PostgreSQL/PostGIS: atlas and reference")]
         Green --> Data
-        Worker["Independently released worker services"] --> Data
-        Blue --> Store["Persistent asset storage"]
-        Green --> Store
-        Worker --> Store
+        Blue --> Jobs[("Persistent River job store on PostgreSQL")]
+        Green --> Jobs
+        Worker["Independent Go ETL workers"] --> Jobs
+        Worker --> Data
+        Blue --> Assets["Persistent spatial asset storage"]
+        Green --> Assets
+        Worker --> Assets
+        Worker --> Artifacts["Persistent acquisition artifact storage"]
+        Blue --> Obs["Independent observability services"]
+        Green --> Obs
+        Worker --> Obs
+        Obs --> Telemetry[("Persistent telemetry")]
+        Data --> Obs
+        Jobs --> Obs
     end
     Registry["GHCR images built by GitHub Actions"] -.-> Blue
     Registry -.-> Green
@@ -107,24 +213,13 @@ flowchart TB
     Config -.-> Worker
 ```
 
-The diagram uses blue as the active slot for illustration. Traefik serves frontend routes and `/api/*` under one origin and switches the frontend and API as a compatible pair. Docker Compose is the initial deployment model. Stage and verify the inactive slot prior to switching. Keep the previous pair during the rollback window. Both slots and workers must tolerate the shared schema and contracts. Deploy additive migrations first and defer destructive cleanup until old consumers have retired. Roll back traffic separately from database changes and committed jobs. [Ingress](adr/0011-traefik-ingress-and-same-origin-routing.md) · [Release strategy](adr/0012-blue-green-deployment-strategy.md)
+The diagram shows logical deployment boundaries with blue active. River database placement, storage backends and physical allocation remain open. Traefik serves frontend routes and `/api/*` under one origin and switches the frontend and API as a compatible pair. Docker Compose is the initial deployment model. Stage and verify the inactive slot prior to switching. Keep the previous pair during the rollback window. Both slots and workers must tolerate the shared schema and contracts. Deploy additive migrations first and defer destructive cleanup until old consumers have retired. Roll back traffic separately from database changes and committed jobs. [Ingress](adr/0011-traefik-ingress-and-same-origin-routing.md) · [Release strategy](adr/0012-blue-green-deployment-strategy.md)
 
 Development, demonstration and production have separate credentials, configuration, persistence and access policies. DigitalOcean Droplets provide the current development and demonstration infrastructure context, with authorized demo access through Pangolin and Newt. A future local kind environment can exercise Kubernetes packaging. K3s remains a potential orchestration option. [Container decision](adr/0008-docker-and-docker-compose.md) · [Configuration decision](adr/0009-doppler-configuration-and-secrets-management.md)
 
-## Deferred decisions and extension points
+## Open decisions
 
-| Open decision | Evidence needed |
-| --- | --- |
-| Durable background job queue | Ownership, recovery and delivery semantics under crashes and overlapping deployments. |
-| Job scheduling implementation | Required cadence, run overlap and missed-run behavior. Preserve independent source checks and validate the inherited weekly cadence. |
-| Vector tile serving | Layer size, query patterns and rendering latency. |
-| Raster tile serving | Access restrictions, COG workflows and representative display latency. |
-| Final production hosting | Approved networks, data residency, availability, support and recovery requirements. |
-| Production Kubernetes adoption | Scale and operational needs that justify the added complexity. |
-| Specialized Python processing | A specific geospatial or scientific capability and representative evaluation. |
-| Object storage provider | Corporate approvals, lifecycle, asset access and migration costs. |
-| Production observability and monitoring | Service objectives, data retention, redaction, incident ownership and approved platforms. |
-| Enterprise integration permissions and API availability | Designated owners, authorized scopes and supported Procore, Power BI, Autodesk Docs and Okta interfaces. |
+See the [open-decisions register](open-decisions.md) for dependencies and implementation blockers. The [README roadmap](../README.md#implementation-and-migration) records proposed sequencing.
 
 ## Original repository review
 
@@ -135,5 +230,5 @@ Evidence comes from the local Python checkout at `d3d4764`. Reviewed its README,
 - The original README describes a maintainer command before the portal. The current reference routes and tests establish portal/API operation. Original ADR 0020 includes an older load path example. The reviewed implementation uses the batch `POST /api/v1/reference/loads` route. The original core ADR describes `/api/ready` and request-ID/error conventions. `api/src/app.py` currently implements `/api/health` and has no readiness route.
 - Original test tooling ADR 0016 describes an adjacent test database. The reviewed API and web fixtures start disposable PostgreSQL containers. Go tests should preserve that isolation.
 - The original Podman decision and existing Docker Compose database configuration coexist. Go uses Docker Compose by explicit project direction. Existing deployment topology is evidence of the previous system, and final Go production hosting is open.
-- Original ADR 0017 mentions AWS S3 for elevation rasters and original ADR 0014 mentions Sentry. The Go decisions leave storage provider and production monitoring open.
+- Original ADR 0017 mentions AWS S3 for elevation rasters and original ADR 0014 mentions Sentry. The Go decisions keep the physical storage provider open and adopt the observability stack in [ADR 0023](adr/0023-observability-structured-logging-and-distributed-tracing.md).
 - Original ADR 0022 calls for delegated database login management in Atlas. The requirement carries forward and the mechanism needs security design. Original ADR 0023's shared QGIS styles are covered by the QGIS and reference access decisions. See the [ADR coverage and follow-up proposals](adr/README.md#original-decision-coverage).
