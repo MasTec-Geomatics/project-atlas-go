@@ -14,7 +14,7 @@ Dates in ADR headers record when the foundation documentation was written. The d
 | 0004 | [PostgreSQL and PostGIS data architecture](0004-postgresql-and-postgis-data-architecture.md) | Accepted | — | Use PostgreSQL with PostGIS and retain the separate `atlas` and `reference` databases, pools and migration histories |
 | 0005 | [SQL-first database access and migrations](0005-sql-first-database-access-and-migrations.md) | Proposed | — | Propose pgx, sqlc and Goose for the SQL-first data layer. |
 | 0006 | [OpenAPI contracts and code generation](0006-openapi-contracts-and-code-generation.md) | Accepted | — | Version API paths and generate clients and interfaces from a checked-in contract. |
-| 0007 | [Independent background processing](0007-independent-background-processing.md) | Accepted | — | Execute long-running work in independent Go workers |
+| 0007 | [Independent background processing](0007-independent-background-processing.md) | Accepted | — | Run durable PostgreSQL-backed River jobs in independent Go workers |
 | 0008 | [Docker and Docker Compose](0008-docker-and-docker-compose.md) | Accepted | — | Use Docker and Docker Compose for local infrastructure and initial deployments |
 | 0009 | [Doppler configuration and secrets management](0009-doppler-configuration-and-secrets-management.md) | Accepted | — | Use Doppler to supply environment-specific configuration and secrets at runtime |
 | 0010 | [Native dependency management and Just](0010-native-dependency-management-and-just.md) | Accepted | — | Use Go Modules in `api/`, Bun and the applicable Node.js runtime in `web/`, uv for approved Python components and Cargo for approved Rust components |
@@ -24,10 +24,19 @@ Dates in ADR headers record when the foundation documentation was written. The d
 | 0014 | [Enterprise integrations and data ownership](0014-enterprise-integrations-and-data-ownership.md) | Accepted | — | Keep Procore authoritative for corporate projects and collaboration |
 | 0015 | [Controlled deliverable release and WIP isolation](0015-controlled-deliverable-release-and-wip-isolation.md) | Accepted | — | Preserve WIP, Internal Review, Approved, Published and Superseded or Archived states |
 | 0016 | [Identity provider and application authorization](0016-identity-provider-and-application-authorization.md) | Accepted | — | Use Clerk temporarily and plan eventual Okta integration |
-| 0017 | [Reference database architecture](0017-reference-database-architecture.md) | Accepted | — | Keep subject schemas, state-tagged layer tables, staging, source configuration, load history and source checks within the `reference` database |
-| 0018 | [Reference data ingestion and transactional publication](0018-reference-data-ingestion-and-transactional-publication.md) | Accepted | — | Submit validated layer/state requests through the versioned admin API and run Go-orchestrated GDAL/OGR ingestion outside the API |
+| 0017 | [Reference database architecture](0017-reference-database-architecture.md) | Accepted | — | Preserve state-slice publication and define the logical registry and provenance model in `reference` |
+| 0018 | [Reference data ingestion and transactional publication](0018-reference-data-ingestion-and-transactional-publication.md) | Accepted | — | Separate acquisition, transformation, staging and validation from transactional publication |
 | 0019 | [Read-only reference database access](0019-read-only-reference-database-access.md) | Accepted | — | Use direct QGIS connections to `reference` with certificate and hostname verification |
-| 0020 | [Geospatial file and object storage](0020-geospatial-file-and-object-storage.md) | Accepted | — | Keep large rasters, imagery and point clouds in file or object storage |
+| 0020 | [Geospatial file and object storage](0020-geospatial-file-and-object-storage.md) | Accepted | — | Persist reusable acquisition artifacts alongside the large spatial asset architecture |
+
+| 0021 | [Configuration-driven ETL and provider adapters](0021-configuration-driven-etl-and-provider-adapters.md) | Accepted | 2026-12-11 | Reuse provider adapters and compose stages from database-driven configuration |
+| 0022 | [Provider communication, rate limiting and failure recovery](0022-provider-communication-rate-limiting-and-failure-recovery.md) | Accepted | 2026-12-11 | Control supported HTTP acquisition in Go under shared provider policies |
+| 0023 | [Observability, structured logging and distributed tracing](0023-observability-structured-logging-and-distributed-tracing.md) | Accepted | 2026-12-11 | Instrument the foundation and centralize logs, metrics and traces |
+| 0024 | [Dataset validation and schema management](0024-dataset-validation-and-schema-management.md) | Accepted | 2026-12-11 | Gate publication on data quality and support source-native or normalized schemas |
+| 0025 | [Source lifecycle, health monitoring and scheduling](0025-source-lifecycle-health-monitoring-and-scheduling.md) | Accepted | 2026-12-11 | Manage source lifecycle and authorize scheduled refresh separately from monitoring |
+| 0026 | [Reference administration, security and configuration auditing](0026-reference-administration-security-and-configuration-auditing.md) | Accepted | 2026-12-11 | Enforce RBAC and audit source revisions and administrative actions |
+
+ADRs 0007, 0017, 0018 and 0020 record their project owner-approved amendments dated 2026-12-11. See the [open-decisions register](../open-decisions.md) for implementation choices still pending.
 
 ## Lifecycle
 
@@ -47,17 +56,17 @@ These numbers refer to the original Project-Atlas checkout at `d3d4764`. The ori
 | 0003 Vue, 0005 Potree, 0011 web maps, 0024 React | 0003 carries forward React, which already superseded Vue, plus map and viewer decisions. |
 | 0004 QGIS, 0023 shared styles | 0013 and 0019 preserve desktop editing, published layers and shared QGIS styles. |
 | 0006 modular architecture | 0001 preserves modularity and defines shared Go module and process boundaries. |
-| 0007 Python background workers | 0007 retains independent execution as a design requirement and assigns orchestration to Go. |
+| 0007 Python background workers | 0007 retains independent execution and adopts PostgreSQL-backed River for Go workers. |
 | 0008 Podman, 0013 same origin | 0008 and 0011 use Docker Compose and Traefik while preserving same-origin routing and portability. |
 | 0009 enterprise ownership, 0010 controlled release, 0012 authentication | 0014–0016 preserve ownership, restricted WIP, approval and identity boundaries. |
 | 0016 Python tooling | 0010 adopts component-native tooling, keeps Just, and reserves uv for approved Python components. |
-| 0017 reference database, 0018 loader, 0021 state boundaries | 0017, 0018 and 0020 preserve reference design and ingestion behavior. Storage provider and scheduling stay open. |
+| 0017 reference database, 0018 loader, 0021 state boundaries | 0017, 0018 and 0020 preserve reference design and ingestion behavior. 0021–0026 define the configuration, acquisition, operational and security extensions. |
 | 0019 reference access, 0022 login management | 0019 preserves database grants and the delegated login lifecycle requirement. See the administration proposal below. |
 | 0020 API versioning | 0006 preserves versioned URLs and stable operation IDs while moving to a checked-in specification. |
 
 ### Additional ADR proposals
 
-- **HTTP operational conventions.** Carry forward request correlation with `X-Request-ID`, redacted JSON errors and structured logs. Specify the liveness/readiness split and reconcile `/api/ready` with the original versioning rule before adding a route. Leave production monitoring selection open. Original ADR 0014.
+- **HTTP operational conventions.** Carry forward request correlation with `X-Request-ID`, redacted JSON errors and structured logs. Specify the liveness/readiness split and reconcile `/api/ready` with the original versioning rule before adding a route. Follow ADR 0023 for accepted observability requirements. Original ADR 0014.
 - **Delegated reference database login administration.** Preserve Atlas Admin management of individual reader and maintainer accounts and the original initial-password, first-login rotation and self-service reset requirements. Decide how to grant limited role administration, verify passwords safely and audit lifecycle changes before implementing the portal. Original ADR 0022.
 
-Decision dates and deciders for the Go foundation were unavailable. The Go backend is established. Approval is outstanding for proposed Chi, pgx, sqlc, Goose and oapi-codegen adoption. See [deferred decisions](../architecture.md#deferred-decisions-and-extension-points) for other open selections.
+Decision dates and deciders for the original Go foundation records were unavailable. The Go backend is established. Approval is outstanding for proposed Chi, pgx, sqlc, Goose and oapi-codegen adoption. See [open decisions](../open-decisions.md) for other open selections.
