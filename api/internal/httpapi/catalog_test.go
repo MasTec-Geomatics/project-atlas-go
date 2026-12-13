@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,14 +17,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/acquisition"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry/registrydb"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
@@ -107,6 +112,10 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		return token
 	}
 	auth := identity.NewAuthorizer(verifier, atlas)
+	checks, err := monitor.New(reference)
+	if err != nil {
+		t.Fatal(err)
+	}
 	store := registry.NewStore(reference)
 	queue, err := execution.New(reference)
 	if err != nil {
@@ -116,6 +125,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		Reader: registrydb.New(reference), Authorizer: auth,
 		Loads:   LoadAccess{Queries: executiondb.New(reference), Queue: queue},
 		Sources: SourceAccess{Index: registrydb.New(reference), Store: &store},
+		Checks:  checks,
 	})
 	viewer := "Bearer " + token("viewer")
 	for _, tc := range []struct {
@@ -200,6 +210,62 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	if err := json.Unmarshal(updated.Body.Bytes(), &patched); err != nil || patched.Id != created.Id ||
 		!patched.IsEnabled || patched.License != nil || patched.DownloadUrl != created.DownloadUrl {
 		t.Fatalf("unexpected source patch: %s %v", updated.Body, err)
+	}
+
+	if _, err := reference.Exec(ctx, `
+		WITH installed AS (
+			INSERT INTO atlas_etl.executions (dataset_id,state,requested_by,configuration_snapshot,status,finished_at)
+			VALUES (1,'TX','fixture','{}','succeeded',now()) RETURNING id
+		)
+		INSERT INTO atlas_etl.publications (execution_id,dataset_id,state,row_count)
+		SELECT id,1,'TX',1 FROM installed
+	`); err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	permit := func(int64, time.Duration) acquisition.Permit {
+		return func(context.Context) (func(time.Duration), error) { return func(time.Duration) {}, nil }
+	}
+	worker, err := execution.NewWorker(reference, logger, time.Minute, 1,
+		func(context.Context, execution.Run) (execution.Publish, error) {
+			return func(context.Context, pgx.Tx) error { return nil }, nil
+		}, checks.Register(acquisition.Policy{}, permit, logger))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		stop, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := worker.Stop(stop); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := checks.Schedule(ctx, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	events := request(http.MethodPost, "/api/v1/reference/sources/checks", operator, "", 200)
+	if contentType := events.Header().Get("Content-Type"); contentType != "application/x-ndjson" {
+		t.Fatalf("unexpected stream type %q", contentType)
+	}
+	lines := strings.Split(strings.TrimSpace(events.Body.String()), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], `"stage":"checking"`) || !strings.Contains(lines[1], `"stage":"done"`) {
+		t.Fatalf("expected check progress and completion: %s", events.Body)
+	}
+	summary := request(http.MethodGet, "/api/v1/reference/sources/checks", viewer, "", 200)
+	var observations SourceChecksRead
+	if err := json.Unmarshal(summary.Body.Bytes(), &observations); err != nil || observations.CheckedAt == nil ||
+		observations.UncheckedCount != 1 || observations.CheckedCount != 0 {
+		t.Fatalf("unknown version was counted as verified: %v %v", observations, err)
+	}
+	if err := checks.Schedule(ctx, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	var scheduled int
+	if err := reference.QueryRow(ctx, "SELECT count(*) FROM atlas_etl.source_check_batches WHERE requested_by='atlas:scheduled-source-check'").Scan(&scheduled); err != nil || scheduled != 1 {
+		t.Fatalf("scheduling was duplicated: %d %v", scheduled, err)
 	}
 
 }

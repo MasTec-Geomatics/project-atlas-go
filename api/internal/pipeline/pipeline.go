@@ -238,7 +238,7 @@ func (p *Pipeline) extract(ctx context.Context, q *pipelinedb.Queries, run execu
 		if err != nil {
 			return acquired{}, false, err
 		}
-		return acquired{Artifact: result}, true, file.Close()
+		return acquired{Artifact: result, etag: checkpoint.StrongEtag.String}, true, file.Close()
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return acquired{}, false, err
@@ -248,7 +248,7 @@ func (p *Pipeline) extract(ctx context.Context, q *pipelinedb.Queries, run execu
 	if err != nil {
 		return acquired{}, false, err
 	}
-	client = client.WithPermit(p.providerPermit(item.provider, item.minSpacing))
+	client = client.WithPermit(p.ProviderPermit(item.provider, item.minSpacing))
 	defer client.Close()
 	switch item.config.Adapter {
 	case registry.ArcGIS:
@@ -324,7 +324,7 @@ func (p *Pipeline) saveCheckpoint(ctx context.Context, run execution.Run, item s
 		return err
 	}
 	if err := q.SaveCheckpoint(ctx, pipelinedb.SaveCheckpointParams{
-		ExecutionID: run.ID, SourceRevisionID: item.revision, ArtifactDigest: result.Digest[:], SourcePart: item.part,
+		ExecutionID: run.ID, SourceRevisionID: item.revision, ArtifactDigest: result.Digest[:], SourcePart: item.part, StrongEtag: pgtype.Text{String: result.etag, Valid: result.etag != ""},
 	}); err != nil {
 		return err
 	}

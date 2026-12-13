@@ -72,6 +72,21 @@ export function setSessionTokenProvider(provider: () => Promise<string | null>):
   };
 }
 
+export async function atlasFetch(url: string, options: RequestInit): Promise<Response> {
+  const requestUrl = new URL(url, window.location.origin);
+  const token =
+    requestUrl.origin === window.location.origin && requestUrl.pathname.startsWith("/api/")
+      ? await sessionTokenProvider?.()
+      : null;
+  if (token) {
+    const headers = new Headers(options.headers);
+    headers.set("Authorization", `Bearer ${token}`);
+    return fetch(url, { ...options, headers, redirect: "error" });
+  } else {
+    return fetch(url, options);
+  }
+}
+
 /**
  * Fetch function used by every generated API call.
  *
@@ -85,18 +100,7 @@ export const customFetch = async <T>(url: string, options: RequestInit): Promise
 
   let response: Response;
   try {
-    const requestUrl = new URL(url, window.location.origin);
-    const token =
-      requestUrl.origin === window.location.origin && requestUrl.pathname.startsWith("/api/")
-        ? await sessionTokenProvider?.()
-        : null;
-    if (token) {
-      const headers = new Headers(options.headers);
-      headers.set("Authorization", `Bearer ${token}`);
-      response = await fetch(url, { ...options, headers, redirect: "error" });
-    } else {
-      response = await fetch(url, options);
-    }
+    response = await atlasFetch(url, options);
   } catch (error) {
     if (options.signal?.aborted) {
       throw error;

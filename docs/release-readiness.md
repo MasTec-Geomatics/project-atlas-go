@@ -16,7 +16,7 @@ The branch is a development candidate. Functional parity and production cutover 
 
 ## Outstanding release criteria
 
-- Source inspection, advanced provider and dataset administration, NDJSON source checks, provider health monitoring and durable scheduling. Source add/edit and strong-ETag checks for HTTP artifact reuse are implemented.
+- Source inspection, advanced provider and dataset administration, service-specific health and version monitoring, configurable freshness policy and authorized automatic refresh. Manual and opt-in scheduled direct-HTTP checks, NDJSON progress and strong-ETag artifact reuse are implemented.
 - Representative end-to-end provider verification for USDA completeness, GoAnywhere county shares, large ArcGIS workloads and the USGS archive. The USGS release exceeds the default development artifact byte limit. Download checkpoints cover run retries. Direct HTTP can also reuse bytes across runs after a strong validator check. Concurrent first downloads, retention, transfer resumption and broader uncertain retry recovery need additional work.
 - Complete stage progress and cancellation recovery, operator links to correlated diagnostics, and dashboard coverage across worker queues, provider health, publication, artifacts, dataset freshness and database performance. The current dashboards cover API health and ETL stages.
 - Production-grade database privilege grants, Clerk and Doppler provisioning, deploy-time topology, notification destinations, telemetry budgets, and enterprise network access.

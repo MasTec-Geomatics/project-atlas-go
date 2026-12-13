@@ -1,0 +1,378 @@
+package monitor
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/acquisition"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor/monitordb"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+)
+
+type checkJob struct {
+	BatchID int64 `json:"batch_id"`
+}
+
+func (checkJob) Kind() string { return "reference_source_check_v1" }
+
+type Checks struct {
+	pool  *pgxpool.Pool
+	queue *river.Client[pgx.Tx]
+	q     *monitordb.Queries
+}
+
+func New(pool *pgxpool.Pool) (*Checks, error) {
+	queue, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: migrations.JobSchema})
+	if err != nil {
+		return nil, err
+	}
+	return &Checks{pool: pool, queue: queue, q: monitordb.New(pool)}, nil
+}
+
+func (c *Checks) Submit(ctx context.Context, actor string) (int64, error) {
+	active, err := c.q.ActiveBatch(ctx)
+	if err == nil {
+		batch, err := c.Status(ctx, active)
+		if err != nil {
+			return 0, err
+		}
+		if batch.Status == "queued" || batch.Status == "running" {
+			return active, nil
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return 0, err
+	}
+	tx, err := c.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	id, err := c.submitTx(ctx, tx, actor)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+func (c *Checks) submitTx(ctx context.Context, tx pgx.Tx, actor string) (int64, error) {
+	q := monitordb.New(tx)
+	id, err := q.StartBatch(ctx, actor)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return q.ActiveBatch(ctx)
+	}
+	if err != nil {
+		return 0, err
+	}
+	if err := q.PinCheckTargets(ctx, id); err != nil {
+		return 0, err
+	}
+	job, err := c.queue.InsertTx(ctx, tx, checkJob{BatchID: id}, &river.InsertOpts{MaxAttempts: 4})
+	if err != nil {
+		return 0, err
+	}
+	if err := q.AttachBatchJob(ctx, monitordb.AttachBatchJobParams{ID: id, JobID: pgtype.Int8{Int64: job.Job.ID, Valid: true}}); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+func (c *Checks) Schedule(ctx context.Context, interval time.Duration) error {
+	if interval <= 0 {
+		return nil
+	}
+	active, err := c.q.ActiveBatch(ctx)
+	if err == nil {
+		if _, err := c.Status(ctx, active); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	tx, err := c.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := monitordb.New(tx)
+	if err := q.EnsureCheckSchedule(ctx); err != nil {
+		return err
+	}
+	claimed, err := q.AdvanceCheckSchedule(ctx, int64(interval/time.Second))
+	if err != nil {
+		return err
+	}
+	if claimed > 0 {
+		if _, err := c.submitTx(ctx, tx, "atlas:scheduled-source-check"); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (c *Checks) Status(ctx context.Context, id int64) (monitordb.CheckBatchRow, error) {
+	batch, err := c.q.CheckBatch(ctx, id)
+	if err != nil || batch.Status == "succeeded" || batch.Status == "failed" || !batch.JobID.Valid {
+		return batch, err
+	}
+	job, err := c.queue.JobGet(ctx, batch.JobID.Int64)
+	if errors.Is(err, rivertype.ErrNotFound) || err == nil && (job.State == rivertype.JobStateCancelled || job.State == rivertype.JobStateDiscarded) {
+		if err := c.q.CompleteBatch(ctx, monitordb.CompleteBatchParams{ID: id, Status: "failed"}); err != nil {
+			return batch, err
+		}
+		return c.q.CheckBatch(ctx, id)
+	}
+	return batch, err
+}
+
+func (c *Checks) Events(ctx context.Context, id, after int64) ([]monitordb.BatchEventsRow, error) {
+	return c.q.BatchEvents(ctx, monitordb.BatchEventsParams{BatchID: id, ID: after})
+}
+
+type Update struct {
+	Layer       string
+	State       string
+	FederalOnly bool
+	PublishedAt time.Time
+	Problem     *string
+}
+
+type Summary struct {
+	CheckedAt *time.Time
+	Checked   int
+	Unchecked int
+	Updates   []Update
+}
+
+func (c *Checks) Summary(ctx context.Context) (Summary, error) {
+	installed, err := c.q.InstalledExecutions(ctx)
+	if err != nil {
+		return Summary{}, err
+	}
+	checkedAt, err := c.q.LastCompletedCheck(ctx)
+	if err != nil {
+		return Summary{}, err
+	}
+	summary := Summary{Updates: []Update{}}
+	if checkedAt.Valid {
+		summary.CheckedAt = &checkedAt.Time
+	}
+	for _, target := range installed {
+		measurement, err := c.q.LatestObservation(ctx, target.ID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			summary.Unchecked++
+			continue
+		}
+		if err != nil {
+			return Summary{}, err
+		}
+		_, compatible, err := c.current(ctx, target.DatasetID, target.State, target.FederalOnly, target.ConfigurationSnapshot)
+		if err != nil {
+			return Summary{}, err
+		}
+		if !compatible || measurement.VersionState == "unknown" && !measurement.FailureCategory.Valid {
+			summary.Unchecked++
+			continue
+		}
+		summary.Checked++
+		if measurement.VersionState == "changed" || measurement.FailureCategory.Valid {
+			update := Update{
+				Layer: target.PublicationSchema + "." + target.PublicationTable,
+				State: target.State, FederalOnly: target.FederalOnly, PublishedAt: target.PublishedAt.Time,
+			}
+			if measurement.FailureCategory.Valid {
+				update.Problem = &measurement.FailureCategory.String
+			}
+			summary.Updates = append(summary.Updates, update)
+		}
+	}
+	return summary, nil
+}
+
+func (c *Checks) current(ctx context.Context, dataset int64, state string, federal bool, data []byte) ([]execution.RevisionSnapshot, bool, error) {
+	var saved struct {
+		Sources []execution.RevisionSnapshot `json:"sources"`
+	}
+	if err := json.Unmarshal(data, &saved); err != nil || len(saved.Sources) == 0 {
+		return nil, false, nil
+	}
+	current, err := executiondb.New(c.pool).SelectRevisions(ctx, executiondb.SelectRevisionsParams{
+		DatasetID: dataset, State: state, FederalOnly: federal,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if len(current) != len(saved.Sources) {
+		return nil, false, nil
+	}
+	for i, revision := range current {
+		if revision.SourceID != saved.Sources[i].SourceID || revision.ProviderID != saved.Sources[i].ProviderID ||
+			!bytes.Equal(revision.RetrievalFingerprint, saved.Sources[i].Fingerprint) {
+			return nil, false, nil
+		}
+	}
+	return saved.Sources, true, nil
+}
+
+type PermitFactory func(int64, time.Duration) acquisition.Permit
+
+func (c *Checks) Register(policy acquisition.Policy, permits PermitFactory, logger *slog.Logger) func(*river.Workers) error {
+	return func(workers *river.Workers) error {
+		return river.AddWorkerSafely(workers, &worker{checks: c, policy: policy, permits: permits, logger: logger})
+	}
+}
+
+type worker struct {
+	river.WorkerDefaults[checkJob]
+	checks  *Checks
+	policy  acquisition.Policy
+	permits PermitFactory
+	logger  *slog.Logger
+}
+
+func (w *worker) Work(ctx context.Context, job *river.Job[checkJob]) error {
+	ctx, span := otel.Tracer("atlas/monitor").Start(ctx, "reference.check_sources")
+	defer span.End()
+	batchID := job.Args.BatchID
+	span.SetAttributes(attribute.Int64("atlas.source_check.batch_id", batchID), attribute.Int64("atlas.job.id", job.ID))
+	q := w.checks.q
+	total, err := q.CountTargets(ctx, batchID)
+	if err != nil {
+		return errors.New("source_check_targets_unavailable")
+	}
+	if err := q.MarkChecking(ctx, monitordb.MarkCheckingParams{ID: batchID, Total: total}); err != nil {
+		return errors.New("source_check_status_unavailable")
+	}
+	targets, err := q.PendingTargets(ctx, batchID)
+	if err != nil {
+		return errors.New("source_check_targets_unavailable")
+	}
+	for _, target := range targets {
+		observation, err := w.check(ctx, target)
+		if err != nil {
+			return errors.New("source_check_interrupted")
+		}
+		observation.BatchID, observation.ExecutionID = batchID, target.ID
+		if err := q.RecordObservation(ctx, observation); err != nil {
+			return errors.New("source_observation_not_recorded")
+		}
+		w.logger.InfoContext(ctx, "source_check_observed", "batch_id", batchID, "execution_id", target.ID,
+			"state", target.State, "availability", observation.Availability, "version_state", observation.VersionState,
+			"failure_category", observation.FailureCategory.String, "trace_id", span.SpanContext().TraceID().String())
+	}
+	return w.complete(ctx, job)
+}
+
+func (w *worker) complete(ctx context.Context, job *river.Job[checkJob]) error {
+	tx, err := w.checks.pool.Begin(ctx)
+	if err != nil {
+		return errors.New("source_check_completion_unavailable")
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	completed, err := river.JobCompleteTx[*riverpgxv5.Driver](ctx, tx, job)
+	if err != nil || completed.State != rivertype.JobStateCompleted || completed.Attempt != job.Attempt {
+		return errors.New("source_check_completion_unavailable")
+	}
+	if err := monitordb.New(tx).CompleteBatch(ctx, monitordb.CompleteBatchParams{ID: job.Args.BatchID, Status: "succeeded"}); err != nil {
+		return errors.New("source_check_completion_unavailable")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return errors.New("source_check_completion_unavailable")
+	}
+	return nil
+}
+
+func (w *worker) check(ctx context.Context, target monitordb.PendingTargetsRow) (monitordb.RecordObservationParams, error) {
+	result := monitordb.RecordObservationParams{Availability: "unknown", VersionState: "unknown"}
+	snapshot, compatible, err := w.checks.current(ctx, target.DatasetID, target.State, target.FederalOnly, target.ConfigurationSnapshot)
+	if err != nil || !compatible {
+		return result, err
+	}
+	observed, unknown, changed := 0, false, false
+	for _, revision := range snapshot {
+		observation, checked, err := w.probe(ctx, target, revision)
+		if err != nil {
+			return result, err
+		}
+		if !checked {
+			unknown = true
+			continue
+		}
+		observed++
+		if observation.FailureCategory.Valid {
+			return observation, nil
+		}
+		unknown = unknown || observation.VersionState == "unknown"
+		changed = changed || observation.VersionState == "changed"
+	}
+	if observed != 0 && !unknown {
+		result.Availability, result.VersionState = "available", "unchanged"
+	} else if observed == len(snapshot) {
+		result.Availability = "available"
+	}
+	if changed {
+		result.VersionState = "changed"
+	}
+	return result, nil
+}
+
+func (w *worker) probe(ctx context.Context, target monitordb.PendingTargetsRow, revision execution.RevisionSnapshot) (monitordb.RecordObservationParams, bool, error) {
+	var config registry.Config
+	if err := json.Unmarshal(revision.Configuration, &config); err != nil || config.Adapter != registry.DirectHTTP {
+		return monitordb.RecordObservationParams{}, false, nil
+	}
+	config, err := config.Resolve(target.State, "")
+	if err != nil {
+		return monitordb.RecordObservationParams{}, false, nil
+	}
+	var policy struct {
+		AllowedHosts     []string `json:"allowed_hosts"`
+		MinSpacingMillis int64    `json:"minimum_spacing_millis"`
+	}
+	if err := json.Unmarshal(revision.RequestPolicy, &policy); err != nil || policy.MinSpacingMillis < 0 || policy.MinSpacingMillis > 60000 {
+		return monitordb.RecordObservationParams{}, false, nil
+	}
+	client, err := acquisition.NewHTTP(policy.AllowedHosts, w.policy)
+	if err != nil {
+		return monitordb.RecordObservationParams{}, false, nil
+	}
+	client = client.WithPermit(w.permits(revision.ProviderID, time.Duration(max(policy.MinSpacingMillis, 1000))*time.Millisecond))
+	defer client.Close()
+	validator, err := w.checks.q.InstalledValidator(ctx, monitordb.InstalledValidatorParams{ExecutionID: target.ID, SourceRevisionID: revision.RevisionID})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return monitordb.RecordObservationParams{}, false, err
+	}
+	remote, err := client.CheckVersion(ctx, config.Endpoint, validator.String)
+	if ctx.Err() != nil {
+		return monitordb.RecordObservationParams{}, false, ctx.Err()
+	}
+	if err != nil {
+		var failure *acquisition.Failure
+		category := "provider_check_failed"
+		if errors.As(err, &failure) {
+			category = string(failure.Kind)
+		}
+		return monitordb.RecordObservationParams{
+			Availability: "unavailable", VersionState: "unknown",
+			FailureCategory: pgtype.Text{String: category, Valid: true},
+		}, true, nil
+	}
+	return monitordb.RecordObservationParams{Availability: "available", VersionState: remote.Change}, true, nil
+}

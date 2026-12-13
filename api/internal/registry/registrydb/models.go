@@ -20,6 +20,7 @@ type AtlasEtlArtifactCheckpoint struct {
 	SourceRevisionID int64
 	ArtifactDigest   []byte
 	SourcePart       string
+	StrongEtag       pgtype.Text
 }
 
 type AtlasEtlDataset struct {
@@ -87,6 +88,36 @@ type AtlasEtlSource struct {
 	ActiveRevisionID pgtype.Int8
 	RetiredAt        pgtype.Timestamptz
 	ApiSourceID      int64
+}
+
+type AtlasEtlSourceCheckBatch struct {
+	ID          int64
+	RequestedBy string
+	QueuedAt    pgtype.Timestamptz
+	FinishedAt  pgtype.Timestamptz
+	Status      string
+	Total       int32
+	JobID       pgtype.Int8
+}
+
+type AtlasEtlSourceCheckSchedule struct {
+	Singleton   bool
+	NextCheckAt pgtype.Timestamptz
+}
+
+type AtlasEtlSourceCheckTarget struct {
+	BatchID     int64
+	ExecutionID int64
+}
+
+type AtlasEtlSourceObservation struct {
+	ID              int64
+	BatchID         int64
+	ExecutionID     int64
+	CheckedAt       pgtype.Timestamptz
+	Availability    string
+	VersionState    string
+	FailureCategory pgtype.Text
 }
 
 type AtlasEtlSourceRevision struct {

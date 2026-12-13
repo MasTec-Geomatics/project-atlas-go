@@ -186,6 +186,42 @@
         "title": "LoadsStarted",
         "type": "object"
       },
+      "SourceChecksRead": {
+        "description": "What the last change check found.\n\nAttributes:\n    checked_at: When the last check ran, or ``None`` before the first one. Layers may\n        have been loaded again since.\n    checked_count: How many loaded layers and states have a check that still applies.\n    unchecked_count: How many don't: never checked, changed since the check, or with no\n        file to check, such as a service or share.\n    updates: The loaded layers with a newer file or an error, by layer and state.",
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_count": {
+            "title": "Checked Count",
+            "type": "integer"
+          },
+          "unchecked_count": {
+            "title": "Unchecked Count",
+            "type": "integer"
+          },
+          "updates": {
+            "items": {
+              "$ref": "#/components/schemas/SourceUpdateRead"
+            },
+            "title": "Updates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "checked_at",
+          "checked_count",
+          "unchecked_count",
+          "updates"
+        ],
+        "title": "SourceChecksRead",
+        "type": "object"
+      },
       "SourceCreate": {
         "description": "A new source, usually a state source from the **Add source** form.\n\nAttributes:\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, or ``None`` for a federal source.\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name, such as ``GPKG``.\n    source_layer: Layer name inside the dataset, or ``None`` for its only layer.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.\n    keep: Provider field to the values to keep, or ``None`` to keep every row.\n    clip_to_state: Whether to cut the data at the state line.\n    license: Source license.\n    attribution: Required attribution text.\n    is_enabled: Whether loads use this source.\n    is_heavy: Whether loads using this source count toward the heavy load limit.",
         "properties": {
@@ -481,6 +517,101 @@
           }
         },
         "title": "SourceUpdate",
+        "type": "object"
+      },
+      "SourceUpdateRead": {
+        "description": "A loaded layer whose last change check found a newer file or an error.\n\nAttributes:\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, such as ``TX``.\n    last_pulled: When the layer last loaded successfully for the state.\n    federal_only: Whether that load left out the state's own sources, and so did the\n        check. Loading the pair again the same way needs ``federal_only`` too.\n    error: Why the source couldn't be checked, or ``None`` when it has a newer file.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "federal_only": {
+            "title": "Federal Only",
+            "type": "boolean"
+          },
+          "last_pulled": {
+            "format": "date-time",
+            "title": "Last Pulled",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "layer",
+          "state",
+          "last_pulled",
+          "federal_only",
+          "error"
+        ],
+        "title": "SourceUpdateRead",
+        "type": "object"
+      },
+      "SourcesCheckEvent": {
+        "description": "One line of a change check's streamed answer.\n\nThe lines come in order: ``checking`` before each loaded layer and state is checked,\nthen ``done`` with how many were checked, or ``failed`` with the reason.\n\nAttributes:\n    stage: ``checking``, ``done``, or ``failed``.\n    checked: How many layers and states are checked so far.\n    total: How many layers and states there are to check.\n    layer: The layer being checked, while checking.\n    state: The state being checked, while checking.\n    error: Why the check couldn't finish, when failed.",
+        "properties": {
+          "checked": {
+            "title": "Checked",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "title": "Error",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "layer": {
+            "title": "Layer",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stage": {
+            "enum": [
+              "checking",
+              "done",
+              "failed"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "title": "Total",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "stage"
+        ],
+        "title": "SourcesCheckEvent",
         "type": "object"
       },
       "StateRead": {
@@ -872,6 +1003,77 @@
           }
         ],
         "summary": "Create Source",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
+    "/api/v1/reference/sources/checks": {
+      "get": {
+        "description": "Read what the last change check found.\n\nA check counts only while it fits the layer and state's newest load and the sources it\nwould load from now. Otherwise it's listed as one to check again, or left out.\n\nArgs:\n    engine: Engine for the reference database.\n\nReturns:\n    When the last check ran, how many loaded layers and states have a check that counts\n    and how many don't, and each one whose newest check found a newer file or an error,\n    with when it was last loaded.",
+        "operationId": "reference-list_source_checks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceChecksRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "List Source Checks",
+        "tags": [
+          "reference"
+        ]
+      },
+      "post": {
+        "description": "Check every loaded layer's source for a newer file, without downloading it.\n\nThe admin page's **Check for updates** button and the weekly scheduled job call this.\nEach answer is recorded in ``public.source_checks``. The answer streams back one JSON\nline at a time: each layer and state as it's checked, then how many were checked, or\nwhy the check couldn't finish.\n\nArgs:\n    engine: Engine for the reference database.\n\nReturns:\n    The streamed answer, as JSON lines (``application/x-ndjson``).",
+        "operationId": "reference-run_source_checks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourcesCheckEvent"
+                }
+              },
+              "application/x-ndjson": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "Run Source Checks",
         "tags": [
           "reference"
         ]

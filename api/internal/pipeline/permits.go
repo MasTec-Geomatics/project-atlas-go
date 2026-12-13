@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func (p *Pipeline) providerPermit(providerID int64, minimumSpacing time.Duration) acquisition.Permit {
+func (p *Pipeline) ProviderPermit(providerID int64, minimumSpacing time.Duration) acquisition.Permit {
 	return func(ctx context.Context) (func(time.Duration), error) {
 		conn, err := p.pool.Acquire(ctx)
 		if err != nil {

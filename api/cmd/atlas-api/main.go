@@ -15,6 +15,7 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/httpapi"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry/registrydb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/telemetry"
@@ -63,8 +64,13 @@ func run() (result error) {
 	if err != nil {
 		return err
 	}
+	checks, err := monitor.New(pools.Reference)
+	if err != nil {
+		return err
+	}
 	store := registry.NewStore(pools.Reference)
 	catalog := httpapi.CatalogAccess{
+		Checks:  checks,
 		Sources: httpapi.SourceAccess{Index: registrydb.New(pools.Reference), Store: &store},
 		Loads:   httpapi.LoadAccess{Queries: executiondb.New(pools.Reference), Queue: queue},
 		Reader:  registrydb.New(pools.Reference), Authorizer: identity.NewAuthorizer(verifier, pools.Atlas),

@@ -7,6 +7,7 @@ import { DateSettingsMenu } from "@/dates/DateSettingsMenu";
 
 import classes from "./ReferenceSourcesPage.module.css";
 import { SourceEditor } from "./SourceEditor";
+import { SourceChecksPanel } from "./SourceChecksPanel";
 
 export function ReferenceSourcesPage() {
   const sources = useReferenceListSources();
@@ -27,6 +28,7 @@ export function ReferenceSourcesPage() {
         </Group>
       </Stack>
       <div className={classes.content}>
+        <SourceChecksPanel />
         {sources.isPending && <Loader aria-label="Loading sources" />}
         {sources.isError && <Alert color="red">{sources.error.message}</Alert>}
         {sources.isSuccess && rows.length === 0 && (

@@ -123,6 +123,46 @@ export interface LoadsStarted {
 }
 
 /**
+ * A loaded layer whose last change check found a newer file or an error.
+ *
+ * Attributes:
+ *     layer: Layer name, such as ``hydro.wetlands``.
+ *     state: Two-letter state code, such as ``TX``.
+ *     last_pulled: When the layer last loaded successfully for the state.
+ *     federal_only: Whether that load left out the state's own sources, and so did the
+ *         check. Loading the pair again the same way needs ``federal_only`` too.
+ *     error: Why the source couldn't be checked, or ``None`` when it has a newer file.
+ */
+export interface SourceUpdateRead {
+  /** @nullable */
+  error: string | null;
+  federal_only: boolean;
+  /** @nullable */
+  last_pulled: string | null;
+  layer: string;
+  state: string;
+}
+
+/**
+ * What the last change check found.
+ *
+ * Attributes:
+ *     checked_at: When the last check ran, or ``None`` before the first one. Layers may
+ *         have been loaded again since.
+ *     checked_count: How many loaded layers and states have a check that still applies.
+ *     unchecked_count: How many don't: never checked, changed since the check, or with no
+ *         file to check, such as a service or share.
+ *     updates: The loaded layers with a newer file or an error, by layer and state.
+ */
+export interface SourceChecksRead {
+  /** @nullable */
+  checked_at: string | null;
+  checked_count: number;
+  unchecked_count: number;
+  updates: SourceUpdateRead[];
+}
+
+/**
  * @nullable
  */
 export type SourceCreateKeep = { [key: string]: string[] } | null;
@@ -274,6 +314,43 @@ export interface SourceUpdate {
   license?: string | null;
   /** @nullable */
   source_layer?: string | null;
+}
+
+export type SourcesCheckEventStage =
+  (typeof SourcesCheckEventStage)[keyof typeof SourcesCheckEventStage];
+
+export const SourcesCheckEventStage = {
+  checking: "checking",
+  done: "done",
+  failed: "failed",
+} as const;
+
+/**
+ * One line of a change check's streamed answer.
+ *
+ * The lines come in order: ``checking`` before each loaded layer and state is checked,
+ * then ``done`` with how many were checked, or ``failed`` with the reason.
+ *
+ * Attributes:
+ *     stage: ``checking``, ``done``, or ``failed``.
+ *     checked: How many layers and states are checked so far.
+ *     total: How many layers and states there are to check.
+ *     layer: The layer being checked, while checking.
+ *     state: The state being checked, while checking.
+ *     error: Why the check couldn't finish, when failed.
+ */
+export interface SourcesCheckEvent {
+  /** @nullable */
+  checked?: number | null;
+  /** @nullable */
+  error?: string | null;
+  /** @nullable */
+  layer?: string | null;
+  stage: SourcesCheckEventStage;
+  /** @nullable */
+  state?: string | null;
+  /** @nullable */
+  total?: number | null;
 }
 
 /**
@@ -1584,6 +1661,375 @@ export const useReferenceCreateSource = <
   TContext
 > => {
   return useMutation(getReferenceCreateSourceMutationOptions(options), queryClient);
+};
+
+export type referenceListSourceChecksResponse200 = {
+  data: SourceChecksRead;
+  status: 200;
+};
+
+export type referenceListSourceChecksResponse401 = {
+  data: void;
+  status: 401;
+};
+
+export type referenceListSourceChecksResponse403 = {
+  data: void;
+  status: 403;
+};
+
+export type referenceListSourceChecksResponse503 = {
+  data: void;
+  status: 503;
+};
+
+export type referenceListSourceChecksResponseSuccess = referenceListSourceChecksResponse200 & {
+  headers: Headers;
+};
+export type referenceListSourceChecksResponseError = (
+  | referenceListSourceChecksResponse401
+  | referenceListSourceChecksResponse403
+  | referenceListSourceChecksResponse503
+) & {
+  headers: Headers;
+};
+
+export type referenceListSourceChecksResponse =
+  | referenceListSourceChecksResponseSuccess
+  | referenceListSourceChecksResponseError;
+
+export const getReferenceListSourceChecksUrl = () => {
+  return `/api/v1/reference/sources/checks`;
+};
+
+/**
+ * Read what the last change check found.
+ *
+ * A check counts only while it fits the layer and state's newest load and the sources it
+ * would load from now. Otherwise it's listed as one to check again, or left out.
+ *
+ * Args:
+ *     engine: Engine for the reference database.
+ *
+ * Returns:
+ *     When the last check ran, how many loaded layers and states have a check that counts
+ *     and how many don't, and each one whose newest check found a newer file or an error,
+ *     with when it was last loaded.
+ * @summary List Source Checks
+ */
+export const referenceListSourceChecks = async (
+  options?: Parameters<typeof customFetch>[1],
+): Promise<referenceListSourceChecksResponse> => {
+  return customFetch<referenceListSourceChecksResponse>(getReferenceListSourceChecksUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getReferenceListSourceChecksQueryKey = () => {
+  return [`/api/v1/reference/sources/checks`] as const;
+};
+
+export const getReferenceListSourceChecksQueryOptions = <
+  TData = Awaited<ReturnType<typeof referenceListSourceChecks>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof referenceListSourceChecks>>, TError, TData>
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getReferenceListSourceChecksQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof referenceListSourceChecks>>> = ({
+    signal,
+  }) => referenceListSourceChecks({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof referenceListSourceChecks>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ReferenceListSourceChecksQueryResult = NonNullable<
+  Awaited<ReturnType<typeof referenceListSourceChecks>>
+>;
+export type ReferenceListSourceChecksQueryError = ErrorType<void>;
+
+/**
+ * Read what the last change check found.
+ *
+ * A check counts only while it fits the layer and state's newest load and the sources it
+ * would load from now. Otherwise it's listed as one to check again, or left out.
+ *
+ * Args:
+ *     engine: Engine for the reference database.
+ *
+ * Returns:
+ *     When the last check ran, how many loaded layers and states have a check that counts
+ *     and how many don't, and each one whose newest check found a newer file or an error,
+ *     with when it was last loaded.
+ * @summary List Source Checks
+ */
+export function useReferenceListSourceChecks<
+  TData = Awaited<ReturnType<typeof referenceListSourceChecks>>,
+  TError = ErrorType<void>,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof referenceListSourceChecks>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof referenceListSourceChecks>>,
+          TError,
+          Awaited<ReturnType<typeof referenceListSourceChecks>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Read what the last change check found.
+ *
+ * A check counts only while it fits the layer and state's newest load and the sources it
+ * would load from now. Otherwise it's listed as one to check again, or left out.
+ *
+ * Args:
+ *     engine: Engine for the reference database.
+ *
+ * Returns:
+ *     When the last check ran, how many loaded layers and states have a check that counts
+ *     and how many don't, and each one whose newest check found a newer file or an error,
+ *     with when it was last loaded.
+ * @summary List Source Checks
+ */
+export function useReferenceListSourceChecks<
+  TData = Awaited<ReturnType<typeof referenceListSourceChecks>>,
+  TError = ErrorType<void>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof referenceListSourceChecks>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof referenceListSourceChecks>>,
+          TError,
+          Awaited<ReturnType<typeof referenceListSourceChecks>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Read what the last change check found.
+ *
+ * A check counts only while it fits the layer and state's newest load and the sources it
+ * would load from now. Otherwise it's listed as one to check again, or left out.
+ *
+ * Args:
+ *     engine: Engine for the reference database.
+ *
+ * Returns:
+ *     When the last check ran, how many loaded layers and states have a check that counts
+ *     and how many don't, and each one whose newest check found a newer file or an error,
+ *     with when it was last loaded.
+ * @summary List Source Checks
+ */
+export function useReferenceListSourceChecks<
+  TData = Awaited<ReturnType<typeof referenceListSourceChecks>>,
+  TError = ErrorType<void>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof referenceListSourceChecks>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Read what the last change check found.
+ *
+ * A check counts only while it fits the layer and state's newest load and the sources it
+ * would load from now. Otherwise it's listed as one to check again, or left out.
+ *
+ * Args:
+ *     engine: Engine for the reference database.
+ *
+ * Returns:
+ *     When the last check ran, how many loaded layers and states have a check that counts
+ *     and how many don't, and each one whose newest check found a newer file or an error,
+ *     with when it was last loaded.
+ * @summary List Source Checks
+ */
+export function useReferenceListSourceChecks<
+  TData = Awaited<ReturnType<typeof referenceListSourceChecks>>,
+  TError = ErrorType<void>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof referenceListSourceChecks>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getReferenceListSourceChecksQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export type referenceRunSourceChecksResponse200 = {
+  data: SourcesCheckEvent;
+  status: 200;
+};
+
+export type referenceRunSourceChecksResponse401 = {
+  data: void;
+  status: 401;
+};
+
+export type referenceRunSourceChecksResponse403 = {
+  data: void;
+  status: 403;
+};
+
+export type referenceRunSourceChecksResponse503 = {
+  data: void;
+  status: 503;
+};
+
+export type referenceRunSourceChecksResponseSuccess = referenceRunSourceChecksResponse200 & {
+  headers: Headers;
+};
+export type referenceRunSourceChecksResponseError = (
+  | referenceRunSourceChecksResponse401
+  | referenceRunSourceChecksResponse403
+  | referenceRunSourceChecksResponse503
+) & {
+  headers: Headers;
+};
+
+export type referenceRunSourceChecksResponse =
+  | referenceRunSourceChecksResponseSuccess
+  | referenceRunSourceChecksResponseError;
+
+export const getReferenceRunSourceChecksUrl = () => {
+  return `/api/v1/reference/sources/checks`;
+};
+
+/**
+ * Check every loaded layer's source for a newer file, without downloading it.
+ *
+ * The admin page's **Check for updates** button and the weekly scheduled job call this.
+ * Each answer is recorded in ``public.source_checks``. The answer streams back one JSON
+ * line at a time: each layer and state as it's checked, then how many were checked, or
+ * why the check couldn't finish.
+ *
+ * Args:
+ *     engine: Engine for the reference database.
+ *
+ * Returns:
+ *     The streamed answer, as JSON lines (``application/x-ndjson``).
+ * @summary Run Source Checks
+ */
+export const referenceRunSourceChecks = async (
+  options?: Parameters<typeof customFetch>[1],
+): Promise<referenceRunSourceChecksResponse> => {
+  return customFetch<referenceRunSourceChecksResponse>(getReferenceRunSourceChecksUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getReferenceRunSourceChecksMutationKey = () => ["referenceRunSourceChecks"] as const;
+
+export const getReferenceRunSourceChecksMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof referenceRunSourceChecks>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof referenceRunSourceChecks>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = getReferenceRunSourceChecksMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof referenceRunSourceChecks>>,
+    void
+  > = () => {
+    return referenceRunSourceChecks(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReferenceRunSourceChecksMutationResult = NonNullable<
+  Awaited<ReturnType<typeof referenceRunSourceChecks>>
+>;
+
+export type ReferenceRunSourceChecksMutationError = ErrorType<void>;
+
+/**
+ * Check every loaded layer's source for a newer file, without downloading it.
+ *
+ * The admin page's **Check for updates** button and the weekly scheduled job call this.
+ * Each answer is recorded in ``public.source_checks``. The answer streams back one JSON
+ * line at a time: each layer and state as it's checked, then how many were checked, or
+ * why the check couldn't finish.
+ *
+ * Args:
+ *     engine: Engine for the reference database.
+ *
+ * Returns:
+ *     The streamed answer, as JSON lines (``application/x-ndjson``).
+ * @summary Run Source Checks
+ */
+export const useReferenceRunSourceChecks = <TError = ErrorType<void>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof referenceRunSourceChecks>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof referenceRunSourceChecks>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getReferenceRunSourceChecksMutationOptions(options), queryClient);
 };
 
 export type referenceUpdateSourceResponse200 = {

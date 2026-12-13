@@ -93,6 +93,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
       OTEL_METRIC_EXPORT_INTERVAL: ${ATLAS_METRIC_INTERVAL_MS:-10000}
       ATLAS_WORKER_CONCURRENCY: ${ATLAS_WORKER_CONCURRENCY:-1}
+      ATLAS_SOURCE_CHECK_INTERVAL_SECONDS: ${ATLAS_SOURCE_CHECK_INTERVAL_SECONDS:-}
     depends_on:
       migrate-reference:
         condition: service_completed_successfully

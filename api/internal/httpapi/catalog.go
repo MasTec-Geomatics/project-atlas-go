@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry/registrydb"
 )
@@ -25,6 +26,7 @@ type CatalogAccess struct {
 	Authorizer Authorizer
 	Loads      LoadAccess
 	Sources    SourceAccess
+	Checks     *monitor.Checks
 }
 
 func (s server) ReferenceListLayers(w http.ResponseWriter, r *http.Request) {

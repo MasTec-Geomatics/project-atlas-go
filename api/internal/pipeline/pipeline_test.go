@@ -85,20 +85,20 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer secondPool.Close()
-	first, err := pipeline.providerPermit(1, 0)(ctx)
+	first, err := pipeline.ProviderPermit(1, 0)(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	secondWorker := &Pipeline{pool: secondPool, logger: logger}
 	blocked, stopBlocked := context.WithTimeout(ctx, 30*time.Millisecond)
-	_, blockedErr := secondWorker.providerPermit(1, 0)(blocked)
+	_, blockedErr := secondWorker.ProviderPermit(1, 0)(blocked)
 	stopBlocked()
 	first(80 * time.Millisecond)
 	if blockedErr == nil {
 		t.Fatal("second worker acquired an occupied provider slot")
 	}
 	before := time.Now()
-	second, err := secondWorker.providerPermit(1, 0)(ctx)
+	second, err := secondWorker.ProviderPermit(1, 0)(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

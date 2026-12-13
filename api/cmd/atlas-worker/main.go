@@ -15,6 +15,7 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/pipeline"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/telemetry"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -84,7 +85,23 @@ func run() (result error) {
 	if err != nil {
 		return err
 	}
-	worker, err := execution.NewWorker(pool, logger, time.Duration(seconds)*time.Second, int(concurrency), processor.Prepare)
+	checks, err := monitor.New(pool)
+	if err != nil {
+		return errors.New("initialize source monitoring")
+	}
+	registerChecks := checks.Register(acquisition.Policy{
+		Attempts: 3, RequestTimeout: 30 * time.Second, InitialBackoff: time.Second,
+		MaxBackoff: 20 * time.Second, MaxRetryAfter: 30 * time.Second,
+	}, processor.ProviderPermit, logger)
+	checkInterval := time.Duration(0)
+	if os.Getenv("ATLAS_SOURCE_CHECK_INTERVAL_SECONDS") != "" {
+		n, err := positiveEnv("ATLAS_SOURCE_CHECK_INTERVAL_SECONDS", 0)
+		if err != nil || n < 60 || n > 365*86400 {
+			return errors.New("ATLAS_SOURCE_CHECK_INTERVAL_SECONDS must be between 60 and 31536000")
+		}
+		checkInterval = time.Duration(n) * time.Second
+	}
+	worker, err := execution.NewWorker(pool, logger, time.Duration(seconds)*time.Second, int(concurrency), processor.Prepare, registerChecks)
 	if err != nil {
 		return err
 	}
@@ -100,7 +117,7 @@ func run() (result error) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		reconcile(ctx, store, logger)
+		reconcile(ctx, store, checks, checkInterval, logger)
 	}()
 	<-ctx.Done()
 	<-done
@@ -153,13 +170,16 @@ func positiveEnv(name string, fallback int64) (int64, error) {
 	return n, nil
 }
 
-func reconcile(ctx context.Context, store *execution.Store, logger *slog.Logger) {
+func reconcile(ctx context.Context, store *execution.Store, checks *monitor.Checks, checkInterval time.Duration, logger *slog.Logger) {
 	interval := time.NewTicker(30 * time.Second)
 	defer interval.Stop()
 	for {
 		check, cancel := context.WithTimeout(ctx, 20*time.Second)
 		if err := store.Reconcile(check); err != nil && ctx.Err() == nil {
 			logger.WarnContext(ctx, "reference_reconciliation_failed")
+		}
+		if err := checks.Schedule(check, checkInterval); err != nil && ctx.Err() == nil {
+			logger.WarnContext(ctx, "schedule_source_checks_failed")
 		}
 		cancel()
 		select {

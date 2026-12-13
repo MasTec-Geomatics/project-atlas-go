@@ -34,13 +34,18 @@ type Run struct {
 type Prepare func(context.Context, Run) (Publish, error)
 type Publish func(context.Context, pgx.Tx) error
 
-func NewWorker(pool *pgxpool.Pool, logger *slog.Logger, timeout time.Duration, concurrency int, prepare Prepare) (*river.Client[pgx.Tx], error) {
+func NewWorker(pool *pgxpool.Pool, logger *slog.Logger, timeout time.Duration, concurrency int, prepare Prepare, register ...func(*river.Workers) error) (*river.Client[pgx.Tx], error) {
 	if prepare == nil || timeout <= 0 || concurrency <= 0 {
 		return nil, errors.New("worker configuration requires a pipeline, a deadline and a concurrency limit")
 	}
 	workers := river.NewWorkers()
 	if err := river.AddWorkerSafely(workers, &loadWorker{pool: pool, logger: logger, prepare: prepare}); err != nil {
 		return nil, err
+	}
+	for _, extension := range register {
+		if err := extension(workers); err != nil {
+			return nil, err
+		}
 	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Schema: migrations.JobSchema, Workers: workers, Logger: logger, JobTimeout: timeout,

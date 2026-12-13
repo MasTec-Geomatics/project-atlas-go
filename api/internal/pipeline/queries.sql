@@ -1,5 +1,5 @@
 -- name: GetCheckpoint :one
-SELECT a.digest, a.size_bytes
+SELECT a.digest, a.size_bytes, c.strong_etag
 FROM atlas_etl.artifact_checkpoints c JOIN atlas_etl.artifacts a ON a.digest = c.artifact_digest
 WHERE c.execution_id = $1 AND c.source_revision_id = $2 AND c.source_part = $3;
 
@@ -8,8 +8,9 @@ INSERT INTO atlas_etl.artifacts (digest, size_bytes, manifest) VALUES ($1, $2, $
 ON CONFLICT (digest) DO NOTHING;
 
 -- name: SaveCheckpoint :exec
-INSERT INTO atlas_etl.artifact_checkpoints (execution_id, source_revision_id, artifact_digest, source_part) VALUES ($1, $2, $3, $4)
-ON CONFLICT (execution_id, source_revision_id, source_part) DO UPDATE SET artifact_digest = EXCLUDED.artifact_digest;
+INSERT INTO atlas_etl.artifact_checkpoints (execution_id, source_revision_id, artifact_digest, source_part, strong_etag) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (execution_id, source_revision_id, source_part) DO UPDATE
+SET artifact_digest = EXCLUDED.artifact_digest, strong_etag = EXCLUDED.strong_etag;
 
 -- name: StartStage :one
 INSERT INTO atlas_etl.stage_runs (execution_id, stage, attempt, status, input, trace_id, source_ordinal)
