@@ -23,6 +23,10 @@ jobs:
           go generate ./...
           go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
           git diff --exit-code
+      - name: Install GDAL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdal-bin
       - name: Test
         working-directory: api
         run: go test -race ./...

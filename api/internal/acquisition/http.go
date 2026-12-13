@@ -45,10 +45,11 @@ const (
 )
 
 type Failure struct {
-	Kind       FailureKind
-	Status     int
-	Retryable  bool
-	RetryAfter time.Duration
+	Kind         FailureKind
+	Status       int
+	ProviderCode int
+	Retryable    bool
+	RetryAfter   time.Duration
 }
 
 func (f *Failure) Error() string {
@@ -143,25 +144,32 @@ func (h *HTTP) Acquire(ctx context.Context, rawURL string, store *artifact.Store
 	if err := h.validate(rawURL); err != nil {
 		return Result{}, err
 	}
-	delay := h.policy.InitialBackoff
-	for attempt := 1; ; attempt++ {
-		result, failure := h.acquireOnce(ctx, rawURL, store)
+	result, attempts, err := retry(ctx, h.policy, func() (Result, *Failure) {
+		return h.acquireOnce(ctx, rawURL, store)
+	})
+	result.Attempts = attempts
+	return result, err
+}
+
+func retry[T any](ctx context.Context, policy Policy, attempt func() (T, *Failure)) (T, int, error) {
+	delay := policy.InitialBackoff
+	for number := 1; ; number++ {
+		value, failure := attempt()
 		if failure == nil {
-			result.Attempts = attempt
-			return result, nil
+			return value, number, nil
 		}
-		if !failure.Retryable || attempt >= h.policy.Attempts || failure.RetryAfter > h.policy.MaxRetryAfter {
-			return Result{}, failure
+		if !failure.Retryable || number >= policy.Attempts || failure.RetryAfter > policy.MaxRetryAfter {
+			return value, number, failure
 		}
 		jittered := time.Duration(rand.Int64N(int64(delay))) + 1
 		timer := time.NewTimer(max(jittered, failure.RetryAfter))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return Result{}, classify(ctx, ctx.Err())
+			return value, number, classify(ctx, ctx.Err())
 		case <-timer.C:
 		}
-		delay = min(delay*2, h.policy.MaxBackoff)
+		delay = min(delay*2, policy.MaxBackoff)
 	}
 }
 

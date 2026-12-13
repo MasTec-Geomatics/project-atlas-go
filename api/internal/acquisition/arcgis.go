@@ -1,0 +1,265 @@
+package acquisition
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
+)
+
+type ArcGISPolicy struct {
+	PageSize     int
+	MaxFeatures  int
+	MaxPageBytes int64
+}
+
+type ArcGISResult struct {
+	Artifact artifact.Artifact
+	Features int
+}
+
+type arcGISIDs struct {
+	ObjectIDField string  `json:"objectIdFieldName"`
+	IDs           []int64 `json:"objectIds"`
+}
+
+type arcGISSchema struct {
+	GeometryType     string          `json:"geometryType"`
+	SpatialReference json.RawMessage `json:"spatialReference"`
+	Fields           json.RawMessage `json:"fields"`
+}
+
+type arcGISPage struct {
+	arcGISSchema
+	Features              []json.RawMessage `json:"features"`
+	ExceededTransferLimit bool              `json:"exceededTransferLimit"`
+}
+
+func (h *HTTP) AcquireArcGIS(ctx context.Context, rawURL string, policy ArcGISPolicy, store *artifact.Store) (ArcGISResult, error) {
+	if policy.PageSize < 1 || policy.PageSize > 10000 || policy.MaxFeatures < 1 ||
+		policy.MaxPageBytes < 1 || policy.MaxPageBytes > 128<<20 || store == nil {
+		return ArcGISResult{}, &Failure{Kind: InvalidRequest}
+	}
+	if err := h.validate(rawURL); err != nil {
+		return ArcGISResult{}, err
+	}
+	endpoint, err := url.Parse(rawURL)
+	if err != nil || !strings.HasSuffix(strings.TrimRight(endpoint.Path, "/"), "/query") {
+		return ArcGISResult{}, &Failure{Kind: InvalidRequest}
+	}
+	base, err := url.ParseQuery(endpoint.RawQuery)
+	if err != nil {
+		return ArcGISResult{}, &Failure{Kind: InvalidRequest}
+	}
+	for _, key := range []string{"resultOffset", "resultRecordCount", "orderByFields", "returnIdsOnly", "returnCountOnly", "objectIds"} {
+		base.Del(key)
+	}
+	base.Set("f", "json")
+	if base.Get("where") == "" {
+		base.Set("where", "1=1")
+	}
+	indexQuery := cloneQuery(base)
+	indexQuery.Del("outFields")
+	indexQuery.Set("returnCountOnly", "true")
+	var count struct {
+		Count *int `json:"count"`
+	}
+	if err := h.arcGISRequest(ctx, endpoint, indexQuery, policy.MaxPageBytes, &count); err != nil {
+		return ArcGISResult{}, err
+	}
+	if count.Count == nil || *count.Count < 1 || *count.Count > policy.MaxFeatures {
+		return ArcGISResult{}, &Failure{Kind: Incomplete}
+	}
+
+	indexQuery.Del("returnCountOnly")
+	indexQuery.Set("returnIdsOnly", "true")
+	var index arcGISIDs
+	if err := h.arcGISRequest(ctx, endpoint, indexQuery, policy.MaxPageBytes, &index); err != nil {
+		return ArcGISResult{}, err
+	}
+	if len(index.IDs) != *count.Count || index.ObjectIDField == "" {
+		return ArcGISResult{}, &Failure{Kind: Incomplete}
+	}
+	slices.Sort(index.IDs)
+	if len(slices.Compact(index.IDs)) != len(index.IDs) {
+		return ArcGISResult{}, &Failure{Kind: Incomplete}
+	}
+	fields := strings.Split(base.Get("outFields"), ",")
+	if len(fields) == 1 && strings.TrimSpace(fields[0]) == "" {
+		base.Set("outFields", "*")
+	} else if !slices.Contains(fields, "*") &&
+		!slices.ContainsFunc(fields, func(field string) bool { return strings.EqualFold(strings.TrimSpace(field), index.ObjectIDField) }) {
+		base.Set("outFields", strings.Join(append(fields, index.ObjectIDField), ","))
+	}
+	base.Set("returnGeometry", "true")
+
+	download, cancel := context.WithCancel(ctx)
+	defer cancel()
+	reader, writer := io.Pipe()
+	written := make(chan struct{})
+	go func() {
+		err := h.writeArcGIS(download, endpoint, base, index, policy, writer)
+		_ = writer.CloseWithError(err)
+		close(written)
+	}()
+	file, persistErr := store.Persist(download, reader)
+	_ = reader.Close()
+	cancel()
+	<-written
+	if persistErr != nil {
+		var failure *Failure
+		if errors.As(persistErr, &failure) {
+			return ArcGISResult{}, failure
+		}
+		return ArcGISResult{}, classify(ctx, persistErr)
+	}
+	return ArcGISResult{Artifact: file, Features: len(index.IDs)}, nil
+}
+
+func (h *HTTP) writeArcGIS(ctx context.Context, endpoint *url.URL, query url.Values, index arcGISIDs, policy ArcGISPolicy, writer io.Writer) error {
+	var initial []byte
+	for start := 0; start < len(index.IDs); start += policy.PageSize {
+		batch := index.IDs[start:min(start+policy.PageSize, len(index.IDs))]
+		wanted := make([]string, len(batch))
+		for i, id := range batch {
+			wanted[i] = strconv.FormatInt(id, 10)
+		}
+		query.Set("objectIds", strings.Join(wanted, ","))
+		var page arcGISPage
+		if err := h.arcGISRequest(ctx, endpoint, query, policy.MaxPageBytes, &page); err != nil {
+			return err
+		}
+		if err := verifyArcGISPage(page, index.ObjectIDField, batch); err != nil {
+			return err
+		}
+		schema, err := json.Marshal(page.arcGISSchema)
+		if err != nil {
+			return &Failure{Kind: InvalidResponse}
+		}
+		if start == 0 {
+			initial = schema
+			if _, err := writer.Write(schema[:len(schema)-1]); err != nil {
+				return err
+			}
+			if _, err := io.WriteString(writer, `,"features":[`); err != nil {
+				return err
+			}
+		} else if !bytes.Equal(initial, schema) {
+			return &Failure{Kind: InvalidResponse}
+		}
+		for i, feature := range page.Features {
+			if start != 0 || i != 0 {
+				if _, err := io.WriteString(writer, ","); err != nil {
+					return err
+				}
+			}
+			if _, err := writer.Write(feature); err != nil {
+				return err
+			}
+		}
+	}
+	_, err := io.WriteString(writer, "]}")
+	return err
+}
+
+func verifyArcGISPage(page arcGISPage, idField string, batch []int64) error {
+	if page.ExceededTransferLimit || len(page.Features) != len(batch) {
+		return &Failure{Kind: Incomplete}
+	}
+	if page.GeometryType == "" || len(page.Fields) == 0 || len(page.SpatialReference) == 0 {
+		return &Failure{Kind: InvalidResponse}
+	}
+	ids := make(map[int64]bool, len(batch))
+	for _, feature := range page.Features {
+		var raw struct {
+			Attributes map[string]json.RawMessage `json:"attributes"`
+		}
+		if err := json.Unmarshal(feature, &raw); err != nil {
+			return &Failure{Kind: InvalidResponse}
+		}
+		id, ok := raw.Attributes[idField]
+		if !ok {
+			for key, value := range raw.Attributes {
+				if strings.EqualFold(key, idField) {
+					id, ok = value, true
+					break
+				}
+			}
+		}
+		value, err := strconv.ParseInt(string(id), 10, 64)
+		if !ok || err != nil || ids[value] {
+			return &Failure{Kind: Incomplete}
+		}
+		ids[value] = true
+	}
+	for _, id := range batch {
+		if !ids[id] {
+			return &Failure{Kind: Incomplete}
+		}
+	}
+	return nil
+}
+
+func cloneQuery(input url.Values) url.Values {
+	output := make(url.Values, len(input))
+	for key, values := range input {
+		output[key] = slices.Clone(values)
+	}
+	return output
+}
+
+func (h *HTTP) arcGISRequest(ctx context.Context, endpoint *url.URL, query url.Values, maxBytes int64, target any) error {
+	_, _, err := retry(ctx, h.policy, func() (struct{}, *Failure) {
+		return struct{}{}, h.arcGISRequestOnce(ctx, endpoint, query, maxBytes, target)
+	})
+	return err
+}
+
+func (h *HTTP) arcGISRequestOnce(ctx context.Context, endpoint *url.URL, query url.Values, maxBytes int64, target any) *Failure {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.Scheme+"://"+endpoint.Host+endpoint.EscapedPath(), strings.NewReader(query.Encode()))
+	if err != nil {
+		return &Failure{Kind: InvalidRequest}
+	}
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response, err := h.client.Do(request)
+	if err != nil {
+		return classify(ctx, err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		return classifyStatus(response.StatusCode, response.Header.Get("Retry-After"))
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, maxBytes+1))
+	if err != nil {
+		return classify(ctx, err)
+	}
+	if int64(len(raw)) > maxBytes {
+		return &Failure{Kind: Incomplete}
+	}
+	var provider struct {
+		Error *struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &provider); err != nil {
+		return &Failure{Kind: InvalidResponse}
+	}
+	if provider.Error != nil {
+		failure := classifyStatus(provider.Error.Code, response.Header.Get("Retry-After"))
+		failure.ProviderCode = provider.Error.Code
+		failure.Status = response.StatusCode
+		return failure
+	}
+	if err := json.Unmarshal(raw, target); err != nil {
+		return &Failure{Kind: InvalidResponse}
+	}
+	return nil
+}
