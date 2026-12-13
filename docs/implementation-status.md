@@ -5,8 +5,8 @@ The verified Python reference revision is `f9ecbeffbfdd7888c0f72036a7f2966cd1cf5
 | Phase | Status | Exit evidence required |
 | --- | --- | --- |
 | 0 Governance | Complete | Accepted tooling confirmed, delegated authority recorded and open decisions reclassified. Local commit `080e3ba`. |
-| Baseline | Backend verified | 334 Python backend tests passed using isolated fixtures. Runtime OpenAPI and initial response fixtures captured. Frontend verification and per-source evidence remain open. |
-| 1 Foundation | In progress | Build API and worker, verify health, separate pools, migrations, generation, CI and local telemetry. Demonstrate a correlated failure before substantial ETL. |
+| Baseline | Verified contract and suites | 334 Python backend tests and 27 frontend tests passed using isolated fixtures. Runtime OpenAPI and initial responses captured. Per-source live verification remains open. |
+| 1 Foundation | In progress | API, separate pools, health, readiness, Go generation, CI and local observability verified. Worker process and migration tooling remain in progress. |
 | 2 Durable execution | Pending | PostGIS and River tests for submission, conflict handling, cancellation, recovery and progress. |
 | 3 Source registry | Pending | Typed configuration, immutable revisions and authorized UI/API workflows. |
 | 4 Acquisition | Pending | Fixture tests for HTTP, ArcGIS REST, WFS and managed shares, with verified caching and provider budgets. |

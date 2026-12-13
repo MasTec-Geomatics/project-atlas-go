@@ -1,0 +1,83 @@
+{
+  "components": {
+    "schemas": {
+      "StateRead": {
+        "description": "A state, searchable by code or full name.\n\nAttributes:\n    code: Two-letter state code, such as ``NC``.\n    name: Full name, such as ``North Carolina``.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "StateRead",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Project Atlas",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/health": {
+      "get": {
+        "operationId": "health-health_check",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Health-Health Check",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health Check",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/v1/reference/states": {
+      "get": {
+        "description": "List every state's code and full name, by name.\n\nReturns:\n    The 50 states and the District of Columbia.",
+        "operationId": "reference-list_states",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StateRead"
+                  },
+                  "title": "Response Reference-List States",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List States",
+        "tags": [
+          "reference"
+        ]
+      }
+    }
+  }
+}

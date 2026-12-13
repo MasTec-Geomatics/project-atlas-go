@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: Atlas
+    folder: Atlas
+    type: file
+    options:
+      path: /var/lib/atlas-dashboards
