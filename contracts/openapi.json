@@ -1,6 +1,19 @@
 {
   "components": {
     "schemas": {
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
       "LayerRead": {
         "description": "A layer, with the names the admin page shows.\n\nAttributes:\n    name: Layer name, such as ``hydro.wetlands``. The page sends this to load it.\n    title: The layer's table, such as ``wetlands``.\n    group: The layer's schema, such as ``hydro``.\n    has_federal_source: Whether the layer has an enabled federal source, so it can be\n        loaded for all states.",
         "properties": {
@@ -28,6 +41,149 @@
           "has_federal_source"
         ],
         "title": "LayerRead",
+        "type": "object"
+      },
+      "LoadRead": {
+        "description": "The last load of one layer and state.\n\nAttributes:\n    id: The load's run id, for canceling it.\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, such as ``TX``.\n    federal_only: Whether the load left out the state's own sources.\n    status: ``queued``, ``running``, ``succeeded``, ``failed``, or ``canceled``.\n    stage: While running: ``downloading``, ``unzipping``, ``copying``, or ``swapping``.\n    progress_done: How far along the stage is: bytes while downloading or unzipping,\n        percent while copying.\n    progress_total: The stage's total, in the same units. Empty while downloading\n        when the source doesn't say the file's size, and while swapping.\n    rows_loaded: Rows in the layer for the state after the load, once it succeeded.\n    source_version: The source's version or last-updated date, once it succeeded.\n    error: Why the load failed.\n    started_at: When the load started, or when it was asked for while it's queued.\n    finished_at: When the load ended, or ``None`` while it's running.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "federal_only": {
+            "title": "Federal Only",
+            "type": "boolean"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "title": "Finished At",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "title": "Id",
+            "type": "integer"
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "progress_done": {
+            "format": "int64",
+            "title": "Progress Done",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "progress_total": {
+            "format": "int64",
+            "title": "Progress Total",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "rows_loaded": {
+            "format": "int64",
+            "title": "Rows Loaded",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source_version": {
+            "title": "Source Version",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stage": {
+            "title": "Stage",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "layer",
+          "state",
+          "federal_only",
+          "status",
+          "stage",
+          "progress_done",
+          "progress_total",
+          "rows_loaded",
+          "source_version",
+          "error",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "LoadRead",
+        "type": "object"
+      },
+      "LoadRequest": {
+        "description": "One layer and state to load, one checked box on the admin page.\n\nAttributes:\n    layer: Layer name, such as ``boundaries.places``.\n    state: Two-letter state code, such as ``TX``.\n    federal_only: Whether to load only from the layer's federal sources, even when the\n        state has its own. The page's **All states (Federal only)** row sets it.",
+        "properties": {
+          "federal_only": {
+            "default": false,
+            "title": "Federal Only",
+            "type": "boolean"
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "state": {
+            "pattern": "^[A-Z]{2}$",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "layer",
+          "state"
+        ],
+        "title": "LoadRequest",
+        "type": "object"
+      },
+      "LoadsStarted": {
+        "description": "Response when loads have been started.\n\nAttributes:\n    loads: The layer and state pairs being loaded.",
+        "properties": {
+          "loads": {
+            "items": {
+              "$ref": "#/components/schemas/LoadRequest"
+            },
+            "title": "Loads",
+            "type": "array"
+          }
+        },
+        "required": [
+          "loads"
+        ],
+        "title": "LoadsStarted",
         "type": "object"
       },
       "SourceRead": {
@@ -158,6 +314,46 @@
         ],
         "title": "StateRead",
         "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -234,6 +430,167 @@
           }
         ],
         "summary": "List Layers",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
+    "/api/v1/reference/loads": {
+      "get": {
+        "description": "List the last load of each layer and state, federal-only and not.\n\nThe admin page asks for this every few seconds while a load is running.\n\nArgs:\n    engine: Engine for the reference database.\n\nReturns:\n    The newest ``public.load_runs`` row for each layer and state, and for each\n    ``federal_only`` value it was loaded with, so a later load from a state's own source\n    doesn't hide how the federal-only one ended.",
+        "operationId": "reference-list_loads",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LoadRead"
+                  },
+                  "title": "Response Reference-List Loads",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "List Loads",
+        "tags": [
+          "reference"
+        ]
+      },
+      "post": {
+        "description": "Load a list of layer and state pairs. Returns right away; loads run in the background.\n\nPairs that share a link, such as several states from one national file, are loaded\nfrom a single download. Each pair is recorded in ``public.load_runs`` as ``queued``\nbefore this answers, one row per layer and state, and the row then records how the\nload went.\n\nA pair uses the state's own sources, or the layer's federal sources when the state has\nnone. A pair with ``federal_only`` set uses only the federal sources. Either way the\nload replaces all of the state's rows in the layer.\n\nArgs:\n    body: The layer and state pairs to load. Repeated pairs are loaded once.\n    background_tasks: FastAPI's background task list.\n    engine: Engine for the reference database.\n\nReturns:\n    The layer and state pairs being loaded.\n\nRaises:\n    HTTPException: 422 listing every pair that can't be loaded, including a pair that\n        already has a queued or running load, or is asked for both with and without\n        ``federal_only``. Nothing is started when any pair has a problem.",
+        "operationId": "reference-start_loads",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/LoadRequest"
+                },
+                "minItems": 1,
+                "title": "Body",
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoadsStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "Start Loads",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
+    "/api/v1/reference/loads/{run_id}/cancel": {
+      "post": {
+        "description": "Cancel a queued or running load, the **Cancel** button. Returns right away.\n\nA queued load is recorded as ``canceled`` at once and never starts. A running load\nstops at its next download piece or progress report, or at once while a GDAL tool\nruns, and is recorded as ``canceled``. Either way its layer's rows are unchanged. A\nload that has started swapping finishes instead.\n\nArgs:\n    run_id: The load's ``public.load_runs`` row.\n    engine: Engine for the reference database.\n\nRaises:\n    HTTPException: 404 when there's no such load, 409 when it isn't queued or running,\n        or has started swapping.",
+        "operationId": "reference-cancel_running_load",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "title": "Run Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "404": {
+            "description": "Load does not exist"
+          },
+          "409": {
+            "description": "Load can no longer be canceled"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "Cancel Running Load",
         "tags": [
           "reference"
         ]

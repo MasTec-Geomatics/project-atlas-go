@@ -3,3 +3,6 @@ output: contract.gen.go
 generate:
   models: true
   chi-server: true
+  embedded-spec: true
+compatibility:
+  preserve-original-operation-id-casing-in-embedded-spec: true

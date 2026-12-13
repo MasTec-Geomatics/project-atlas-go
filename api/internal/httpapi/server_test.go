@@ -56,3 +56,50 @@ func TestReadinessRedactsDatabaseFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestPublishedContractOperationIDs(t *testing.T) {
+	type operation struct {
+		OperationID string `json:"operationId"`
+		Responses   map[string]struct {
+			Content map[string]json.RawMessage `json:"content"`
+		} `json:"responses"`
+	}
+	type contract struct {
+		Paths map[string]map[string]operation `json:"paths"`
+	}
+	content, err := os.ReadFile("../../../contracts/baseline/python-openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var baseline contract
+	if err := json.Unmarshal(content, &baseline); err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	New("test", nil, CatalogAccess{}).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/openapi.json", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("embedded contract returned %d", recorder.Code)
+	}
+	var actual contract
+	if err := json.Unmarshal(recorder.Body.Bytes(), &actual); err != nil {
+		t.Fatal(err)
+	}
+	if len(actual.Paths) != 6 {
+		t.Fatalf("unexpected route count %d", len(actual.Paths))
+	}
+	for path, methods := range actual.Paths {
+		for method, current := range methods {
+			legacy := baseline.Paths[path][method]
+			if legacy.OperationID != current.OperationID {
+				t.Errorf("%s %s changed operation ID %q to %q", method, path, legacy.OperationID, current.OperationID)
+			}
+			for status, response := range legacy.Responses {
+				for media := range response.Content {
+					if _, present := current.Responses[status].Content[media]; !present {
+						t.Errorf("%s %s lost %s response media type %s", method, path, status, media)
+					}
+				}
+			}
+		}
+	}
+}

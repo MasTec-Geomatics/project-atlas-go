@@ -80,3 +80,23 @@ SET status = 'canceled', finished_at = now()
 WHERE id = sqlc.arg(execution_id) AND job_id = sqlc.arg(job_id)
   AND status IN ('queued','running') AND owner_attempt < sqlc.arg(attempt)
   AND cancel_requested_at IS NOT NULL;
+
+-- name: DatasetByName :one
+SELECT id FROM atlas_etl.datasets WHERE publication_schema = $1 AND publication_table = $2;
+
+-- name: RecentExecutions :many
+SELECT DISTINCT ON (d.publication_schema, d.publication_table, e.state, e.federal_only)
+       e.id, d.publication_schema, d.publication_table, e.state, e.federal_only, e.status,
+       COALESCE(s.stage, '')::text AS current_stage,
+       s.progress_done, s.progress_total, p.row_count, e.failure_category,
+       COALESCE(e.started_at, e.created_at)::timestamptz AS started_at,
+       e.finished_at
+FROM atlas_etl.executions e
+JOIN atlas_etl.datasets d ON d.id=e.dataset_id
+LEFT JOIN atlas_etl.publications p ON p.execution_id=e.id
+LEFT JOIN LATERAL (
+    SELECT stage, progress_done, progress_total FROM atlas_etl.stage_runs
+    WHERE execution_id=e.id AND attempt=e.owner_attempt AND status='running'
+    ORDER BY id DESC LIMIT 1
+) s ON e.status='running'
+ORDER BY d.publication_schema, d.publication_table, e.state, e.federal_only, e.created_at DESC, e.id DESC;

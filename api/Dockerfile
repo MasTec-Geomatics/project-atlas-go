@@ -6,6 +6,9 @@ COPY api/cmd ./cmd
 COPY api/internal ./internal
 RUN CGO_ENABLED=0 go build -trimpath -o /out/atlas-api ./cmd/atlas-api
 
+FROM build AS worker-build
+RUN CGO_ENABLED=0 go build -trimpath -o /out/atlas-worker ./cmd/atlas-worker
+
 FROM build AS migration-build
 RUN CGO_ENABLED=0 go build -trimpath -o /out/atlas-migrate ./cmd/atlas-migrate && \
     CGO_ENABLED=0 go build -trimpath -o /out/atlas-catalog-import ./cmd/atlas-catalog-import
@@ -16,6 +19,12 @@ USER 65532:65532
 FROM runtime AS migration
 COPY --from=migration-build /out/atlas-migrate /out/atlas-catalog-import /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/atlas-migrate"]
+
+FROM alpine:3.23 AS worker
+RUN apk add --no-cache ca-certificates gdal-tools && install -d -o 65532 -g 65532 /var/lib/atlas-artifacts
+USER 65532:65532
+COPY --from=worker-build /out/atlas-worker /usr/local/bin/atlas-worker
+ENTRYPOINT ["/usr/local/bin/atlas-worker"]
 
 FROM runtime AS api
 COPY --from=build /out/atlas-api /usr/local/bin/atlas-api

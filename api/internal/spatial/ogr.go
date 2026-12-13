@@ -2,6 +2,7 @@ package spatial
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"io"
 	"os"
@@ -12,6 +13,9 @@ import (
 	"time"
 	"unicode"
 )
+
+//go:embed osmconf.ini
+var osmConfig []byte
 
 var (
 	ErrTransform     = errors.New("GDAL transform failed")
@@ -39,6 +43,19 @@ func Transform(ctx context.Context, binary, dataset, driver, layer string, limit
 	command := exec.CommandContext(ctx, binary, args...)
 	command.Env = []string{"PROJ_NETWORK=OFF", "GDAL_PAM_ENABLED=NO", "LC_ALL=C"}
 	command.Dir = filepath.Dir(dataset)
+	if driver == "OSM" {
+		configuration, err := os.CreateTemp(command.Dir, ".atlas-osm-")
+		if err != nil {
+			return ErrTransform
+		}
+		defer func() { _ = os.Remove(configuration.Name()) }()
+		_, err = configuration.Write(osmConfig)
+		closeErr := configuration.Close()
+		if err != nil || closeErr != nil {
+			return ErrTransform
+		}
+		command.Env = append(command.Env, "OSM_CONFIG_FILE="+configuration.Name())
+	}
 	command.WaitDelay = 2 * time.Second
 	bounded := &boundedWriter{output: output, remaining: limit}
 	command.Stdout = bounded

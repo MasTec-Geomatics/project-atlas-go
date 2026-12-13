@@ -1,0 +1,45 @@
+-- name: GetCheckpoint :one
+SELECT a.digest, a.size_bytes
+FROM atlas_etl.artifact_checkpoints c JOIN atlas_etl.artifacts a ON a.digest = c.artifact_digest
+WHERE c.execution_id = $1 AND c.source_revision_id = $2 AND c.source_part = $3;
+
+-- name: RegisterArtifact :exec
+INSERT INTO atlas_etl.artifacts (digest, size_bytes, manifest) VALUES ($1, $2, $3)
+ON CONFLICT (digest) DO NOTHING;
+
+-- name: SaveCheckpoint :exec
+INSERT INTO atlas_etl.artifact_checkpoints (execution_id, source_revision_id, artifact_digest, source_part) VALUES ($1, $2, $3, $4)
+ON CONFLICT (execution_id, source_revision_id, source_part) DO UPDATE SET artifact_digest = EXCLUDED.artifact_digest;
+
+-- name: StartStage :one
+INSERT INTO atlas_etl.stage_runs (execution_id, stage, attempt, status, input, trace_id, source_ordinal)
+VALUES ($1, $2, $3, 'running', $4, $5, $6)
+RETURNING id;
+
+-- name: FinishStage :exec
+UPDATE atlas_etl.stage_runs
+SET status = $2, finished_at = now(), output = $3, failure_category = $4
+WHERE id = $1 AND status = 'running';
+
+-- name: FailInterruptedStages :exec
+UPDATE atlas_etl.stage_runs
+SET status = 'failed', finished_at = now(), failure_category = 'interrupted_execution'
+WHERE execution_id = $1 AND attempt < $2 AND status = 'running';
+
+-- name: LockProvider :exec
+SELECT pg_advisory_lock(hashtextextended('atlas-provider-' || sqlc.arg(provider_id)::bigint::text, 0));
+
+-- name: UnlockProvider :one
+SELECT pg_advisory_unlock(hashtextextended('atlas-provider-' || sqlc.arg(provider_id)::bigint::text, 0));
+
+-- name: ProviderDelayMillis :one
+SELECT COALESCE((
+    SELECT greatest(0, ceil(extract(epoch FROM next_request_at - clock_timestamp()) * 1000))
+    FROM atlas_etl.provider_budgets WHERE provider_id = $1
+), 0)::bigint;
+
+-- name: ExtendProviderCooldown :exec
+INSERT INTO atlas_etl.provider_budgets (provider_id, next_request_at)
+VALUES (sqlc.arg(provider_id), clock_timestamp() + sqlc.arg(milliseconds)::bigint * interval '1 millisecond')
+ON CONFLICT (provider_id) DO UPDATE SET next_request_at =
+    greatest(atlas_etl.provider_budgets.next_request_at, EXCLUDED.next_request_at);

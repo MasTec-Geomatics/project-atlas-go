@@ -57,7 +57,7 @@ type publicationScope struct {
 	state   string
 }
 
-type revisionSnapshot struct {
+type RevisionSnapshot struct {
 	RevisionID    int64           `json:"revision_id"`
 	SourceID      int64           `json:"source_id"`
 	ProviderID    int64           `json:"provider_id"`
@@ -66,7 +66,21 @@ type revisionSnapshot struct {
 	Fingerprint   []byte          `json:"retrieval_fingerprint"`
 }
 
+type BatchError struct {
+	Request Request
+	Err     error
+}
+
+func (e *BatchError) Error() string {
+	return fmt.Sprintf("submit dataset %d in %s: %v", e.Request.DatasetID, e.Request.State, e.Err)
+}
+func (e *BatchError) Unwrap() error { return e.Err }
+
 func (s *Store) Submit(ctx context.Context, actor string, requests []Request) ([]int64, error) {
+	return s.SubmitValidated(ctx, actor, requests, nil)
+}
+
+func (s *Store) SubmitValidated(ctx context.Context, actor string, requests []Request, validate func(RevisionSnapshot) error) ([]int64, error) {
 	if strings.TrimSpace(actor) == "" || len(requests) == 0 {
 		return nil, errors.New("an actor and at least one publication scope are required")
 	}
@@ -102,9 +116,9 @@ func (s *Store) Submit(ctx context.Context, actor string, requests []Request) ([
 	ids := make([]int64, len(batch))
 	for _, i := range order {
 		request := batch[i]
-		id, err := s.insert(ctx, tx, queries, actor, request)
+		id, err := s.insert(ctx, tx, queries, actor, request, validate)
 		if err != nil {
-			return nil, fmt.Errorf("submit dataset %d in %s: %w", request.DatasetID, request.State, err)
+			return nil, &BatchError{Request: request, Err: err}
 		}
 		ids[i] = id
 	}
@@ -114,7 +128,7 @@ func (s *Store) Submit(ctx context.Context, actor string, requests []Request) ([
 	return ids, nil
 }
 
-func (s *Store) insert(ctx context.Context, tx pgx.Tx, q *executiondb.Queries, actor string, request Request) (int64, error) {
+func (s *Store) insert(ctx context.Context, tx pgx.Tx, q *executiondb.Queries, actor string, request Request, validate func(RevisionSnapshot) error) (int64, error) {
 	revisions, err := q.SelectRevisions(ctx, executiondb.SelectRevisionsParams{
 		DatasetID: request.DatasetID, State: request.State, FederalOnly: request.FederalOnly,
 	})
@@ -124,16 +138,22 @@ func (s *Store) insert(ctx context.Context, tx pgx.Tx, q *executiondb.Queries, a
 	if len(revisions) == 0 {
 		return 0, ErrNoSources
 	}
-	snapshots := make([]revisionSnapshot, 0, len(revisions))
+	snapshots := make([]RevisionSnapshot, 0, len(revisions))
 	for _, revision := range revisions {
-		snapshots = append(snapshots, revisionSnapshot{
+		snapshot := RevisionSnapshot{
 			RevisionID: revision.ID, SourceID: revision.SourceID, ProviderID: revision.ProviderID,
 			Configuration: revision.Configuration, RequestPolicy: revision.RequestPolicy,
 			Fingerprint: revision.RetrievalFingerprint,
-		})
+		}
+		if validate != nil {
+			if err := validate(snapshot); err != nil {
+				return 0, err
+			}
+		}
+		snapshots = append(snapshots, snapshot)
 	}
 	configuration, err := json.Marshal(struct {
-		Sources []revisionSnapshot `json:"sources"`
+		Sources []RevisionSnapshot `json:"sources"`
 	}{snapshots})
 	if err != nil {
 		return 0, err

@@ -4,12 +4,26 @@
 package httpapi
 
 import (
+	"bytes"
+	"compress/flate"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"path"
+	"strings"
 	"time"
 
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/go-chi/chi/v5"
+	"github.com/oapi-codegen/runtime"
 )
+
+// HTTPValidationError defines model for HTTPValidationError.
+type HTTPValidationError struct {
+	Detail *[]ValidationError `json:"detail,omitempty"`
+}
 
 // LayerRead A layer, with the names the admin page shows.
 //
@@ -25,6 +39,64 @@ type LayerRead struct {
 	HasFederalSource bool   `json:"has_federal_source"`
 	Name             string `json:"name"`
 	Title            string `json:"title"`
+}
+
+// LoadRead The last load of one layer and state.
+//
+// Attributes:
+//
+//	id: The load's run id, for canceling it.
+//	layer: Layer name, such as ``hydro.wetlands``.
+//	state: Two-letter state code, such as ``TX``.
+//	federal_only: Whether the load left out the state's own sources.
+//	status: ``queued``, ``running``, ``succeeded``, ``failed``, or ``canceled``.
+//	stage: While running: ``downloading``, ``unzipping``, ``copying``, or ``swapping``.
+//	progress_done: How far along the stage is: bytes while downloading or unzipping,
+//	    percent while copying.
+//	progress_total: The stage's total, in the same units. Empty while downloading
+//	    when the source doesn't say the file's size, and while swapping.
+//	rows_loaded: Rows in the layer for the state after the load, once it succeeded.
+//	source_version: The source's version or last-updated date, once it succeeded.
+//	error: Why the load failed.
+//	started_at: When the load started, or when it was asked for while it's queued.
+//	finished_at: When the load ended, or ``None`` while it's running.
+type LoadRead struct {
+	Error         *string    `json:"error"`
+	FederalOnly   bool       `json:"federal_only"`
+	FinishedAt    *time.Time `json:"finished_at"`
+	Id            int64      `json:"id"`
+	Layer         string     `json:"layer"`
+	ProgressDone  *int64     `json:"progress_done"`
+	ProgressTotal *int64     `json:"progress_total"`
+	RowsLoaded    *int64     `json:"rows_loaded"`
+	SourceVersion *string    `json:"source_version"`
+	Stage         *string    `json:"stage"`
+	StartedAt     time.Time  `json:"started_at"`
+	State         string     `json:"state"`
+	Status        string     `json:"status"`
+}
+
+// LoadRequest One layer and state to load, one checked box on the admin page.
+//
+// Attributes:
+//
+//	layer: Layer name, such as ``boundaries.places``.
+//	state: Two-letter state code, such as ``TX``.
+//	federal_only: Whether to load only from the layer's federal sources, even when the
+//	    state has its own. The page's **All states (Federal only)** row sets it.
+type LoadRequest struct {
+	FederalOnly *bool  `json:"federal_only,omitempty"`
+	Layer       string `json:"layer"`
+	State       string `json:"state"`
+}
+
+// LoadsStarted Response when loads have been started.
+//
+// Attributes:
+//
+//	loads: The layer and state pairs being loaded.
+type LoadsStarted struct {
+	Loads []LoadRequest `json:"loads"`
 }
 
 // SourceRead A “public.sources“ row.
@@ -75,6 +147,122 @@ type StateRead struct {
 	Name string `json:"name"`
 }
 
+// ValidationError defines model for ValidationError.
+type ValidationError struct {
+	Ctx   *map[string]any            `json:"ctx,omitempty"`
+	Input any                        `json:"input,omitempty"`
+	Loc   []ValidationError_Loc_Item `json:"loc"`
+	Msg   string                     `json:"msg"`
+	Type  string                     `json:"type"`
+}
+
+// ValidationErrorLoc0 defines model for ValidationError.Loc.0.
+type ValidationErrorLoc0 = string
+
+// ValidationErrorLoc1 defines model for ValidationError.Loc.1.
+type ValidationErrorLoc1 = int
+
+// ValidationError_Loc_Item defines model for ValidationError.loc.Item.
+type ValidationError_Loc_Item struct {
+	union json.RawMessage
+}
+
+// ReferenceStartLoadsJSONBody defines body for ReferenceStartLoads for application/json ContentType.
+type ReferenceStartLoadsJSONBody = []LoadRequest
+
+// ReferenceStartLoadsJSONRequestBody defines body for ReferenceStartLoads for application/json ContentType.
+type ReferenceStartLoadsJSONRequestBody = ReferenceStartLoadsJSONBody
+
+// AsValidationErrorLoc0 returns the union data inside the ValidationError_Loc_Item as a ValidationErrorLoc0
+func (t ValidationError_Loc_Item) AsValidationErrorLoc0() (ValidationErrorLoc0, error) {
+	var body ValidationErrorLoc0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromValidationErrorLoc0 overwrites any union data inside the ValidationError_Loc_Item as the provided ValidationErrorLoc0
+func (t *ValidationError_Loc_Item) FromValidationErrorLoc0(v ValidationErrorLoc0) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeValidationErrorLoc0 performs a merge with any union data inside the ValidationError_Loc_Item, using the provided ValidationErrorLoc0
+func (t *ValidationError_Loc_Item) MergeValidationErrorLoc0(v ValidationErrorLoc0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsValidationErrorLoc1 returns the union data inside the ValidationError_Loc_Item as a ValidationErrorLoc1
+func (t ValidationError_Loc_Item) AsValidationErrorLoc1() (ValidationErrorLoc1, error) {
+	var body ValidationErrorLoc1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromValidationErrorLoc1 overwrites any union data inside the ValidationError_Loc_Item as the provided ValidationErrorLoc1
+func (t *ValidationError_Loc_Item) FromValidationErrorLoc1(v ValidationErrorLoc1) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeValidationErrorLoc1 performs a merge with any union data inside the ValidationError_Loc_Item, using the provided ValidationErrorLoc1
+func (t *ValidationError_Loc_Item) MergeValidationErrorLoc1(v ValidationErrorLoc1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// UnmarshalText sets the union from the text of a path, query, header or cookie
+// parameter, which carries no JSON type.
+// Text that is exactly a JSON integer, with nothing around it, is taken as one; anything else is a string.
+func (t *ValidationError_Loc_Item) UnmarshalText(text []byte) error {
+	var value any
+	decoder := json.NewDecoder(bytes.NewReader(text))
+	decoder.UseNumber()
+	if len(bytes.TrimSpace(text)) == len(text) && json.Valid(text) && decoder.Decode(&value) == nil {
+		if number, ok := value.(json.Number); ok {
+			if _, err := number.Int64(); err == nil {
+				t.union = json.RawMessage(number.String())
+				return nil
+			}
+		}
+	}
+	b, err := runtime.JSONMarshal(string(text))
+	if err != nil {
+		return err
+	}
+	t.union = b
+	return nil
+}
+
+// Bind implements runtime.Binder, which binds exploded query parameters; see UnmarshalText.
+func (t *ValidationError_Loc_Item) Bind(src string) error {
+	return t.UnmarshalText([]byte(src))
+}
+
+func (t ValidationError_Loc_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ValidationError_Loc_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// HealthHealthCheck Health Check
@@ -83,6 +271,15 @@ type ServerInterface interface {
 	// ReferenceListLayers List Layers
 	// (GET /api/v1/reference/layers)
 	ReferenceListLayers(w http.ResponseWriter, r *http.Request)
+	// ReferenceListLoads List Loads
+	// (GET /api/v1/reference/loads)
+	ReferenceListLoads(w http.ResponseWriter, r *http.Request)
+	// ReferenceStartLoads Start Loads
+	// (POST /api/v1/reference/loads)
+	ReferenceStartLoads(w http.ResponseWriter, r *http.Request)
+	// ReferenceCancelRunningLoad Cancel Running Load
+	// (POST /api/v1/reference/loads/{run_id}/cancel)
+	ReferenceCancelRunningLoad(w http.ResponseWriter, r *http.Request, runId int64)
 	// ReferenceListSources List Sources
 	// (GET /api/v1/reference/sources)
 	ReferenceListSources(w http.ResponseWriter, r *http.Request)
@@ -103,6 +300,24 @@ func (_ Unimplemented) HealthHealthCheck(w http.ResponseWriter, r *http.Request)
 // ReferenceListLayers List Layers
 // (GET /api/v1/reference/layers)
 func (_ Unimplemented) ReferenceListLayers(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReferenceListLoads List Loads
+// (GET /api/v1/reference/loads)
+func (_ Unimplemented) ReferenceListLoads(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReferenceStartLoads Start Loads
+// (POST /api/v1/reference/loads)
+func (_ Unimplemented) ReferenceStartLoads(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReferenceCancelRunningLoad Cancel Running Load
+// (POST /api/v1/reference/loads/{run_id}/cancel)
+func (_ Unimplemented) ReferenceCancelRunningLoad(w http.ResponseWriter, r *http.Request, runId int64) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -146,6 +361,60 @@ func (siw *ServerInterfaceWrapper) ReferenceListLayers(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReferenceListLayers(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReferenceListLoads operation middleware
+func (siw *ServerInterfaceWrapper) ReferenceListLoads(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReferenceListLoads(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReferenceStartLoads operation middleware
+func (siw *ServerInterfaceWrapper) ReferenceStartLoads(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReferenceStartLoads(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReferenceCancelRunningLoad operation middleware
+func (siw *ServerInterfaceWrapper) ReferenceCancelRunningLoad(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "run_id" -------------
+	var runId int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "run_id", chi.URLParam(r, "run_id"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "run_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReferenceCancelRunningLoad(w, r, runId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -304,6 +573,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/v1/reference/layers", wrapper.ReferenceListLayers)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/reference/loads", wrapper.ReferenceListLoads)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/reference/loads", wrapper.ReferenceStartLoads)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/reference/loads/{run_id}/cancel", wrapper.ReferenceCancelRunningLoad)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/reference/sources", wrapper.ReferenceListSources)
 	})
 	r.Group(func(r chi.Router) {
@@ -311,4 +589,159 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 
 	return r
+}
+
+// Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
+// Stored as a slice of fixed-width chunks rather than one concatenated
+// const string: with thousands of chunks the chained `+` fold is several
+// times slower for the Go compiler than parsing a slice literal.
+var swaggerSpec = []string{
+	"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",
+}
+
+// decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
+// after base64-decoding and flate-decompressing the embedded blob.
+func decodeSpec() ([]byte, error) {
+	encoded := strings.Join(swaggerSpec, "")
+	compressed, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("error base64 decoding spec: %w", err)
+	}
+	zr := flate.NewReader(bytes.NewReader(compressed))
+	var buf bytes.Buffer
+	if _, err := buf.ReadFrom(zr); err != nil {
+		return nil, fmt.Errorf("read flate: %w", err)
+	}
+	if err := zr.Close(); err != nil {
+		return nil, fmt.Errorf("close flate reader: %w", err)
+	}
+
+	return buf.Bytes(), nil
+}
+
+var rawSpec = decodeSpecCached()
+
+// a naive cache of the decoded OpenAPI spec
+func decodeSpecCached() func() ([]byte, error) {
+	data, err := decodeSpec()
+	return func() ([]byte, error) {
+		return data, err
+	}
+}
+
+// Constructs a synthetic filesystem for resolving external references when loading openapi specifications.
+func PathToRawSpec(pathToFile string) map[string]func() ([]byte, error) {
+	res := make(map[string]func() ([]byte, error))
+	if len(pathToFile) > 0 {
+		res[pathToFile] = rawSpec
+	}
+
+	return res
+}
+
+// GetSpec returns the OpenAPI specification corresponding to the generated
+// code in this file. External references in the spec are resolved through
+// PathToRawSpec; externally-referenced files must be embedded in their
+// corresponding Go packages (via the import-mapping feature). URL-based
+// external refs are not supported.
+func GetSpec() (swagger *openapi3.T, err error) {
+	resolvePath := PathToRawSpec("")
+
+	loader := openapi3.NewLoader()
+	loader.IsExternalRefsAllowed = true
+	loader.ReadFromURIFunc = func(loader *openapi3.Loader, url *url.URL) ([]byte, error) {
+		pathToFile := url.String()
+		pathToFile = path.Clean(pathToFile)
+		getSpec, ok := resolvePath[pathToFile]
+		if !ok {
+			err1 := fmt.Errorf("path not found: %s", pathToFile)
+			return nil, err1
+		}
+		return getSpec()
+	}
+	var specData []byte
+	specData, err = rawSpec()
+	if err != nil {
+		return
+	}
+	swagger, err = loader.LoadFromData(specData)
+	if err != nil {
+		return
+	}
+	return
+}
+
+// GetSpecJSON returns the raw JSON bytes of the embedded OpenAPI
+// specification: decompressed but not unmarshaled. External references
+// are not resolved here; the bytes are the spec exactly as embedded by
+// codegen. The result is cached at package init time, so repeated calls
+// are cheap.
+func GetSpecJSON() ([]byte, error) {
+	return rawSpec()
+}
+
+// GetSwagger returns the OpenAPI specification corresponding to the
+// generated code in this file.
+//
+// Deprecated: GetSwagger predates kin-openapi renaming openapi3.Swagger
+// to openapi3.T. Use [GetSpec] instead. This wrapper is retained for
+// backwards compatibility.
+func GetSwagger() (*openapi3.T, error) {
+	return GetSpec()
 }

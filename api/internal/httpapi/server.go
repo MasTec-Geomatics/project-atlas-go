@@ -21,6 +21,15 @@ func New(version string, ready func(context.Context) error, catalog CatalogAcces
 	router := chi.NewRouter()
 	router.Use(middlewares...)
 	router.Get("/api/ready", handler.readiness)
+	router.Get("/openapi.json", func(w http.ResponseWriter, _ *http.Request) {
+		contract, err := rawSpec()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "OpenAPI document unavailable"})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(contract)
+	})
 	return HandlerFromMux(handler, router)
 }
 

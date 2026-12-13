@@ -1,0 +1,143 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/acquisition"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/pipeline"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/telemetry"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var version = "0.1.0"
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("worker_stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() (result error) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	logger, shutdownTelemetry, err := telemetry.Setup(ctx, "atlas-worker", os.Getenv("APP_ENV"), version)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		result = errors.Join(result, shutdownTelemetry(shutdown))
+	}()
+
+	pool, err := openReference(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	artifactLimit, err := positiveEnv("ATLAS_MAX_ARTIFACT_BYTES", 16<<30)
+	if err != nil {
+		return err
+	}
+	extractLimit, err := positiveEnv("ATLAS_MAX_EXTRACT_BYTES", 32<<30)
+	if err != nil {
+		return err
+	}
+	featureLimit, err := positiveEnv("ATLAS_MAX_TRANSFORM_BYTES", 16<<30)
+	if err != nil {
+		return err
+	}
+	concurrency, err := positiveEnv("ATLAS_WORKER_CONCURRENCY", 1)
+	if err != nil || concurrency > 16 {
+		return errors.New("ATLAS_WORKER_CONCURRENCY must be between 1 and 16")
+	}
+	seconds, err := positiveEnv("ATLAS_LOAD_TIMEOUT_SECONDS", 21600)
+	if err != nil || seconds > 86400 {
+		return errors.New("ATLAS_LOAD_TIMEOUT_SECONDS must be between 1 and 86400")
+	}
+	files, err := artifact.New(getenv("ATLAS_ARTIFACT_DIR", "/var/lib/atlas-artifacts"), artifactLimit)
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, files.Close()) }()
+	processor, err := pipeline.New(pool, files, logger, pipeline.Limits{
+		WorkDir: getenv("ATLAS_WORK_DIR", "/tmp/atlas-work"), OGRBinary: getenv("ATLAS_OGR_BINARY", "/usr/bin/ogr2ogr"),
+		ExtractBytes: extractLimit, FeatureBytes: featureLimit, ArchiveFiles: 10000,
+		ArcGIS: acquisition.ArcGISPolicy{PageSize: 100, MaxFeatures: 1_000_000, MaxPageBytes: 64 << 20},
+		HTTP: acquisition.Policy{
+			Attempts: 4, RequestTimeout: 2 * time.Hour, InitialBackoff: time.Second,
+			MaxBackoff: 30 * time.Second, MaxRetryAfter: 2 * time.Minute,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	worker, err := execution.NewWorker(pool, logger, time.Duration(seconds)*time.Second, int(concurrency), processor.Prepare)
+	if err != nil {
+		return err
+	}
+	if err := worker.Start(context.Background()); err != nil {
+		return errors.New("start reference queue")
+	}
+	logger.Info("worker_started")
+	<-ctx.Done()
+	stop()
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	err = worker.Stop(shutdown)
+	cancel()
+	if err == nil {
+		return nil
+	}
+	force, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := worker.StopAndCancel(force); err != nil {
+		return errors.New("worker shutdown timed out")
+	}
+	return nil
+}
+
+func openReference(ctx context.Context) (*pgxpool.Pool, error) {
+	dsn := os.Getenv("REFERENCE_DATABASE_URL")
+	if dsn == "" {
+		return nil, errors.New("REFERENCE_DATABASE_URL is required")
+	}
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return nil, errors.New("invalid reference database configuration")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var database string
+	if err := pool.QueryRow(ctx, "SELECT current_database()").Scan(&database); err != nil || database != migrations.Reference {
+		pool.Close()
+		return nil, errors.New("worker requires the reference database")
+	}
+	return pool, nil
+}
+
+func getenv(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func positiveEnv(name string, fallback int64) (int64, error) {
+	n, err := strconv.ParseInt(getenv(name, strconv.FormatInt(fallback, 10)), 10, 64)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%s must be a positive integer", name)
+	}
+	return n, nil
+}

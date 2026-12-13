@@ -139,7 +139,7 @@ func SelectDataset(files []string, driver, member string) (string, error) {
 			}
 		}
 		if strings.EqualFold(path.Ext(dataset), extension) && !slices.Contains(candidates, dataset) &&
-			(member == "" || member == dataset || member == path.Base(dataset)) {
+			(member == "" || strings.EqualFold(member, dataset) || strings.EqualFold(member, path.Base(dataset))) {
 			candidates = append(candidates, dataset)
 		}
 	}

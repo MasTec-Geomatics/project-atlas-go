@@ -255,6 +255,9 @@ func (h *HTTP) arcGISRequestOnce(ctx context.Context, endpoint *url.URL, query u
 	if provider.Error != nil {
 		failure := classifyStatus(provider.Error.Code, response.Header.Get("Retry-After"))
 		failure.ProviderCode = provider.Error.Code
+		if body, ok := response.Body.(*permittedBody); ok {
+			body.cooldown = max(body.cooldown, failure.RetryAfter)
+		}
 		failure.Status = response.StatusCode
 		return failure
 	}

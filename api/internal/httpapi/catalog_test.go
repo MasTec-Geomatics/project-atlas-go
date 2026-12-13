@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
@@ -74,7 +77,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	}
 	const issuer = "https://atlas-fixture.clerk.accounts.dev"
 	const origin = "https://atlas.example.org"
-	if _, err := atlas.Exec(ctx, "INSERT INTO atlas_auth.reference_roles (issuer, subject, role, granted_by) VALUES ($1, 'viewer', 'viewer', 'fixture')", issuer); err != nil {
+	if _, err := atlas.Exec(ctx, "INSERT INTO atlas_auth.reference_roles (issuer, subject, role, granted_by) VALUES ($1, 'viewer', 'viewer', 'fixture'), ($1, 'operator', 'operator', 'fixture')", issuer); err != nil {
 		t.Fatal(err)
 	}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -104,7 +107,14 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		return token
 	}
 	auth := identity.NewAuthorizer(verifier, atlas)
-	handler := New("test", nil, CatalogAccess{Reader: registrydb.New(reference), Authorizer: auth})
+	queue, err := execution.New(reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := New("test", nil, CatalogAccess{
+		Reader: registrydb.New(reference), Authorizer: auth,
+		Loads: LoadAccess{Queries: executiondb.New(reference), Queue: queue},
+	})
 	viewer := "Bearer " + token("viewer")
 	for _, tc := range []struct {
 		path, auth string
@@ -143,4 +153,34 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	if _, err := auth.Check(ctx, viewer, identity.OperateLoads); err != identity.ErrForbidden {
 		t.Fatalf("viewer acquired mutation privileges: %v", err)
 	}
+
+	batch := `[{"layer":"boundaries.counties","state":"TX"},{"layer":"boundaries.counties","state":"TX"}]`
+	request := func(method, path, bearer, body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(ctx)
+		req.Header.Set("Authorization", bearer)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		if response.Code != status {
+			t.Fatalf("%s %s: wanted %d, got %d %s", method, path, status, response.Code, response.Body)
+		}
+		return response
+	}
+	operator := "Bearer " + token("operator")
+	request(http.MethodPost, "/api/v1/reference/loads", viewer, batch, 403)
+	started := request(http.MethodPost, "/api/v1/reference/loads", operator, batch, 202)
+	if body := strings.TrimSpace(started.Body.String()); body != `{"loads":[{"federal_only":false,"layer":"boundaries.counties","state":"TX"}]}` {
+		t.Fatalf("unexpected submitted batch: %s", body)
+	}
+	request(http.MethodPost, "/api/v1/reference/loads", operator, batch, 422)
+	recent := request(http.MethodGet, "/api/v1/reference/loads", viewer, "", 200)
+	var runs []LoadRead
+	if err := json.Unmarshal(recent.Body.Bytes(), &runs); err != nil || len(runs) != 1 || runs[0].Status != "queued" {
+		t.Fatalf("unexpected recent loads: %s %v", recent.Body, err)
+	}
+	canceled := request(http.MethodPost, fmt.Sprintf("/api/v1/reference/loads/%d/cancel", runs[0].Id), operator, "", 202)
+	if strings.TrimSpace(canceled.Body.String()) != "null" {
+		t.Fatalf("cancel response differs from baseline: %s", canceled.Body)
+	}
+
 }

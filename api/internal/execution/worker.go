@@ -26,6 +26,7 @@ type Run struct {
 	State         string
 	FederalOnly   bool
 	Configuration json.RawMessage
+	Attempt       int32
 }
 
 // Prepare acquires, processes and validates inputs. Publish applies only transactional
@@ -99,7 +100,7 @@ func (w *loadWorker) handle(ctx context.Context, job *river.Job[LoadJob]) error 
 
 	publish, err := w.prepare(ctx, Run{
 		ID: id, DatasetID: run.DatasetID, State: run.State,
-		FederalOnly: run.FederalOnly, Configuration: run.ConfigurationSnapshot,
+		FederalOnly: run.FederalOnly, Configuration: run.ConfigurationSnapshot, Attempt: attempt,
 	})
 	if err != nil || publish == nil {
 		return w.recordFailure(ctx, job, "pipeline_preparation_failed")

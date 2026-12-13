@@ -41,6 +41,7 @@ const (
 	ArtifactFailure      FailureKind = "artifact_failure"
 	Canceled             FailureKind = "cancellation"
 	Deadline             FailureKind = "deadline_expiration"
+	ProviderBudget       FailureKind = "provider_budget_unavailable"
 	NetworkFailure       FailureKind = "network_failure"
 )
 

@@ -59,6 +59,22 @@ func (q *Queries) ClaimExecution(ctx context.Context, arg ClaimExecutionParams) 
 	return i, err
 }
 
+const datasetByName = `-- name: DatasetByName :one
+SELECT id FROM atlas_etl.datasets WHERE publication_schema = $1 AND publication_table = $2
+`
+
+type DatasetByNameParams struct {
+	PublicationSchema string
+	PublicationTable  string
+}
+
+func (q *Queries) DatasetByName(ctx context.Context, arg DatasetByNameParams) (int64, error) {
+	row := q.db.QueryRow(ctx, datasetByName, arg.PublicationSchema, arg.PublicationTable)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const finishOwnedExecution = `-- name: FinishOwnedExecution :exec
 UPDATE atlas_etl.executions
 SET status = $1, finished_at = now(), failure_category = $2
@@ -212,6 +228,74 @@ type MarkUnclaimedCanceledParams struct {
 func (q *Queries) MarkUnclaimedCanceled(ctx context.Context, arg MarkUnclaimedCanceledParams) error {
 	_, err := q.db.Exec(ctx, markUnclaimedCanceled, arg.ExecutionID, arg.JobID, arg.Attempt)
 	return err
+}
+
+const recentExecutions = `-- name: RecentExecutions :many
+SELECT DISTINCT ON (d.publication_schema, d.publication_table, e.state, e.federal_only)
+       e.id, d.publication_schema, d.publication_table, e.state, e.federal_only, e.status,
+       COALESCE(s.stage, '')::text AS current_stage,
+       s.progress_done, s.progress_total, p.row_count, e.failure_category,
+       COALESCE(e.started_at, e.created_at)::timestamptz AS started_at,
+       e.finished_at
+FROM atlas_etl.executions e
+JOIN atlas_etl.datasets d ON d.id=e.dataset_id
+LEFT JOIN atlas_etl.publications p ON p.execution_id=e.id
+LEFT JOIN LATERAL (
+    SELECT stage, progress_done, progress_total FROM atlas_etl.stage_runs
+    WHERE execution_id=e.id AND attempt=e.owner_attempt AND status='running'
+    ORDER BY id DESC LIMIT 1
+) s ON e.status='running'
+ORDER BY d.publication_schema, d.publication_table, e.state, e.federal_only, e.created_at DESC, e.id DESC
+`
+
+type RecentExecutionsRow struct {
+	ID                int64
+	PublicationSchema string
+	PublicationTable  string
+	State             string
+	FederalOnly       bool
+	Status            string
+	CurrentStage      string
+	ProgressDone      pgtype.Int8
+	ProgressTotal     pgtype.Int8
+	RowCount          pgtype.Int8
+	FailureCategory   pgtype.Text
+	StartedAt         pgtype.Timestamptz
+	FinishedAt        pgtype.Timestamptz
+}
+
+func (q *Queries) RecentExecutions(ctx context.Context) ([]RecentExecutionsRow, error) {
+	rows, err := q.db.Query(ctx, recentExecutions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RecentExecutionsRow
+	for rows.Next() {
+		var i RecentExecutionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PublicationSchema,
+			&i.PublicationTable,
+			&i.State,
+			&i.FederalOnly,
+			&i.Status,
+			&i.CurrentStage,
+			&i.ProgressDone,
+			&i.ProgressTotal,
+			&i.RowCount,
+			&i.FailureCategory,
+			&i.StartedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const requestCancellation = `-- name: RequestCancellation :exec

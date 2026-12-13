@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/database"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/httpapi"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry/registrydb"
@@ -56,7 +58,12 @@ func run() (result error) {
 			return err
 		}
 	}
+	queue, err := execution.New(pools.Reference)
+	if err != nil {
+		return err
+	}
 	catalog := httpapi.CatalogAccess{
+		Loads:  httpapi.LoadAccess{Queries: executiondb.New(pools.Reference), Queue: queue},
 		Reader: registrydb.New(pools.Reference), Authorizer: identity.NewAuthorizer(verifier, pools.Atlas),
 	}
 

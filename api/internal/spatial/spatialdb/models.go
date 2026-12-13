@@ -15,6 +15,13 @@ type AtlasEtlArtifact struct {
 	VerifiedAt pgtype.Timestamptz
 }
 
+type AtlasEtlArtifactCheckpoint struct {
+	ExecutionID      int64
+	SourceRevisionID int64
+	ArtifactDigest   []byte
+	SourcePart       string
+}
+
 type AtlasEtlDataset struct {
 	ID                int64
 	PublicationSchema string
@@ -49,6 +56,11 @@ type AtlasEtlProvider struct {
 	Slug          string
 	Name          string
 	RequestPolicy []byte
+}
+
+type AtlasEtlProviderBudget struct {
+	ProviderID    int64
+	NextRequestAt pgtype.Timestamptz
 }
 
 type AtlasEtlPublication struct {
@@ -100,6 +112,7 @@ type AtlasEtlStageRun struct {
 	ProgressTotal   pgtype.Int8
 	FailureCategory pgtype.Text
 	TraceID         pgtype.Text
+	SourceOrdinal   int32
 }
 
 type AtlasEtlStagedFeature struct {

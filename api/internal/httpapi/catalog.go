@@ -23,10 +23,15 @@ type Authorizer interface {
 type CatalogAccess struct {
 	Reader     Catalog
 	Authorizer Authorizer
+	Loads      LoadAccess
 }
 
 func (s server) ReferenceListLayers(w http.ResponseWriter, r *http.Request) {
-	if !s.allowCatalog(w, r) {
+	if _, ok := s.authorize(w, r, identity.ViewReference); !ok {
+		return
+	}
+	if s.catalog.Reader == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Reference catalog unavailable"})
 		return
 	}
 	layers, err := s.catalog.Reader.CatalogLayers(r.Context())
@@ -45,7 +50,11 @@ func (s server) ReferenceListLayers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s server) ReferenceListSources(w http.ResponseWriter, r *http.Request) {
-	if !s.allowCatalog(w, r) {
+	if _, ok := s.authorize(w, r, identity.ViewReference); !ok {
+		return
+	}
+	if s.catalog.Reader == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Reference catalog unavailable"})
 		return
 	}
 	sources, err := s.catalog.Reader.CatalogSources(r.Context())
@@ -109,15 +118,15 @@ func optional(value string) *string {
 	return &value
 }
 
-func (s server) allowCatalog(w http.ResponseWriter, r *http.Request) bool {
-	if s.catalog.Authorizer == nil || s.catalog.Reader == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Reference catalog unavailable"})
-		return false
+func (s server) authorize(w http.ResponseWriter, r *http.Request, permission identity.Permission) (identity.Subject, bool) {
+	if s.catalog.Authorizer == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Reference authorization unavailable"})
+		return identity.Subject{}, false
 	}
-	_, err := s.catalog.Authorizer.Check(r.Context(), r.Header.Get("Authorization"), identity.ViewReference)
+	subject, err := s.catalog.Authorizer.Check(r.Context(), r.Header.Get("Authorization"), permission)
 	switch {
 	case err == nil:
-		return true
+		return subject, true
 	case errors.Is(err, identity.ErrUnauthenticated):
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"detail": err.Error()})
@@ -126,5 +135,5 @@ func (s server) allowCatalog(w http.ResponseWriter, r *http.Request) bool {
 	default:
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Reference authorization unavailable"})
 	}
-	return false
+	return identity.Subject{}, false
 }
