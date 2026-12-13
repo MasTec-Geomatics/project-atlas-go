@@ -12,7 +12,7 @@ Read `README.md` and relevant Architecture Decision Records in `docs/adr/` befor
 
 - Implement only the requested scope.
 - Do not introduce architectural changes without explicit approval.
-- Do not add dependencies without explaining their purpose and obtaining approval.
+- Document the purpose and compatibility of routine dependencies selected within the accepted architecture.
 - Follow existing project conventions and established architectural decisions.
 - Inspect existing implementations and tests before proposing replacements.
 - Do not assume undocumented requirements.
@@ -21,6 +21,15 @@ Read `README.md` and relevant Architecture Decision Records in `docs/adr/` befor
 - Follow DRY principles without introducing premature abstractions.
 - Never claim that tests, builds, or commands succeeded unless they were executed successfully.
 - Report implementation limitations, unresolved issues, and unverified assumptions.
+
+## Autonomous development
+
+- Resume from the implementation status and parity matrix at the start of each session. Continue across phases through verification and release preparation.
+- Resolve routine package, dependency, local infrastructure, configuration and physical schema decisions within accepted ADRs.
+- Research unfamiliar technology using authoritative documentation and verify assumptions with tests or isolated experiments.
+- Record material decisions, tradeoffs and remaining limitations. Prefer reversible, configurable implementations.
+- Continue unrelated work when an external dependency is blocked. Never claim unverified work is complete.
+- Obtain explicit owner approval for architectural departures, removal of supported behavior, intentional breaking contracts, material security or licensing risks, paid infrastructure, restricted corporate access, production changes, deployment, traffic switching and decommissioning.
 
 ## Architecture
 
@@ -42,7 +51,7 @@ Specialized processing components may be introduced only when justified by actua
 
 ## Backend Development
 
-The backend uses Go. Chi, pgx, sqlc, Goose, and oapi-codegen are the proposed tooling in the [ADR index](docs/adr/README.md). Confirm their acceptance before introducing their dependencies.
+Go, Chi, pgx, sqlc, Goose, oapi-codegen, OpenAPI and Orval are accepted in the [ADR index](docs/adr/README.md).
 
 - Use idiomatic Go and the standard library wherever practical.
 - Use Chi for HTTP routing and middleware.
@@ -245,7 +254,7 @@ The repository contains independent language-specific development projects.
 - Keep commits focused on a single logical change.
 - Develop changes on appropriately named feature branches.
 - Do not push directly to protected branches.
-- Do not create commits, push changes, or open pull requests without explicit authorization.
+- Create focused local commits for verified milestones under the functional parity assignment. Obtain explicit authorization before pushing or opening pull requests.
 - Do not rewrite published Git history.
 - Do not modify unrelated working-tree changes.
 - Never force-push without explicit authorization.

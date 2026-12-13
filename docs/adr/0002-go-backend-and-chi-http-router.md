@@ -1,7 +1,8 @@
 # 0002 — Go backend and Chi HTTP router
 
-- **Status** — Proposed
+- **Status** — Accepted
 - **Date** — 2026-12-10 (recorded)
+- **Approval** — Project owner confirmed prior acceptance in the functional parity assignment. The original decision date was not supplied.
 
 ## Context
 
@@ -17,7 +18,7 @@ Chi adds routing and middleware over standard HTTP interfaces. The standard rout
 
 ## Decision
 
-Use Go and propose Chi for HTTP routing and middleware. Keep validation and authorization at the API boundary and domain rules outside handlers.
+Use Go and Chi for HTTP routing and middleware. Keep validation and authorization at the API boundary and domain rules outside handlers.
 
 ## Positive Consequences
 

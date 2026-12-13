@@ -16,7 +16,7 @@ The Go implementation is at the documentation stage. Use the [README](README.md)
 
 The planned development toolchain includes Git, GitHub CLI, Go, Node.js, Bun, Just, Docker with Compose and the Doppler CLI. Spatial feature work also needs GDAL/OGR and disposable PostgreSQL/PostGIS infrastructure. Component manifests and CI will establish versions when tooling lands. The root Justfile currently contains no recipes. Feature setup, generation and startup instructions belong alongside their implementation.
 
-Use Go Modules in `api/` and Bun in `web/`. Use uv or Cargo when an approved component needs Python or Rust. Commit applicable manifests and lockfiles. Explain the purpose and obtain approval before adding a dependency. Keep component tooling independent and use Just for cross-component commands.
+Use Go Modules in `api/` and Bun in `web/`. Use uv or Cargo when an approved component needs Python or Rust. Commit applicable manifests and lockfiles. Document the purpose and compatibility of routine dependencies within the accepted architecture. Obtain owner approval for architectural replacements or material licensing or security risks. See the [accepted stack](docs/adr/README.md). Keep component tooling independent and use Just for cross-component commands.
 
 ## Branches and pull requests
 
