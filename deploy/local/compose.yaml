@@ -27,6 +27,19 @@ services:
       timeout: 3s
       retries: 5
 
+  migrate:
+    profiles: ["tools"]
+    build:
+      context: ../..
+      dockerfile: api/Dockerfile
+      target: migration
+    environment:
+      ATLAS_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/atlas?sslmode=disable
+      REFERENCE_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/reference?sslmode=disable
+    depends_on:
+      postgis:
+        condition: service_healthy
+
   postgis:
     image: postgis/postgis:18-3.6
     environment:

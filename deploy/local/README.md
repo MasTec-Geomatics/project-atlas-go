@@ -9,3 +9,7 @@ This exercise was run locally. Grafana returned the correlated Loki log and Temp
 Run `just local-down` to stop the stack while retaining volumes.
 
 The collector configuration follows Grafana's [Alloy OTLP pipeline](https://grafana.com/docs/alloy/latest/collect/opentelemetry-to-lgtm-stack/) and [Loki OTLP ingestion](https://grafana.com/docs/loki/latest/send-data/alloy/examples/alloy-otel-logs/) guidance.
+
+## Local database migrations
+
+Use `docker compose -f deploy/local/compose.yaml run --build --rm migrate atlas` and then the same command with `reference`. Each database maintains its own Goose version history. The reference target also migrates River in `atlas_jobs`. The executable checks the connected database name before writing and applies only forward migrations. It is separate from the HTTP startup path.
