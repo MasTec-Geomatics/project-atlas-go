@@ -101,6 +101,23 @@ func (q *Queries) FinishOwnedExecution(ctx context.Context, arg FinishOwnedExecu
 	return err
 }
 
+const finishReconciledStages = `-- name: FinishReconciledStages :exec
+UPDATE atlas_etl.stage_runs
+SET status = $2, failure_category = $3, finished_at = now()
+WHERE execution_id = $1 AND status = 'running'
+`
+
+type FinishReconciledStagesParams struct {
+	ExecutionID     int64
+	Status          string
+	FailureCategory pgtype.Text
+}
+
+func (q *Queries) FinishReconciledStages(ctx context.Context, arg FinishReconciledStagesParams) error {
+	_, err := q.db.Exec(ctx, finishReconciledStages, arg.ExecutionID, arg.Status, arg.FailureCategory)
+	return err
+}
+
 const insertExecution = `-- name: InsertExecution :one
 INSERT INTO atlas_etl.executions (dataset_id, state, federal_only, requested_by, configuration_snapshot)
 VALUES ($1, $2, $3, $4, $5)
@@ -288,6 +305,65 @@ func (q *Queries) RecentExecutions(ctx context.Context) ([]RecentExecutionsRow, 
 			&i.StartedAt,
 			&i.FinishedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reconcileExecution = `-- name: ReconcileExecution :execrows
+UPDATE atlas_etl.executions
+SET status = $3, failure_category = $4,
+    finished_at = CASE WHEN $3 IN ('failed','canceled') THEN now() ELSE NULL END
+WHERE id = $1 AND job_id = $2 AND status IN ('queued','running','reconciling')
+`
+
+type ReconcileExecutionParams struct {
+	ID              int64
+	JobID           pgtype.Int8
+	Status          string
+	FailureCategory pgtype.Text
+}
+
+func (q *Queries) ReconcileExecution(ctx context.Context, arg ReconcileExecutionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reconcileExecution,
+		arg.ID,
+		arg.JobID,
+		arg.Status,
+		arg.FailureCategory,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const reconciliationCandidates = `-- name: ReconciliationCandidates :many
+SELECT id, job_id
+FROM atlas_etl.executions
+WHERE id > $1 AND status IN ('queued','running','reconciling') AND job_id IS NOT NULL
+ORDER BY id LIMIT 200
+`
+
+type ReconciliationCandidatesRow struct {
+	ID    int64
+	JobID pgtype.Int8
+}
+
+func (q *Queries) ReconciliationCandidates(ctx context.Context, id int64) ([]ReconciliationCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, reconciliationCandidates, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReconciliationCandidatesRow
+	for rows.Next() {
+		var i ReconciliationCandidatesRow
+		if err := rows.Scan(&i.ID, &i.JobID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

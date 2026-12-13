@@ -100,3 +100,20 @@ LEFT JOIN LATERAL (
     ORDER BY id DESC LIMIT 1
 ) s ON e.status='running'
 ORDER BY d.publication_schema, d.publication_table, e.state, e.federal_only, e.created_at DESC, e.id DESC;
+
+-- name: ReconciliationCandidates :many
+SELECT id, job_id
+FROM atlas_etl.executions
+WHERE id > $1 AND status IN ('queued','running','reconciling') AND job_id IS NOT NULL
+ORDER BY id LIMIT 200;
+
+-- name: ReconcileExecution :execrows
+UPDATE atlas_etl.executions
+SET status = $3, failure_category = $4,
+    finished_at = CASE WHEN $3 IN ('failed','canceled') THEN now() ELSE NULL END
+WHERE id = $1 AND job_id = $2 AND status IN ('queued','running','reconciling');
+
+-- name: FinishReconciledStages :exec
+UPDATE atlas_etl.stage_runs
+SET status = $2, failure_category = $3, finished_at = now()
+WHERE execution_id = $1 AND status = 'running';

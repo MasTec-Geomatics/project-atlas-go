@@ -88,11 +88,22 @@ func run() (result error) {
 	if err != nil {
 		return err
 	}
+	store, err := execution.New(pool)
+	if err != nil {
+		return errors.New("initialize reference reconciler")
+	}
 	if err := worker.Start(context.Background()); err != nil {
 		return errors.New("start reference queue")
 	}
 	logger.Info("worker_started")
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		reconcile(ctx, store, logger)
+	}()
 	<-ctx.Done()
+	<-done
 	stop()
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	err = worker.Stop(shutdown)
@@ -140,4 +151,21 @@ func positiveEnv(name string, fallback int64) (int64, error) {
 		return 0, fmt.Errorf("%s must be a positive integer", name)
 	}
 	return n, nil
+}
+
+func reconcile(ctx context.Context, store *execution.Store, logger *slog.Logger) {
+	interval := time.NewTicker(30 * time.Second)
+	defer interval.Stop()
+	for {
+		check, cancel := context.WithTimeout(ctx, 20*time.Second)
+		if err := store.Reconcile(check); err != nil && ctx.Err() == nil {
+			logger.WarnContext(ctx, "reference_reconciliation_failed")
+		}
+		cancel()
+		select {
+		case <-ctx.Done():
+			return
+		case <-interval.C:
+		}
+	}
 }

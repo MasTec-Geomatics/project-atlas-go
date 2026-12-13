@@ -133,6 +133,25 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		t.Fatalf("federal revision = %d, err = %v", sourceID, err)
 	}
 
+	orphaned, err := store.Submit(ctx, "fixture", []Request{{DatasetID: 1, State: "WA"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var orphanedJob int64
+	if err := pool.QueryRow(ctx, "SELECT job_id FROM atlas_etl.executions WHERE id=$1", orphaned[0]).Scan(&orphanedJob); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an interruption before Atlas can acknowledge River cancellation.
+	if _, err := store.queue.JobCancel(ctx, orphanedJob); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT status FROM atlas_etl.executions WHERE id=$1", orphaned[0]).Scan(&status); err != nil || status != "canceled" {
+		t.Fatalf("reconciliation left the occupied scope %s: %v", status, err)
+	}
+
 	if _, err := pool.Exec(ctx, "CREATE TABLE public.publication_fixture (execution_id bigint PRIMARY KEY)"); err != nil {
 		t.Fatal(err)
 	}
