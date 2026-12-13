@@ -1,6 +1,145 @@
 {
   "components": {
     "schemas": {
+      "LayerRead": {
+        "description": "A layer, with the names the admin page shows.\n\nAttributes:\n    name: Layer name, such as ``hydro.wetlands``. The page sends this to load it.\n    title: The layer's table, such as ``wetlands``.\n    group: The layer's schema, such as ``hydro``.\n    has_federal_source: Whether the layer has an enabled federal source, so it can be\n        loaded for all states.",
+        "properties": {
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "has_federal_source": {
+            "title": "Has Federal Source",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "group",
+          "has_federal_source"
+        ],
+        "title": "LayerRead",
+        "type": "object"
+      },
+      "SourceRead": {
+        "description": "A ``public.sources`` row.\n\nAttributes:\n    id: Row id.\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, or ``None`` for a federal source.\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name.\n    source_layer: Layer name inside the dataset.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.\n    keep: Provider field to the values to keep.\n    clip_to_state: Whether the data is cut at the state line.\n    license: Source license.\n    attribution: Required attribution text.\n    is_enabled: Whether loads use this source.\n    is_heavy: Whether loads using this source count toward the heavy load limit.\n    updated_at: When the row was last changed.",
+        "properties": {
+          "access_type": {
+            "title": "Access Type",
+            "type": "string"
+          },
+          "attribution": {
+            "title": "Attribution",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clip_to_state": {
+            "title": "Clip To State",
+            "type": "boolean"
+          },
+          "download_url": {
+            "title": "Download Url",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "is_heavy": {
+            "title": "Is Heavy",
+            "type": "boolean"
+          },
+          "keep": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Keep",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "license": {
+            "title": "License",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_layer": {
+            "title": "Source Layer",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "title": "State",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "layer",
+          "state",
+          "download_url",
+          "access_type",
+          "format",
+          "source_layer",
+          "file_name",
+          "keep",
+          "clip_to_state",
+          "license",
+          "attribution",
+          "is_enabled",
+          "is_heavy",
+          "updated_at"
+        ],
+        "title": "SourceRead",
+        "type": "object"
+      },
       "StateRead": {
         "description": "A state, searchable by code or full name.\n\nAttributes:\n    code: Two-letter state code, such as ``NC``.\n    name: Full name, such as ``North Carolina``.",
         "properties": {
@@ -19,6 +158,13 @@
         ],
         "title": "StateRead",
         "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "ClerkSession": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
       }
     }
   },
@@ -50,6 +196,86 @@
         "summary": "Health Check",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/v1/reference/layers": {
+      "get": {
+        "description": "List every layer that has a source, by name.\n\nArgs:\n    engine: Engine for the reference database.\n\nReturns:\n    Each layer, with its table name as the title, its schema as the group, and whether\n    it has an enabled federal source.",
+        "operationId": "reference-list_layers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LayerRead"
+                  },
+                  "title": "Response Reference-List Layers",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "List Layers",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
+    "/api/v1/reference/sources": {
+      "get": {
+        "description": "List every source, by layer, federal first, then by state.\n\nArgs:\n    engine: Engine for the reference database.\n\nReturns:\n    All ``public.sources`` rows.",
+        "operationId": "reference-list_sources",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SourceRead"
+                  },
+                  "title": "Response Reference-List Sources",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "List Sources",
+        "tags": [
+          "reference"
         ]
       }
     },

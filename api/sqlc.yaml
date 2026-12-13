@@ -16,3 +16,11 @@ sql:
         package: registrydb
         out: internal/registry/registrydb
         sql_package: pgx/v5
+  - engine: postgresql
+    schema: internal/migrations/atlas
+    queries: internal/identity/queries.sql
+    gen:
+      go:
+        package: identitydb
+        out: internal/identity/identitydb
+        sql_package: pgx/v5

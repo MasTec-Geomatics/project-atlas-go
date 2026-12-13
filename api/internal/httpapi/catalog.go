@@ -1,0 +1,130 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry/registrydb"
+)
+
+type Catalog interface {
+	CatalogLayers(context.Context) ([]registrydb.CatalogLayersRow, error)
+	CatalogSources(context.Context) ([]registrydb.CatalogSourcesRow, error)
+}
+
+type Authorizer interface {
+	Check(context.Context, string, identity.Permission) (identity.Subject, error)
+}
+
+type CatalogAccess struct {
+	Reader     Catalog
+	Authorizer Authorizer
+}
+
+func (s server) ReferenceListLayers(w http.ResponseWriter, r *http.Request) {
+	if !s.allowCatalog(w, r) {
+		return
+	}
+	layers, err := s.catalog.Reader.CatalogLayers(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Reference catalog unavailable"})
+		return
+	}
+	response := make([]LayerRead, 0, len(layers))
+	for _, layer := range layers {
+		response = append(response, LayerRead{
+			Name: layer.PublicationSchema + "." + layer.PublicationTable, Group: layer.PublicationSchema,
+			Title: layer.PublicationTable, HasFederalSource: layer.HasFederal,
+		})
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (s server) ReferenceListSources(w http.ResponseWriter, r *http.Request) {
+	if !s.allowCatalog(w, r) {
+		return
+	}
+	sources, err := s.catalog.Reader.CatalogSources(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Reference catalog unavailable"})
+		return
+	}
+	response := make([]SourceRead, 0, len(sources))
+	ids := make(map[int64]bool, len(sources))
+	for _, source := range sources {
+		value, err := sourceRead(source)
+		if err != nil || ids[value.Id] {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Reference catalog unavailable"})
+			return
+		}
+		ids[value.Id] = true
+		response = append(response, value)
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+func sourceRead(row registrydb.CatalogSourcesRow) (SourceRead, error) {
+	var config registry.Config
+	if err := json.Unmarshal(row.Configuration, &config); err != nil {
+		return SourceRead{}, err
+	}
+	var access string
+	switch config.Adapter {
+	case registry.DirectHTTP:
+		access = "file"
+	case registry.ArcGIS, registry.WFS:
+		access = "service"
+	case registry.GoAnywhere:
+		access = "share"
+	default:
+		return SourceRead{}, errors.New("unknown source adapter")
+	}
+	id := row.ID
+	if row.LegacySourceID.Valid {
+		id = row.LegacySourceID.Int64
+	}
+	read := SourceRead{
+		Id: id, Layer: row.PublicationSchema + "." + row.PublicationTable, DownloadUrl: config.Endpoint,
+		AccessType: access, Format: config.Format, SourceLayer: optional(config.Layer), FileName: optional(config.ArchiveMember),
+		ClipToState: config.ClipToState, License: optional(config.License), Attribution: optional(config.Attribution),
+		IsEnabled: row.Enabled, IsHeavy: config.Heavy, UpdatedAt: row.CreatedAt.Time,
+	}
+	if config.Keep != nil {
+		read.Keep = &config.Keep
+	}
+	if row.State.Valid {
+		read.State = &row.State.String
+	}
+	return read, nil
+}
+
+func optional(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
+func (s server) allowCatalog(w http.ResponseWriter, r *http.Request) bool {
+	if s.catalog.Authorizer == nil || s.catalog.Reader == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Reference catalog unavailable"})
+		return false
+	}
+	_, err := s.catalog.Authorizer.Check(r.Context(), r.Header.Get("Authorization"), identity.ViewReference)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, identity.ErrUnauthenticated):
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"detail": err.Error()})
+	case errors.Is(err, identity.ErrForbidden):
+		writeJSON(w, http.StatusForbidden, map[string]string{"detail": err.Error()})
+	default:
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Reference authorization unavailable"})
+	}
+	return false
+}

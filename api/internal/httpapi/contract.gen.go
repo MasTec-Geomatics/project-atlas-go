@@ -6,9 +6,63 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 )
+
+// LayerRead A layer, with the names the admin page shows.
+//
+// Attributes:
+//
+//	name: Layer name, such as ``hydro.wetlands``. The page sends this to load it.
+//	title: The layer's table, such as ``wetlands``.
+//	group: The layer's schema, such as ``hydro``.
+//	has_federal_source: Whether the layer has an enabled federal source, so it can be
+//	    loaded for all states.
+type LayerRead struct {
+	Group            string `json:"group"`
+	HasFederalSource bool   `json:"has_federal_source"`
+	Name             string `json:"name"`
+	Title            string `json:"title"`
+}
+
+// SourceRead A “public.sources“ row.
+//
+// Attributes:
+//
+//	id: Row id.
+//	layer: Layer name, such as ``hydro.wetlands``.
+//	state: Two-letter state code, or ``None`` for a federal source.
+//	download_url: Link, which may hold ``{state}`` and ``{fips}``.
+//	access_type: ``file``, ``service``, or ``share``.
+//	format: GDAL format name.
+//	source_layer: Layer name inside the dataset.
+//	file_name: For a share, the files to load, such as ``pipeline{county}.zip``.
+//	keep: Provider field to the values to keep.
+//	clip_to_state: Whether the data is cut at the state line.
+//	license: Source license.
+//	attribution: Required attribution text.
+//	is_enabled: Whether loads use this source.
+//	is_heavy: Whether loads using this source count toward the heavy load limit.
+//	updated_at: When the row was last changed.
+type SourceRead struct {
+	AccessType  string               `json:"access_type"`
+	Attribution *string              `json:"attribution"`
+	ClipToState bool                 `json:"clip_to_state"`
+	DownloadUrl string               `json:"download_url"`
+	FileName    *string              `json:"file_name"`
+	Format      string               `json:"format"`
+	Id          int64                `json:"id"`
+	IsEnabled   bool                 `json:"is_enabled"`
+	IsHeavy     bool                 `json:"is_heavy"`
+	Keep        *map[string][]string `json:"keep"`
+	Layer       string               `json:"layer"`
+	License     *string              `json:"license"`
+	SourceLayer *string              `json:"source_layer"`
+	State       *string              `json:"state"`
+	UpdatedAt   time.Time            `json:"updated_at"`
+}
 
 // StateRead A state, searchable by code or full name.
 //
@@ -26,6 +80,12 @@ type ServerInterface interface {
 	// HealthHealthCheck Health Check
 	// (GET /api/health)
 	HealthHealthCheck(w http.ResponseWriter, r *http.Request)
+	// ReferenceListLayers List Layers
+	// (GET /api/v1/reference/layers)
+	ReferenceListLayers(w http.ResponseWriter, r *http.Request)
+	// ReferenceListSources List Sources
+	// (GET /api/v1/reference/sources)
+	ReferenceListSources(w http.ResponseWriter, r *http.Request)
 	// ReferenceListStates List States
 	// (GET /api/v1/reference/states)
 	ReferenceListStates(w http.ResponseWriter, r *http.Request)
@@ -37,6 +97,18 @@ type Unimplemented struct{}
 // HealthHealthCheck Health Check
 // (GET /api/health)
 func (_ Unimplemented) HealthHealthCheck(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReferenceListLayers List Layers
+// (GET /api/v1/reference/layers)
+func (_ Unimplemented) ReferenceListLayers(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReferenceListSources List Sources
+// (GET /api/v1/reference/sources)
+func (_ Unimplemented) ReferenceListSources(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -60,6 +132,34 @@ func (siw *ServerInterfaceWrapper) HealthHealthCheck(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.HealthHealthCheck(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReferenceListLayers operation middleware
+func (siw *ServerInterfaceWrapper) ReferenceListLayers(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReferenceListLayers(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReferenceListSources operation middleware
+func (siw *ServerInterfaceWrapper) ReferenceListSources(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReferenceListSources(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -199,6 +299,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/health", wrapper.HealthHealthCheck)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/reference/layers", wrapper.ReferenceListLayers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/reference/sources", wrapper.ReferenceListSources)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/reference/states", wrapper.ReferenceListStates)

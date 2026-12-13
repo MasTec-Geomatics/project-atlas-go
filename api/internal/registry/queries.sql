@@ -52,3 +52,21 @@ SELECT id FROM atlas_etl.datasets WHERE publication_schema = $1 AND publication_
 -- name: CreateLegacySource :one
 INSERT INTO atlas_etl.sources (dataset_id, provider_id, legacy_source_id) VALUES ($1, $2, $3)
 RETURNING id;
+
+-- name: CatalogLayers :many
+SELECT d.publication_schema, d.publication_table, bool_or(r.state IS NULL AND r.enabled) AS has_federal
+FROM atlas_etl.datasets d
+JOIN atlas_etl.sources s ON s.dataset_id = d.id
+JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
+WHERE s.retired_at IS NULL
+GROUP BY d.publication_schema, d.publication_table
+ORDER BY d.publication_schema, d.publication_table;
+
+-- name: CatalogSources :many
+SELECT s.id, s.legacy_source_id, d.publication_schema, d.publication_table,
+       r.configuration, r.state, r.enabled, r.created_at
+FROM atlas_etl.sources s
+JOIN atlas_etl.datasets d ON d.id = s.dataset_id
+JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
+WHERE s.retired_at IS NULL
+ORDER BY d.publication_schema, d.publication_table, r.state NULLS FIRST, s.id;

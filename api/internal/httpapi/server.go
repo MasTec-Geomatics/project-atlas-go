@@ -13,10 +13,11 @@ import (
 type server struct {
 	version string
 	ready   func(context.Context) error
+	catalog CatalogAccess
 }
 
-func New(version string, ready func(context.Context) error, middlewares ...func(http.Handler) http.Handler) http.Handler {
-	handler := server{version: version, ready: ready}
+func New(version string, ready func(context.Context) error, catalog CatalogAccess, middlewares ...func(http.Handler) http.Handler) http.Handler {
+	handler := server{version: version, ready: ready, catalog: catalog}
 	router := chi.NewRouter()
 	router.Use(middlewares...)
 	router.Get("/api/ready", handler.readiness)

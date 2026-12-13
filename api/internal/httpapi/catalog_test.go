@@ -1,0 +1,146 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry/registrydb"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+)
+
+func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	container, err := postgres.Run(ctx, "postgis/postgis:18-3.6",
+		postgres.WithDatabase("atlas"), postgres.BasicWaitStrategies())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := container.Terminate(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	atlasURL, err := container.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	atlas, err := pgxpool.New(ctx, atlasURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer atlas.Close()
+	if _, err := atlas.Exec(ctx, "CREATE DATABASE reference"); err != nil {
+		t.Fatal(err)
+	}
+	referenceURL, err := url.Parse(atlasURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	referenceURL.Path = "/reference"
+	for destination, dsn := range map[string]string{"atlas": atlasURL, "reference": referenceURL.String()} {
+		if err := migrations.Up(ctx, destination, dsn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reference, err := pgxpool.New(ctx, referenceURL.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reference.Close()
+	_, err = registry.NewStore(reference).ImportLegacy(ctx, "fixture", []registry.LegacySource{
+		{ID: 301, Layer: "boundaries.counties", URL: "https://data.example.org/counties", AccessType: "file", Format: "GPKG", Enabled: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const issuer = "https://atlas-fixture.clerk.accounts.dev"
+	const origin = "https://atlas.example.org"
+	if _, err := atlas.Exec(ctx, "INSERT INTO atlas_auth.reference_roles (issuer, subject, role, granted_by) VALUES ($1, 'viewer', 'viewer', 'fixture')", issuer); err != nil {
+		t.Fatal(err)
+	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyBytes, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier, err := identity.NewClerk(issuer, origin, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: keyBytes}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := func(actor string) string {
+		t.Helper()
+		token, err := jwt.Signed(signer).Claims(jwt.Claims{
+			Issuer: issuer, Subject: actor, Expiry: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+		}).Claims(map[string]any{"azp": origin, "sid": "fixture"}).Serialize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	auth := identity.NewAuthorizer(verifier, atlas)
+	handler := New("test", nil, CatalogAccess{Reader: registrydb.New(reference), Authorizer: auth})
+	viewer := "Bearer " + token("viewer")
+	for _, tc := range []struct {
+		path, auth string
+		code       int
+	}{
+		{"/api/v1/reference/sources", "", 401},
+		{"/api/v1/reference/layers", "Bearer " + token("outside"), 403},
+		{"/api/v1/reference/layers", viewer, 200},
+		{"/api/v1/reference/sources", viewer, 200},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil).WithContext(ctx)
+		req.Header.Set("Authorization", tc.auth)
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, req)
+		if recorder.Code != tc.code {
+			t.Fatalf("%s: expected %d, got %d %s", tc.path, tc.code, recorder.Code, recorder.Body)
+		}
+		switch {
+		case tc.code == 401 && recorder.Header().Get("WWW-Authenticate") != "Bearer":
+			t.Fatal("unauthenticated response did not advertise bearer authentication")
+		case tc.code == 200 && strings.HasSuffix(tc.path, "/layers"):
+			var layers []LayerRead
+			err := json.Unmarshal(recorder.Body.Bytes(), &layers)
+			if err != nil || len(layers) != 1 || !layers[0].HasFederalSource || layers[0].Title != "counties" || layers[0].Group != "boundaries" {
+				t.Fatalf("unexpected layer response: %s %v", recorder.Body, err)
+			}
+		case tc.code == 200:
+			var sources []SourceRead
+			err := json.Unmarshal(recorder.Body.Bytes(), &sources)
+			if err != nil || len(sources) != 1 || sources[0].Id != 301 || sources[0].State != nil ||
+				sources[0].AccessType != "file" || sources[0].Format != "GPKG" || !sources[0].IsEnabled {
+				t.Fatalf("unexpected source response: %s %v", recorder.Body, err)
+			}
+		}
+	}
+	if _, err := auth.Check(ctx, viewer, identity.OperateLoads); err != identity.ErrForbidden {
+		t.Fatalf("viewer acquired mutation privileges: %v", err)
+	}
+}

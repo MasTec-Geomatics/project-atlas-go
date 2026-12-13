@@ -12,6 +12,8 @@ import (
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/database"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/httpapi"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry/registrydb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/telemetry"
 )
 
@@ -47,12 +49,23 @@ func run() (result error) {
 	}
 	defer pools.Close()
 
+	var verifier *identity.Clerk
+	if key := os.Getenv("CLERK_JWT_KEY"); key != "" {
+		verifier, err = identity.NewClerk(os.Getenv("CLERK_ISSUER"), os.Getenv("ATLAS_WEB_ORIGIN"), []byte(key))
+		if err != nil {
+			return err
+		}
+	}
+	catalog := httpapi.CatalogAccess{
+		Reader: registrydb.New(pools.Reference), Authorizer: identity.NewAuthorizer(verifier, pools.Atlas),
+	}
+
 	address := os.Getenv("ATLAS_HTTP_ADDR")
 	if address == "" {
 		address = "127.0.0.1:8000"
 	}
 	server := &http.Server{
-		Addr: address, Handler: httpapi.New(version, pools.Ready, instrument),
+		Addr: address, Handler: httpapi.New(version, pools.Ready, catalog, instrument),
 		ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 	errs := make(chan error, 1)

@@ -12,7 +12,7 @@ import (
 )
 
 func TestPythonResponses(t *testing.T) {
-	handler := New("0.1.0", nil)
+	handler := New("0.1.0", nil, CatalogAccess{})
 	for path, fixture := range map[string]string{
 		"/api/health": "health", "/api/v1/reference/states": "states",
 	} {
@@ -47,7 +47,7 @@ func TestReadinessRedactsDatabaseFailures(t *testing.T) {
 		{"offline", errors.New("private host"), http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			handler := New("test", func(context.Context) error { return tc.err })
+			handler := New("test", func(context.Context) error { return tc.err }, CatalogAccess{})
 			recorder := httptest.NewRecorder()
 			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/ready", nil))
 			if recorder.Code != tc.status || bytes.Contains(recorder.Body.Bytes(), []byte("private host")) {

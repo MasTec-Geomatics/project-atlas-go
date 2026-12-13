@@ -37,3 +37,7 @@ docker compose -f deploy/local/compose.yaml run --rm -T --entrypoint /usr/local/
 ```
 
 A validation failure identifies legacy IDs and leaves the candidate catalog unchanged. Existing mappings are retained on repeat runs to preserve subsequent edits. The isolated seed rehearsal is documented in [Source inventory](../../docs/source-inventory.md).
+
+## Reference catalog authorization
+
+The catalog endpoints require a Clerk session bearer token. Set `CLERK_JWT_KEY` to the instance's public verification key, `CLERK_ISSUER` to its exact HTTPS issuer and `ATLAS_WEB_ORIGIN` to the authorized HTTPS origin. Atlas checks its own `atlas_auth.reference_roles` grants in the operational database. The local permission model grants catalog reads to viewers and reserves ingestion and registry changes for higher roles. Production role assignments and key rotation need operator procedures.

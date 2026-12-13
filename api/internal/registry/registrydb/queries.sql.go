@@ -11,6 +11,92 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const catalogLayers = `-- name: CatalogLayers :many
+SELECT d.publication_schema, d.publication_table, bool_or(r.state IS NULL AND r.enabled) AS has_federal
+FROM atlas_etl.datasets d
+JOIN atlas_etl.sources s ON s.dataset_id = d.id
+JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
+WHERE s.retired_at IS NULL
+GROUP BY d.publication_schema, d.publication_table
+ORDER BY d.publication_schema, d.publication_table
+`
+
+type CatalogLayersRow struct {
+	PublicationSchema string
+	PublicationTable  string
+	HasFederal        bool
+}
+
+func (q *Queries) CatalogLayers(ctx context.Context) ([]CatalogLayersRow, error) {
+	rows, err := q.db.Query(ctx, catalogLayers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CatalogLayersRow
+	for rows.Next() {
+		var i CatalogLayersRow
+		if err := rows.Scan(&i.PublicationSchema, &i.PublicationTable, &i.HasFederal); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const catalogSources = `-- name: CatalogSources :many
+SELECT s.id, s.legacy_source_id, d.publication_schema, d.publication_table,
+       r.configuration, r.state, r.enabled, r.created_at
+FROM atlas_etl.sources s
+JOIN atlas_etl.datasets d ON d.id = s.dataset_id
+JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
+WHERE s.retired_at IS NULL
+ORDER BY d.publication_schema, d.publication_table, r.state NULLS FIRST, s.id
+`
+
+type CatalogSourcesRow struct {
+	ID                int64
+	LegacySourceID    pgtype.Int8
+	PublicationSchema string
+	PublicationTable  string
+	Configuration     []byte
+	State             pgtype.Text
+	Enabled           bool
+	CreatedAt         pgtype.Timestamptz
+}
+
+func (q *Queries) CatalogSources(ctx context.Context) ([]CatalogSourcesRow, error) {
+	rows, err := q.db.Query(ctx, catalogSources)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CatalogSourcesRow
+	for rows.Next() {
+		var i CatalogSourcesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LegacySourceID,
+			&i.PublicationSchema,
+			&i.PublicationTable,
+			&i.Configuration,
+			&i.State,
+			&i.Enabled,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createLegacyDataset = `-- name: CreateLegacyDataset :exec
 INSERT INTO atlas_etl.datasets (publication_schema, publication_table) VALUES ($1, $2)
 ON CONFLICT (publication_schema, publication_table) DO NOTHING
