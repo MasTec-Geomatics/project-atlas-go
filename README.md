@@ -14,6 +14,8 @@
 
 > **Development Status:** Project Atlas is in early development. This repository represents the Go-based implementation of the platform. The existing Python/FastAPI implementation remains independent and operational during development. Features and technologies described below represent the target system unless otherwise stated.
 
+The local Go stack starts with `just local-up`. See the [local environment guide](deploy/local/README.md), [parity matrix](docs/parity-matrix.md) and [release readiness record](docs/release-readiness.md) for verified behavior and open work.
+
 ## Overview
 
 **Project Atlas** is an internal geospatial project dashboard, task management, and data management platform being developed for MasTec's Geomatics group.

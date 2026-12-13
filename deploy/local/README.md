@@ -1,10 +1,10 @@
 # Local API and observability
 
-Run `just local-up` from the repository root. The local API listens on `127.0.0.1:18080` and Grafana listens on `127.0.0.1:13000`. Grafana provisions Prometheus, Loki, Tempo and the Atlas API health dashboard. The Compose file defines local-only fixture credentials and environment overrides for ports, signal retention, memory budgets, trace sampling and metrics collection.
+Run `just local-up` from the repository root. The frontend and API share `http://127.0.0.1:18000` through Traefik. The direct development API listens on `127.0.0.1:18080` and Grafana listens on `127.0.0.1:13000`. Grafana provisions Prometheus, Loki, Tempo and the Atlas API health dashboard. The Compose file defines local-only fixture credentials and environment overrides for ports, signal retention, memory budgets, trace sampling and metrics collection.
 
 The API uses separate connections to `atlas` and `reference`. Check `GET /api/health` for process liveness and `GET /api/ready` for database connectivity. On an isolated stack, stop PostGIS briefly, call readiness and capture the `X-Request-ID` from the 503 response. In Grafana Explore, query Loki with `{service_name="atlas-api"} | request_id="<id>"`, open the corresponding `trace_id` in Tempo and check `atlas_http_requests_total{http_response_status_code="503"}` in Prometheus. Start PostGIS and verify readiness returns 200 again.
 
-This exercise was run locally. Grafana returned the correlated Loki log and Tempo error span, the Prometheus series for the 503 and the provisioned API dashboard. These signals cover the current API. Worker and ingestion telemetry are tracked in the implementation status.
+This exercise was run locally. Grafana returned the correlated Loki log and Tempo error span, the Prometheus series for the 503 and the provisioned API dashboard. A deliberate DNS failure in an isolated queued load was also verified through the Loki worker event, matching Tempo extract span and Prometheus stage metric. Broader dashboard coverage is tracked in the implementation status.
 
 Run `just local-down` to stop the stack while retaining volumes.
 
@@ -41,3 +41,5 @@ A validation failure identifies legacy IDs and leaves the candidate catalog unch
 ## Reference catalog authorization
 
 The catalog endpoints require a Clerk session bearer token. Set `CLERK_JWT_KEY` to the instance's public verification key, `CLERK_ISSUER` to its exact HTTPS issuer and `ATLAS_WEB_ORIGIN` to the authorized HTTPS origin. Atlas checks its own `atlas_auth.reference_roles` grants in the operational database. The local permission model grants catalog reads to viewers and reserves ingestion and registry changes for higher roles. Production role assignments and key rotation need operator procedures.
+
+The local Compose worker starts after the reference migration service completes. It uses a named artifact volume and configurable concurrency. The API and worker can be built and released separately. Set `VITE_CLERK_PUBLISHABLE_KEY` to invoke Clerk in the browser at build time. The default local stack serves the home page and keeps protected routes closed until sign-in is configured.

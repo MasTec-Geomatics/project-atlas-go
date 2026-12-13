@@ -1,0 +1,27 @@
+# Release readiness
+
+## Current decision
+
+The branch is a development candidate. Functional parity and production cutover acceptance remain open.
+
+## Verification recorded
+
+- Python baseline `f9ecbeffbfdd7888c0f72036a7f2966cd1cf532b`. Runtime FastAPI OpenAPI captured. 334 backend and 27 frontend tests passed against isolated fixtures.
+- The Go candidate implements a Chi API, independent River worker, protected catalog and load routes, and a React frontend for the current catalog and load workflows. Go and TypeScript contracts are generated. See the [parity matrix](parity-matrix.md).
+- PostGIS tests cover forward migrations, preservation of an inherited state view and sources, transactional batch submission, source precedence, cancellation, worker completion, clipping, validation rollback, dynamic attributes and a checkpointed artifact through worker publication.
+- The isolated seed import inserted 112 source definitions and a repeat run recognized all 112. Every provider still needs representative live verification. [Source inventory](source-inventory.md)
+- The API, migration, worker and web images built and the local Compose stack started. Traefik served the frontend and API under one origin. A Chromium smoke test verified that the protected route refused access when the browser's Clerk setup was absent.
+- A deliberate local database interruption returned HTTP 503. The request log and corresponding error trace were located through Grafana in Loki and Tempo, and the 503 metric was available in Prometheus. A separate authenticated load through Traefik produced an isolated DNS failure. Grafana showed the worker log, matching extract span and failed-stage metric.
+
+## Outstanding release criteria
+
+- Source mutation and inspection HTTP contracts and web administration, NDJSON source checks, provider/version monitoring and durable scheduling.
+- Full pipeline integration and representative verification for WFS partitioning, GoAnywhere county shares and large ArcGIS workloads. Download checkpoint reuse currently covers retries of a run. National cross-run deduplication, retention, transfer resumption and uncertain retry recovery need additional work.
+- Complete stage progress and cancellation recovery, operator links to correlated diagnostics, and dashboard coverage across worker queues, provider health, publication, artifacts, dataset freshness and database performance.
+- Production-grade database privilege grants, Clerk and Doppler provisioning, deploy-time topology, notification destinations, telemetry budgets, and enterprise network access.
+- Verification against a restored, authorized copy of the production database, including QGIS styles, user grants, downstream views, historical runs and source checks. No QGIS end-to-end production rehearsal or representative performance comparison has been run.
+- Complete compatibility verification of relied-upon error bodies and all APIs. The initial Go authorization model adds Clerk and Atlas role requirements. Development source URL validation limits outbound inputs to HTTPS and approved hosts.
+
+## Cutover prerequisites
+
+Require closed parity gaps, verified role mapping and production access, measured capacity, a verified backup/restore, provider licensing and egress authorization, QGIS and downstream consumer acceptance, and owner approval before staging a production migration or switching traffic. See the [migration, cutover and rollback procedures](cutover-runbook.md).
