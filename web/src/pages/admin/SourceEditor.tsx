@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, Drawer, Select, Stack, TextInput } from "@mantine/core";
+import { Alert, Button, Checkbox, Drawer, Select, Stack, Textarea, TextInput } from "@mantine/core";
 import { useForm } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -24,6 +24,13 @@ const fields = [
   { name: "attribution", label: "Attribution" },
 ] as const;
 
+const attributeFilters = z.record(z.string().min(1), z.array(z.string()).min(1));
+
+function filters(value: string): Record<string, string[]> | null {
+  if (value.trim() === "") return null;
+  return attributeFilters.parse(JSON.parse(value));
+}
+
 const schema = z.object({
   layer: z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/, "Enter a schema and layer name."),
   state: z.string().regex(/^(?:[A-Z]{2})?$/, "Enter a two-letter state code."),
@@ -34,6 +41,14 @@ const schema = z.object({
   file_name: z.string(),
   license: z.string(),
   attribution: z.string(),
+  filters: z.string().refine((value) => {
+    try {
+      filters(value);
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Use a JSON object with field names and arrays of allowed values."),
   clip_to_state: z.boolean(),
   is_enabled: z.boolean(),
   is_heavy: z.boolean(),
@@ -53,6 +68,7 @@ function defaults(source: SourceRead | null): Values {
     file_name: source?.file_name ?? "",
     license: source?.license ?? "",
     attribution: source?.attribution ?? "",
+    filters: source?.keep ? JSON.stringify(source.keep, null, 2) : "",
     clip_to_state: source?.clip_to_state ?? false,
     is_enabled: source?.is_enabled ?? true,
     is_heavy: source?.is_heavy ?? false,
@@ -75,13 +91,14 @@ export function SourceEditor({ source, close }: { source: SourceRead | null; clo
     validators: { onSubmit: schema },
     onSubmit: async ({ value }) => {
       setMessage(undefined);
-      const { layer, state, ...settings } = value;
+      const { layer, state, filters: filterText, ...settings } = value;
       const data = {
         ...settings,
         source_layer: settings.source_layer || null,
         file_name: settings.file_name || null,
         license: settings.license || null,
         attribution: settings.attribution || null,
+        keep: filters(filterText),
       };
       try {
         if (source) {
@@ -153,6 +170,18 @@ export function SourceEditor({ source, close }: { source: SourceRead | null; clo
               )}
             </form.Field>
           ))}
+          <form.Field name="filters">
+            {(field) => (
+              <Textarea
+                label="Attribute filters"
+                placeholder={'{"STATEFP": ["48"]}'}
+                value={field.state.value}
+                onChange={(event) => field.handleChange(event.currentTarget.value)}
+                onBlur={field.handleBlur}
+                error={field.state.meta.errors[0]?.message}
+              />
+            )}
+          </form.Field>
           {flags.map(({ name, label }) => (
             <form.Field name={name} key={name}>
               {(field) => (

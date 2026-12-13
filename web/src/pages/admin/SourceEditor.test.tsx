@@ -23,6 +23,8 @@ it("creates a configured source and refreshes the catalog after save", async () 
   await user.type(screen.getByLabelText("Layer"), "hydro.wetlands");
   await user.type(screen.getByLabelText("Provider URL"), "https://data.example.org/features.gpkg");
   await user.type(screen.getByLabelText("Format"), "GPKG");
+  await user.click(screen.getByLabelText("Attribute filters"));
+  await user.paste('{"STATEFP": ["48"]}');
   await user.click(screen.getByRole("button", { name: "Save source" }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   const options = fetch.mock.calls[0]?.[1] as RequestInit;
@@ -34,5 +36,6 @@ it("creates a configured source and refreshes the catalog after save", async () 
     access_type: "file",
     format: "GPKG",
     is_enabled: true,
+    keep: { STATEFP: ["48"] },
   });
 });
