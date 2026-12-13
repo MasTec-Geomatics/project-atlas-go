@@ -1,0 +1,21 @@
+http:
+  routers:
+    api:
+      rule: "Path(`/api`) || PathPrefix(`/api/`) || Path(`/openapi.json`)"
+      entryPoints: [web]
+      priority: 100
+      service: api
+    web:
+      rule: "PathPrefix(`/`)"
+      entryPoints: [web]
+      priority: 1
+      service: web
+  services:
+    api:
+      loadBalancer:
+        servers:
+          - url: http://api:8000
+    web:
+      loadBalancer:
+        servers:
+          - url: http://web:8080

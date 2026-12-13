@@ -1,6 +1,44 @@
 name: atlas-go-local
 
+x-migration: &migration
+  image: atlas-go-local-migrate
+  build:
+    context: ../..
+    dockerfile: api/Dockerfile
+    target: migration
+  environment:
+    ATLAS_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/atlas?sslmode=disable
+    REFERENCE_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/reference?sslmode=disable
+  depends_on:
+    postgis:
+      condition: service_healthy
+
 services:
+  ingress:
+    image: traefik:v3.6.5
+    command: ["--entrypoints.web.address=:8080", "--providers.file.filename=/etc/traefik/atlas.yaml"]
+    ports:
+      - "127.0.0.1:${ATLAS_WEB_PORT:-18000}:8080"
+    volumes:
+      - ./traefik.yaml:/etc/traefik/atlas.yaml:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ../../web
+      args:
+        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY:-}
+        VITE_APP_VERSION: ${ATLAS_VERSION:-}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   api:
     build:
       context: ../..
@@ -8,6 +46,9 @@ services:
     environment:
       APP_ENV: development
       ATLAS_HTTP_ADDR: 0.0.0.0:8000
+      CLERK_JWT_KEY: ${CLERK_JWT_KEY:-}
+      CLERK_ISSUER: ${CLERK_ISSUER:-}
+      ATLAS_WEB_ORIGIN: ${ATLAS_WEB_ORIGIN:-}
       ATLAS_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/atlas?sslmode=disable
       REFERENCE_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/reference?sslmode=disable
       OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
@@ -17,8 +58,10 @@ services:
     ports:
       - "127.0.0.1:${ATLAS_API_PORT:-18080}:8000"
     depends_on:
-      postgis:
-        condition: service_healthy
+      migrate-atlas:
+        condition: service_completed_successfully
+      migrate-reference:
+        condition: service_completed_successfully
       alloy:
         condition: service_started
     healthcheck:
@@ -28,17 +71,36 @@ services:
       retries: 5
 
   migrate:
+    <<: *migration
     profiles: ["tools"]
+
+  migrate-atlas:
+    <<: *migration
+    command: ["atlas"]
+
+  migrate-reference:
+    <<: *migration
+    command: ["reference"]
+
+  worker:
     build:
       context: ../..
       dockerfile: api/Dockerfile
-      target: migration
+      target: worker
     environment:
-      ATLAS_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/atlas?sslmode=disable
+      APP_ENV: development
       REFERENCE_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/reference?sslmode=disable
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+      OTEL_METRIC_EXPORT_INTERVAL: ${ATLAS_METRIC_INTERVAL_MS:-10000}
+      ATLAS_WORKER_CONCURRENCY: ${ATLAS_WORKER_CONCURRENCY:-1}
     depends_on:
-      postgis:
-        condition: service_healthy
+      migrate-reference:
+        condition: service_completed_successfully
+      alloy:
+        condition: service_started
+    stop_grace_period: 25s
+    volumes:
+      - artifacts:/var/lib/atlas-artifacts
 
   postgis:
     image: postgis/postgis:18-3.6
@@ -109,6 +171,7 @@ services:
     mem_limit: ${ATLAS_GRAFANA_MEMORY:-512m}
 
 volumes:
+  artifacts:
   postgres:
   alloy:
   loki:
