@@ -24,6 +24,7 @@ type CatalogAccess struct {
 	Reader     Catalog
 	Authorizer Authorizer
 	Loads      LoadAccess
+	Sources    SourceAccess
 }
 
 func (s server) ReferenceListLayers(w http.ResponseWriter, r *http.Request) {
@@ -92,12 +93,8 @@ func sourceRead(row registrydb.CatalogSourcesRow) (SourceRead, error) {
 	default:
 		return SourceRead{}, errors.New("unknown source adapter")
 	}
-	id := row.ID
-	if row.LegacySourceID.Valid {
-		id = row.LegacySourceID.Int64
-	}
 	read := SourceRead{
-		Id: id, Layer: row.PublicationSchema + "." + row.PublicationTable, DownloadUrl: config.Endpoint,
+		Id: row.ApiSourceID, Layer: row.PublicationSchema + "." + row.PublicationTable, DownloadUrl: config.Endpoint,
 		AccessType: access, Format: config.Format, SourceLayer: optional(config.Layer), FileName: optional(config.ArchiveMember),
 		ClipToState: config.ClipToState, License: optional(config.License), Attribution: optional(config.Attribution),
 		IsEnabled: row.Enabled, IsHeavy: config.Heavy, UpdatedAt: row.CreatedAt.Time,

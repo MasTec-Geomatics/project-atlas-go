@@ -197,7 +197,11 @@ func (h *HTTP) acquireOnce(ctx context.Context, rawURL string, store *artifact.S
 	if err != nil {
 		return Result{}, classify(ctx, err)
 	}
-	return Result{Artifact: file, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")}, nil
+	etag := resp.Header.Get("ETag")
+	if !strongValidator(etag) {
+		etag = ""
+	}
+	return Result{Artifact: file, ETag: etag, LastModified: resp.Header.Get("Last-Modified")}, nil
 }
 
 // nonEmptyReader lets the artifact store reject a zero-byte response with unknown length.

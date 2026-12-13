@@ -10,9 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/acquisition"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/pipeline/pipelinedb"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
@@ -104,6 +107,16 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 		t.Fatalf("second worker ignored shared cooldown: %v", waited)
 	}
 
+	if _, err := pool.Exec(ctx, `
+		CREATE TABLE boundaries.states (state text, geom geometry(Geometry,4326));
+		INSERT INTO boundaries.states VALUES ('TX', ST_MakeEnvelope(-100,28,-99,29,4326));
+	`); err != nil {
+		t.Fatal(err)
+	}
+	partitions, err := pipeline.partitions(ctx, "TX")
+	if err != nil || len(partitions) < 4 || len(partitions) > 9 {
+		t.Fatalf("unexpected state WFS partitions: %v %v", partitions, err)
+	}
 	store, err := execution.New(pool)
 	if err != nil {
 		t.Fatal(err)
@@ -112,8 +125,22 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pipeline.saveCheckpoint(ctx, execution.Run{ID: ids[0]}, source{revision: 1}, result); err != nil {
+	cachedSource := source{revision: 1, config: registry.Config{Retrieval: registry.Retrieval{
+		Adapter: registry.DirectHTTP, Endpoint: "https://unreachable.invalid/data",
+	}}}
+	if err := pipeline.saveCheckpoint(ctx, execution.Run{ID: ids[0]}, cachedSource, acquired{Artifact: result, etag: `"installed"`}); err != nil {
 		t.Fatal(err)
+	}
+	for _, verdict := range []string{"unchanged", "changed"} {
+		cached, ok := pipeline.reuseHTTP(ctx, pipelinedb.New(pool), func(_ context.Context, endpoint, etag string) (acquisition.HTTPVersion, error) {
+			if endpoint != cachedSource.config.Endpoint || etag != `"installed"` {
+				t.Fatalf("incorrect cache validation target or ETag")
+			}
+			return acquisition.HTTPVersion{ETag: etag, Change: verdict}, nil
+		}, cachedSource)
+		if ok != (verdict == "unchanged") || ok && cached.Artifact != result {
+			t.Fatalf("unexpected cache result for %s: %+v, %v", verdict, cached, ok)
+		}
 	}
 
 	worker, err := execution.NewWorker(pool, logger, time.Minute, 1, pipeline.Prepare)

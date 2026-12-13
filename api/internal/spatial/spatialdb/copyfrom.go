@@ -35,6 +35,8 @@ func (r iteratorForCopyStagedFeatures) Values() ([]interface{}, error) {
 		r.rows[0].ClipToState,
 		r.rows[0].Geometry,
 		r.rows[0].Attributes,
+		r.rows[0].PartitionScope,
+		r.rows[0].SourceFeatureID,
 	}, nil
 }
 
@@ -43,5 +45,5 @@ func (r iteratorForCopyStagedFeatures) Err() error {
 }
 
 func (q *Queries) CopyStagedFeatures(ctx context.Context, arg []CopyStagedFeaturesParams) (int64, error) {
-	return q.db.CopyFrom(ctx, []string{"atlas_etl", "staged_features"}, []string{"execution_id", "attempt", "source_ordinal", "clip_to_state", "geometry", "attributes"}, &iteratorForCopyStagedFeatures{rows: arg})
+	return q.db.CopyFrom(ctx, []string{"atlas_etl", "staged_features"}, []string{"execution_id", "attempt", "source_ordinal", "clip_to_state", "geometry", "attributes", "partition_scope", "source_feature_id"}, &iteratorForCopyStagedFeatures{rows: arg})
 }

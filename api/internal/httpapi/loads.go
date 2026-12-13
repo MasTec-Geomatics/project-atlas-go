@@ -188,7 +188,7 @@ func validateLoadSource(source execution.RevisionSnapshot) error {
 	if err := json.Unmarshal(source.Configuration, &config); err != nil {
 		return errUnsupportedLoad
 	}
-	if config.Adapter != registry.DirectHTTP && config.Adapter != registry.ArcGIS && config.Adapter != registry.GoAnywhere {
+	if config.Adapter != registry.DirectHTTP && config.Adapter != registry.ArcGIS && config.Adapter != registry.GoAnywhere && config.Adapter != registry.WFS {
 		return errUnsupportedLoad
 	}
 	if err := config.Validate(); err != nil {

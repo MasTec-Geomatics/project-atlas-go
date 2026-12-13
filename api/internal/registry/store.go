@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -144,7 +145,7 @@ func insertRevision(ctx context.Context, q *registrydb.Queries, id int64, policy
 		return Revision{}, err
 	}
 	if err := checkProviderHost(revision.Config, policy); err != nil {
-		return Revision{}, err
+		return Revision{}, fmt.Errorf("%w: %v", ErrSourceConfiguration, err)
 	}
 	config, err := json.Marshal(revision.Config)
 	if err != nil {

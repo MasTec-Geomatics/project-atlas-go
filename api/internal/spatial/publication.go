@@ -95,6 +95,20 @@ func PublishState(ctx context.Context, tx pgx.Tx, executionID int64, attempt int
 }
 
 func prepareCandidate(ctx context.Context, tx pgx.Tx, executionID int64, attempt int32, state string) error {
+	var conflicts bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM atlas_etl.staged_features
+			WHERE execution_id = $1 AND attempt = $2 AND partition_scope IS NOT NULL
+			GROUP BY partition_scope, source_feature_id
+			HAVING count(DISTINCT (geometry, attributes, clip_to_state)) > 1
+		)
+	`, executionID, attempt).Scan(&conflicts); err != nil {
+		return err
+	}
+	if conflicts {
+		return fmt.Errorf("%w: a partitioned feature changed during acquisition", ErrValidation)
+	}
 	// PostgreSQL utility commands cannot bind query parameters to the defining
 	// SELECT. Create the temporary table first, then bind values on INSERT.
 	if _, err := tx.Exec(ctx, `CREATE TEMP TABLE atlas_candidate (
@@ -105,7 +119,14 @@ func prepareCandidate(ctx context.Context, tx pgx.Tx, executionID int64, attempt
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO pg_temp.atlas_candidate
 		SELECT ST_Force2D(ST_GeomFromGeoJSON(geometry)), attributes, clip_to_state
-		FROM atlas_etl.staged_features WHERE execution_id = $1 AND attempt = $2
+		FROM (
+			SELECT geometry, attributes, clip_to_state FROM atlas_etl.staged_features
+			WHERE execution_id = $1 AND attempt = $2 AND partition_scope IS NULL
+			UNION ALL
+			SELECT DISTINCT ON (partition_scope, source_feature_id) geometry, attributes, clip_to_state
+			FROM atlas_etl.staged_features
+			WHERE execution_id = $1 AND attempt = $2 AND partition_scope IS NOT NULL
+		) candidate
 	`, executionID, attempt); err != nil {
 		return fmt.Errorf("%w: geometry could not be read", ErrValidation)
 	}

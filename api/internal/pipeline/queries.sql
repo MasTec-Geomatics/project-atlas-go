@@ -43,3 +43,14 @@ INSERT INTO atlas_etl.provider_budgets (provider_id, next_request_at)
 VALUES (sqlc.arg(provider_id), clock_timestamp() + sqlc.arg(milliseconds)::bigint * interval '1 millisecond')
 ON CONFLICT (provider_id) DO UPDATE SET next_request_at =
     greatest(atlas_etl.provider_budgets.next_request_at, EXCLUDED.next_request_at);
+
+-- name: ReadHTTPCache :one
+SELECT a.digest, a.size_bytes, c.strong_etag
+FROM atlas_etl.http_artifact_cache c JOIN atlas_etl.artifacts a ON a.digest = c.artifact_digest
+WHERE c.source_revision_id = $1 AND c.endpoint_digest = $2;
+
+-- name: UpdateHTTPCache :exec
+INSERT INTO atlas_etl.http_artifact_cache (source_revision_id, endpoint_digest, artifact_digest, strong_etag)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (source_revision_id, endpoint_digest) DO UPDATE SET
+artifact_digest=EXCLUDED.artifact_digest, strong_etag=EXCLUDED.strong_etag, updated_at=now();

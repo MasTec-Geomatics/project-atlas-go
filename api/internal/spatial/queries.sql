@@ -3,8 +3,8 @@ DELETE FROM atlas_etl.staged_features
 WHERE execution_id = $1 AND attempt = $2 AND source_ordinal = $3;
 
 -- name: CopyStagedFeatures :copyfrom
-INSERT INTO atlas_etl.staged_features (execution_id, attempt, source_ordinal, clip_to_state, geometry, attributes)
-VALUES ($1,$2,$3,$4,$5,$6);
+INSERT INTO atlas_etl.staged_features (execution_id, attempt, source_ordinal, clip_to_state, geometry, attributes, partition_scope, source_feature_id)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8);
 
 -- name: PublicationTarget :one
 SELECT d.id, d.publication_schema, d.publication_table, e.state

@@ -4,10 +4,11 @@ COPY api/go.mod api/go.sum ./
 RUN go mod download
 COPY api/cmd ./cmd
 COPY api/internal ./internal
-RUN CGO_ENABLED=0 go build -trimpath -o /out/atlas-api ./cmd/atlas-api
+ARG ATLAS_VERSION=0.1.0
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=${ATLAS_VERSION}" -o /out/atlas-api ./cmd/atlas-api
 
 FROM build AS worker-build
-RUN CGO_ENABLED=0 go build -trimpath -o /out/atlas-worker ./cmd/atlas-worker
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=${ATLAS_VERSION}" -o /out/atlas-worker ./cmd/atlas-worker
 
 FROM build AS migration-build
 RUN CGO_ENABLED=0 go build -trimpath -o /out/atlas-migrate ./cmd/atlas-migrate && \

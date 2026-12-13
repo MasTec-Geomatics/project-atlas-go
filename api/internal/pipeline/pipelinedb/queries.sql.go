@@ -114,6 +114,30 @@ func (q *Queries) ProviderDelayMillis(ctx context.Context, providerID int64) (in
 	return column_1, err
 }
 
+const readHTTPCache = `-- name: ReadHTTPCache :one
+SELECT a.digest, a.size_bytes, c.strong_etag
+FROM atlas_etl.http_artifact_cache c JOIN atlas_etl.artifacts a ON a.digest = c.artifact_digest
+WHERE c.source_revision_id = $1 AND c.endpoint_digest = $2
+`
+
+type ReadHTTPCacheParams struct {
+	SourceRevisionID int64
+	EndpointDigest   []byte
+}
+
+type ReadHTTPCacheRow struct {
+	Digest     []byte
+	SizeBytes  int64
+	StrongEtag string
+}
+
+func (q *Queries) ReadHTTPCache(ctx context.Context, arg ReadHTTPCacheParams) (ReadHTTPCacheRow, error) {
+	row := q.db.QueryRow(ctx, readHTTPCache, arg.SourceRevisionID, arg.EndpointDigest)
+	var i ReadHTTPCacheRow
+	err := row.Scan(&i.Digest, &i.SizeBytes, &i.StrongEtag)
+	return i, err
+}
+
 const registerArtifact = `-- name: RegisterArtifact :exec
 INSERT INTO atlas_etl.artifacts (digest, size_bytes, manifest) VALUES ($1, $2, $3)
 ON CONFLICT (digest) DO NOTHING
@@ -190,4 +214,28 @@ func (q *Queries) UnlockProvider(ctx context.Context, providerID int64) (bool, e
 	var pg_advisory_unlock bool
 	err := row.Scan(&pg_advisory_unlock)
 	return pg_advisory_unlock, err
+}
+
+const updateHTTPCache = `-- name: UpdateHTTPCache :exec
+INSERT INTO atlas_etl.http_artifact_cache (source_revision_id, endpoint_digest, artifact_digest, strong_etag)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (source_revision_id, endpoint_digest) DO UPDATE SET
+artifact_digest=EXCLUDED.artifact_digest, strong_etag=EXCLUDED.strong_etag, updated_at=now()
+`
+
+type UpdateHTTPCacheParams struct {
+	SourceRevisionID int64
+	EndpointDigest   []byte
+	ArtifactDigest   []byte
+	StrongEtag       string
+}
+
+func (q *Queries) UpdateHTTPCache(ctx context.Context, arg UpdateHTTPCacheParams) error {
+	_, err := q.db.Exec(ctx, updateHTTPCache,
+		arg.SourceRevisionID,
+		arg.EndpointDigest,
+		arg.ArtifactDigest,
+		arg.StrongEtag,
+	)
+	return err
 }

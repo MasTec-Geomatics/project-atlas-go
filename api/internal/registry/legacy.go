@@ -42,9 +42,6 @@ type legacyEntry struct {
 }
 
 func (source LegacySource) prepare() (legacyEntry, error) {
-	if source.ID <= 0 {
-		return legacyEntry{}, errors.New("source identifier must be positive")
-	}
 	if source.State != nil {
 		if _, valid := geography.Lookup(*source.State); !valid {
 			return legacyEntry{}, errors.New("invalid state code")
@@ -116,6 +113,10 @@ func prepareLegacy(sources []LegacySource) ([]legacyEntry, error) {
 	idSeen := make(map[int64]bool, len(sources))
 	var problems []error
 	for _, source := range sources {
+		if source.ID <= 0 {
+			problems = append(problems, fmt.Errorf("source %d: identifier must be positive", source.ID))
+			continue
+		}
 		if idSeen[source.ID] {
 			problems = append(problems, fmt.Errorf("source %d is duplicated", source.ID))
 			continue
@@ -179,8 +180,9 @@ func importEntry(ctx context.Context, q *registrydb.Queries, actor string, entry
 	sum := sha256.Sum256([]byte(entry.host))
 	slug := "legacy-host-" + hex.EncodeToString(sum[:16])
 	policy, err := json.Marshal(struct {
-		AllowedHosts []string `json:"allowed_hosts"`
-	}{[]string{entry.host}})
+		AllowedHosts     []string `json:"allowed_hosts"`
+		WFSShorthandBBox bool     `json:"wfs_shorthand_bbox,omitempty"`
+	}{AllowedHosts: []string{entry.host}, WFSShorthandBBox: entry.host == "sdmdataaccess.sc.egov.usda.gov"})
 	if err != nil {
 		return false, err
 	}
@@ -202,7 +204,7 @@ func importEntry(ctx context.Context, q *registrydb.Queries, actor string, entry
 		return false, err
 	}
 	id, err := q.CreateLegacySource(ctx, registrydb.CreateLegacySourceParams{
-		DatasetID: datasetID, ProviderID: providerID, LegacySourceID: legacyID,
+		DatasetID: datasetID, ProviderID: providerID, LegacySourceID: legacyID, ApiSourceID: entry.source.ID,
 	})
 	if err != nil {
 		return false, err

@@ -11,6 +11,44 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activeSource = `-- name: ActiveSource :one
+SELECT s.id, s.api_source_id, d.publication_schema, d.publication_table,
+       r.configuration, r.state, r.enabled, r.created_at, r.id AS revision_id
+FROM atlas_etl.sources s
+JOIN atlas_etl.datasets d ON d.id = s.dataset_id
+JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
+WHERE s.api_source_id = $1 AND s.retired_at IS NULL
+`
+
+type ActiveSourceRow struct {
+	ID                int64
+	ApiSourceID       int64
+	PublicationSchema string
+	PublicationTable  string
+	Configuration     []byte
+	State             pgtype.Text
+	Enabled           bool
+	CreatedAt         pgtype.Timestamptz
+	RevisionID        int64
+}
+
+func (q *Queries) ActiveSource(ctx context.Context, apiSourceID int64) (ActiveSourceRow, error) {
+	row := q.db.QueryRow(ctx, activeSource, apiSourceID)
+	var i ActiveSourceRow
+	err := row.Scan(
+		&i.ID,
+		&i.ApiSourceID,
+		&i.PublicationSchema,
+		&i.PublicationTable,
+		&i.Configuration,
+		&i.State,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.RevisionID,
+	)
+	return i, err
+}
+
 const catalogLayers = `-- name: CatalogLayers :many
 SELECT d.publication_schema, d.publication_table, bool_or(r.state IS NULL AND r.enabled) AS has_federal
 FROM atlas_etl.datasets d
@@ -48,7 +86,7 @@ func (q *Queries) CatalogLayers(ctx context.Context) ([]CatalogLayersRow, error)
 }
 
 const catalogSources = `-- name: CatalogSources :many
-SELECT s.id, s.legacy_source_id, d.publication_schema, d.publication_table,
+SELECT s.id, s.api_source_id, d.publication_schema, d.publication_table,
        r.configuration, r.state, r.enabled, r.created_at
 FROM atlas_etl.sources s
 JOIN atlas_etl.datasets d ON d.id = s.dataset_id
@@ -59,7 +97,7 @@ ORDER BY d.publication_schema, d.publication_table, r.state NULLS FIRST, s.id
 
 type CatalogSourcesRow struct {
 	ID                int64
-	LegacySourceID    pgtype.Int8
+	ApiSourceID       int64
 	PublicationSchema string
 	PublicationTable  string
 	Configuration     []byte
@@ -79,7 +117,7 @@ func (q *Queries) CatalogSources(ctx context.Context) ([]CatalogSourcesRow, erro
 		var i CatalogSourcesRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.LegacySourceID,
+			&i.ApiSourceID,
 			&i.PublicationSchema,
 			&i.PublicationTable,
 			&i.Configuration,
@@ -129,7 +167,7 @@ func (q *Queries) CreateLegacyProvider(ctx context.Context, arg CreateLegacyProv
 }
 
 const createLegacySource = `-- name: CreateLegacySource :one
-INSERT INTO atlas_etl.sources (dataset_id, provider_id, legacy_source_id) VALUES ($1, $2, $3)
+INSERT INTO atlas_etl.sources (dataset_id, provider_id, legacy_source_id, api_source_id) VALUES ($1, $2, $3, $4)
 RETURNING id
 `
 
@@ -137,10 +175,16 @@ type CreateLegacySourceParams struct {
 	DatasetID      int64
 	ProviderID     int64
 	LegacySourceID pgtype.Int8
+	ApiSourceID    int64
 }
 
 func (q *Queries) CreateLegacySource(ctx context.Context, arg CreateLegacySourceParams) (int64, error) {
-	row := q.db.QueryRow(ctx, createLegacySource, arg.DatasetID, arg.ProviderID, arg.LegacySourceID)
+	row := q.db.QueryRow(ctx, createLegacySource,
+		arg.DatasetID,
+		arg.ProviderID,
+		arg.LegacySourceID,
+		arg.ApiSourceID,
+	)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -305,6 +349,30 @@ func (q *Queries) LockSource(ctx context.Context, id int64) (LockSourceRow, erro
 	return i, err
 }
 
+const providersForHost = `-- name: ProvidersForHost :many
+SELECT id FROM atlas_etl.providers WHERE request_policy->'allowed_hosts' ? $1::text ORDER BY id LIMIT 2
+`
+
+func (q *Queries) ProvidersForHost(ctx context.Context, host string) ([]int64, error) {
+	rows, err := q.db.Query(ctx, providersForHost, host)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setActiveRevision = `-- name: SetActiveRevision :exec
 UPDATE atlas_etl.sources SET active_revision_id = $2 WHERE id = $1
 `
@@ -317,6 +385,17 @@ type SetActiveRevisionParams struct {
 func (q *Queries) SetActiveRevision(ctx context.Context, arg SetActiveRevisionParams) error {
 	_, err := q.db.Exec(ctx, setActiveRevision, arg.ID, arg.ActiveRevisionID)
 	return err
+}
+
+const sourceAPIID = `-- name: SourceAPIID :one
+SELECT api_source_id FROM atlas_etl.sources WHERE id = $1
+`
+
+func (q *Queries) SourceAPIID(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, sourceAPIID, id)
+	var api_source_id int64
+	err := row.Scan(&api_source_id)
+	return api_source_id, err
 }
 
 const sourceHistory = `-- name: SourceHistory :many

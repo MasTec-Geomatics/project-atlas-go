@@ -14,11 +14,14 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
 )
 
+const EmptyCoverage FailureKind = "empty_coverage"
+
 type WFSRequest struct {
-	Version     string
-	Layer       string
-	BoundingBox [4]float64
-	MaxFeatures int
+	Version       string
+	Layer         string
+	BoundingBox   [4]float64
+	MaxFeatures   int
+	ShorthandBBox bool
 }
 
 func (h *HTTP) AcquireWFS(ctx context.Context, endpoint string, params WFSRequest, store *artifact.Store) (artifact.Artifact, error) {
@@ -46,7 +49,7 @@ func (h *HTTP) AcquireWFS(ctx context.Context, endpoint string, params WFSReques
 	default:
 		return artifact.Artifact{}, &Failure{Kind: InvalidRequest}
 	}
-	bounds, err := wfsBounds(params.BoundingBox)
+	bounds, err := wfsBounds(params.BoundingBox, params.ShorthandBBox)
 	if err != nil {
 		return artifact.Artifact{}, err
 	}
@@ -77,7 +80,7 @@ func (h *HTTP) AcquireWFS(ctx context.Context, endpoint string, params WFSReques
 	return result, err
 }
 
-func wfsBounds(bounds [4]float64) (string, error) {
+func wfsBounds(bounds [4]float64, shorthand bool) (string, error) {
 	if bounds[0] < -180 || bounds[2] > 180 || bounds[1] < -90 || bounds[3] > 90 ||
 		bounds[0] >= bounds[2] || bounds[1] >= bounds[3] {
 		return "", &Failure{Kind: InvalidRequest}
@@ -89,7 +92,10 @@ func wfsBounds(bounds [4]float64) (string, error) {
 		}
 		values[i] = strconv.FormatFloat(value, 'f', -1, 64)
 	}
-	return strings.Join(append(values, "urn:ogc:def:crs:OGC:1.3:CRS84"), ","), nil
+	if !shorthand {
+		values = append(values, "urn:ogc:def:crs:OGC:1.3:CRS84")
+	}
+	return strings.Join(values, ","), nil
 }
 
 func wfsHits(input io.Reader, maxFeatures int) (int, *Failure) {
@@ -109,6 +115,9 @@ func wfsHits(input io.Reader, maxFeatures int) (int, *Failure) {
 		for _, attr := range root.Attr {
 			if attr.Name.Local == "numberMatched" || attr.Name.Local == "numberOfFeatures" {
 				count, err := strconv.Atoi(attr.Value)
+				if err == nil && count == 0 {
+					return 0, &Failure{Kind: EmptyCoverage}
+				}
 				if err == nil && count > 0 && count <= maxFeatures {
 					return count, nil
 				}

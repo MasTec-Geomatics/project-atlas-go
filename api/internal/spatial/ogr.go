@@ -43,6 +43,9 @@ func Transform(ctx context.Context, binary, dataset, driver, layer string, limit
 	command := exec.CommandContext(ctx, binary, args...)
 	command.Env = []string{"PROJ_NETWORK=OFF", "GDAL_PAM_ENABLED=NO", "LC_ALL=C"}
 	command.Dir = filepath.Dir(dataset)
+	if driver == "GML" {
+		command.Env = append(command.Env, "GML_EXPOSE_GML_ID=YES")
+	}
 	if driver == "OSM" {
 		configuration, err := os.CreateTemp(command.Dir, ".atlas-osm-")
 		if err != nil {

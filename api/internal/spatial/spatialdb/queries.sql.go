@@ -7,6 +7,8 @@ package spatialdb
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const clearStagedExecution = `-- name: ClearStagedExecution :exec
@@ -40,12 +42,14 @@ func (q *Queries) ClearStagedSource(ctx context.Context, arg ClearStagedSourcePa
 }
 
 type CopyStagedFeaturesParams struct {
-	ExecutionID   int64
-	Attempt       int32
-	SourceOrdinal int32
-	ClipToState   bool
-	Geometry      []byte
-	Attributes    []byte
+	ExecutionID     int64
+	Attempt         int32
+	SourceOrdinal   int32
+	ClipToState     bool
+	Geometry        []byte
+	Attributes      []byte
+	PartitionScope  pgtype.Int8
+	SourceFeatureID pgtype.Text
 }
 
 const insertPublication = `-- name: InsertPublication :exec

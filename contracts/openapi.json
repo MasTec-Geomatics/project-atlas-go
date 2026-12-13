@@ -186,6 +186,102 @@
         "title": "LoadsStarted",
         "type": "object"
       },
+      "SourceCreate": {
+        "description": "A new source, usually a state source from the **Add source** form.\n\nAttributes:\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, or ``None`` for a federal source.\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name, such as ``GPKG``.\n    source_layer: Layer name inside the dataset, or ``None`` for its only layer.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.\n    keep: Provider field to the values to keep, or ``None`` to keep every row.\n    clip_to_state: Whether to cut the data at the state line.\n    license: Source license.\n    attribution: Required attribution text.\n    is_enabled: Whether loads use this source.\n    is_heavy: Whether loads using this source count toward the heavy load limit.",
+        "properties": {
+          "access_type": {
+            "pattern": "^(file|service|share)$",
+            "title": "Access Type",
+            "type": "string"
+          },
+          "attribution": {
+            "title": "Attribution",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clip_to_state": {
+            "default": false,
+            "title": "Clip To State",
+            "type": "boolean"
+          },
+          "download_url": {
+            "pattern": "^https?://",
+            "title": "Download Url",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "minLength": 1,
+            "title": "Format",
+            "type": "string"
+          },
+          "is_enabled": {
+            "default": true,
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "is_heavy": {
+            "default": false,
+            "title": "Is Heavy",
+            "type": "boolean"
+          },
+          "keep": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Keep",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "license": {
+            "title": "License",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_layer": {
+            "title": "Source Layer",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "pattern": "^[A-Z]{2}$",
+            "title": "State",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "layer",
+          "download_url",
+          "access_type",
+          "format"
+        ],
+        "title": "SourceCreate",
+        "type": "object"
+      },
       "SourceRead": {
         "description": "A ``public.sources`` row.\n\nAttributes:\n    id: Row id.\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, or ``None`` for a federal source.\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name.\n    source_layer: Layer name inside the dataset.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.\n    keep: Provider field to the values to keep.\n    clip_to_state: Whether the data is cut at the state line.\n    license: Source license.\n    attribution: Required attribution text.\n    is_enabled: Whether loads use this source.\n    is_heavy: Whether loads using this source count toward the heavy load limit.\n    updated_at: When the row was last changed.",
         "properties": {
@@ -294,6 +390,97 @@
           "updated_at"
         ],
         "title": "SourceRead",
+        "type": "object"
+      },
+      "SourceUpdate": {
+        "description": "Changes to a source from the **Edit source** form. Only the fields sent change.\n\nAttributes:\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name, such as ``GPKG``.\n    source_layer: Layer name inside the dataset, or ``None`` for its only layer.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.\n    keep: Provider field to the values to keep, or ``None`` to keep every row.\n    clip_to_state: Whether to cut the data at the state line.\n    license: Source license.\n    attribution: Required attribution text.\n    is_enabled: Whether loads use this source.\n    is_heavy: Whether loads using this source count toward the heavy load limit.",
+        "properties": {
+          "access_type": {
+            "pattern": "^(file|service|share)$",
+            "title": "Access Type",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attribution": {
+            "title": "Attribution",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clip_to_state": {
+            "title": "Clip To State",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "download_url": {
+            "pattern": "^https?://",
+            "title": "Download Url",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "minLength": 1,
+            "title": "Format",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "is_heavy": {
+            "default": false,
+            "title": "Is Heavy",
+            "type": "boolean"
+          },
+          "keep": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Keep",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "license": {
+            "title": "License",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_layer": {
+            "title": "Source Layer",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "SourceUpdate",
         "type": "object"
       },
       "StateRead": {
@@ -631,6 +818,134 @@
           }
         ],
         "summary": "List Sources",
+        "tags": [
+          "reference"
+        ]
+      },
+      "post": {
+        "description": "Add a source. A layer can have several sources for one state, such as one per county.\n\nArgs:\n    body: The new source.\n    engine: Engine for the reference database.\n    request: Request carrying the maintainer credential for a heavy source.\n\nReturns:\n    The saved source.\n\nRaises:\n    HTTPException: 422 for an unknown layer or state code.",
+        "operationId": "reference-create_source",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas source maintainer role required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "Create Source",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
+    "/api/v1/reference/sources/{source_id}": {
+      "patch": {
+        "description": "Change a source. Only the fields sent are changed.\n\nArgs:\n    source_id: The source's id.\n    body: The fields to change.\n    engine: Engine for the reference database.\n    request: Request carrying the maintainer credential for Heavy changes.\n\nReturns:\n    The updated source.\n\nRaises:\n    HTTPException: 404 when there is no source with that id.",
+        "operationId": "reference-update_source",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "title": "Source Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas source maintainer role required"
+          },
+          "404": {
+            "description": "Source does not exist"
+          },
+          "409": {
+            "description": "Source changed concurrently"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "Update Source",
         "tags": [
           "reference"
         ]

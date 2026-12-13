@@ -51,6 +51,14 @@ type AtlasEtlExecutionSource struct {
 	Ordinal          int32
 }
 
+type AtlasEtlHttpArtifactCache struct {
+	SourceRevisionID int64
+	EndpointDigest   []byte
+	ArtifactDigest   []byte
+	StrongEtag       string
+	UpdatedAt        pgtype.Timestamptz
+}
+
 type AtlasEtlProvider struct {
 	ID            int64
 	Slug          string
@@ -78,6 +86,7 @@ type AtlasEtlSource struct {
 	LegacySourceID   pgtype.Int8
 	ActiveRevisionID pgtype.Int8
 	RetiredAt        pgtype.Timestamptz
+	ApiSourceID      int64
 }
 
 type AtlasEtlSourceRevision struct {
@@ -116,10 +125,12 @@ type AtlasEtlStageRun struct {
 }
 
 type AtlasEtlStagedFeature struct {
-	ExecutionID   int64
-	Attempt       int32
-	SourceOrdinal int32
-	ClipToState   bool
-	Geometry      []byte
-	Attributes    []byte
+	ExecutionID     int64
+	Attempt         int32
+	SourceOrdinal   int32
+	ClipToState     bool
+	Geometry        []byte
+	Attributes      []byte
+	PartitionScope  pgtype.Int8
+	SourceFeatureID pgtype.Text
 }

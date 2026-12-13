@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/spatial/spatialdb"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -23,12 +24,13 @@ var (
 var columnIdentifier = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 
 type StageOptions struct {
-	ExecutionID   int64
-	Attempt       int32
-	SourceOrdinal int32
-	ClipToState   bool
-	Keep          map[string][]string
-	FieldMapping  map[string]string
+	ExecutionID    int64
+	Attempt        int32
+	SourceOrdinal  int32
+	ClipToState    bool
+	Keep           map[string][]string
+	FieldMapping   map[string]string
+	PartitionScope int64
 }
 
 func Stage(ctx context.Context, pool *pgxpool.Pool, transformed io.Reader, options StageOptions) (int64, error) {
@@ -141,8 +143,19 @@ func stageFeature(data []byte, options StageOptions) (spatialdb.CopyStagedFeatur
 	if err != nil {
 		return spatialdb.CopyStagedFeaturesParams{}, false, ErrStage
 	}
+	var partition pgtype.Int8
+	var featureID pgtype.Text
+	if options.PartitionScope > 0 {
+		var id string
+		if err := json.Unmarshal(byName["gml_id"], &id); err != nil || id == "" || len(id) > 1024 {
+			return spatialdb.CopyStagedFeaturesParams{}, false, ErrValidation
+		}
+		partition = pgtype.Int8{Int64: options.PartitionScope, Valid: true}
+		featureID = pgtype.Text{String: id, Valid: true}
+	}
 	return spatialdb.CopyStagedFeaturesParams{
 		ExecutionID: options.ExecutionID, Attempt: options.Attempt, SourceOrdinal: options.SourceOrdinal,
 		ClipToState: options.ClipToState, Geometry: feature.Geometry, Attributes: values,
+		PartitionScope: partition, SourceFeatureID: featureID,
 	}, true, nil
 }

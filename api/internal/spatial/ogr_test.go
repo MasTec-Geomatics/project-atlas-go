@@ -49,3 +49,29 @@ func TestOGRTransformsKnownCRS(t *testing.T) {
 		t.Fatalf("transform exceeding output limit returned %v", err)
 	}
 }
+
+func TestOGRKeepsWFSIdentity(t *testing.T) {
+	bin, err := exec.LookPath("ogr2ogr")
+	if err != nil {
+		t.Skip("ogr2ogr is required for the spatial integration test")
+	}
+	input := filepath.Join(t.TempDir(), "partition.gml")
+	data := `<?xml version="1.0"?>
+	<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs" xmlns:gml="http://www.opengis.net/gml" xmlns:fixture="https://fixture.example.org">
+	<gml:featureMember><fixture:places gml:id="places.42"><fixture:geometry><gml:Point srsName="EPSG:4326"><gml:pos>-97 31</gml:pos></gml:Point></fixture:geometry>
+	<fixture:name>test</fixture:name></fixture:places></gml:featureMember>
+	</wfs:FeatureCollection>`
+	if err := os.WriteFile(input, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	var output bytes.Buffer
+	if err := Transform(ctx, bin, input, "GML", "", 4096, &output); err != nil {
+		t.Fatal(err)
+	}
+	row, keep, err := stageFeature(bytes.TrimSpace(output.Bytes()), StageOptions{PartitionScope: 1})
+	if err != nil || !keep || !row.SourceFeatureID.Valid || row.SourceFeatureID.String != "places.42" {
+		t.Fatalf("GDAL did not preserve the feature identity: %s %v", output.Bytes(), err)
+	}
+}

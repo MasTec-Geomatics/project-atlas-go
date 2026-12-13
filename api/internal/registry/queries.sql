@@ -50,7 +50,7 @@ ON CONFLICT (publication_schema, publication_table) DO NOTHING;
 SELECT id FROM atlas_etl.datasets WHERE publication_schema = $1 AND publication_table = $2;
 
 -- name: CreateLegacySource :one
-INSERT INTO atlas_etl.sources (dataset_id, provider_id, legacy_source_id) VALUES ($1, $2, $3)
+INSERT INTO atlas_etl.sources (dataset_id, provider_id, legacy_source_id, api_source_id) VALUES ($1, $2, $3, sqlc.arg(api_source_id))
 RETURNING id;
 
 -- name: CatalogLayers :many
@@ -63,10 +63,24 @@ GROUP BY d.publication_schema, d.publication_table
 ORDER BY d.publication_schema, d.publication_table;
 
 -- name: CatalogSources :many
-SELECT s.id, s.legacy_source_id, d.publication_schema, d.publication_table,
+SELECT s.id, s.api_source_id, d.publication_schema, d.publication_table,
        r.configuration, r.state, r.enabled, r.created_at
 FROM atlas_etl.sources s
 JOIN atlas_etl.datasets d ON d.id = s.dataset_id
 JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
 WHERE s.retired_at IS NULL
 ORDER BY d.publication_schema, d.publication_table, r.state NULLS FIRST, s.id;
+
+-- name: ActiveSource :one
+SELECT s.id, s.api_source_id, d.publication_schema, d.publication_table,
+       r.configuration, r.state, r.enabled, r.created_at, r.id AS revision_id
+FROM atlas_etl.sources s
+JOIN atlas_etl.datasets d ON d.id = s.dataset_id
+JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
+WHERE s.api_source_id = $1 AND s.retired_at IS NULL;
+
+-- name: SourceAPIID :one
+SELECT api_source_id FROM atlas_etl.sources WHERE id = $1;
+
+-- name: ProvidersForHost :many
+SELECT id FROM atlas_etl.providers WHERE request_policy->'allowed_hosts' ? sqlc.arg(host)::text ORDER BY id LIMIT 2;

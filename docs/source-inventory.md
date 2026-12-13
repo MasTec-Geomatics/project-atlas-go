@@ -8,8 +8,8 @@ Captured from a fresh PostGIS database after applying all Alembic migrations at 
 | 2 | `boundaries.counties` | Federal | Direct HTTP | ESRI Shapefile | Awaiting representative verification |
 | 3 | `boundaries.places` | Federal | Direct HTTP | ESRI Shapefile | Awaiting representative verification |
 | 4 | `hydro.wetlands` | Federal | Direct HTTP | GPKG | Awaiting representative verification |
-| 5 | `hydro.flowlines` | Federal | Direct HTTP | GPKG | Internal layer name corrected by Alembic. Awaiting Go verification. |
-| 6 | `hydro.waterbodies` | Federal | Direct HTTP | GPKG | Internal layer name corrected by Alembic. Awaiting Go verification. |
+| 5 | `hydro.flowlines` | Federal | Direct HTTP | GPKG | Release HEAD returned 200 with a strong validator and 21,912,902,433 bytes. Full archive and publication remain unverified. |
+| 6 | `hydro.waterbodies` | Federal | Direct HTTP | GPKG | Release HEAD returned 200 with a strong validator and 21,912,902,433 bytes. Full archive and publication remain unverified. |
 | 7 | `hydro.flood_fema` | Federal | ArcGIS REST | ESRIJSON | Awaiting representative verification |
 | 8 | `hydro.flood_ble` | TX | ArcGIS REST | ESRIJSON | Historical pagination failure documented. Awaiting Go verification. |
 | 9 | `hydro.stream_segments` | TX | ArcGIS REST | ESRIJSON | Awaiting representative verification |
@@ -29,7 +29,7 @@ Captured from a fresh PostGIS database after applying all Alembic migrations at 
 | 23 | `utilities.water_wells` | TX | ArcGIS REST | ESRIJSON | Awaiting representative verification |
 | 24 | `utilities.well_reports` | TX | ArcGIS REST | ESRIJSON | Awaiting representative verification |
 | 25 | `utilities.plugging_reports` | TX | ArcGIS REST | ESRIJSON | Awaiting representative verification |
-| 26 | `soils.map_units` | Federal | WFS | WFS | Historical WFS area cap documented. Awaiting Go verification. |
+| 26 | `soils.map_units` | Federal | WFS | WFS | Shorthand BBOX returned features in a bounded live check. The same hits request omitted a feature count, so full publication remains unverified. |
 | 27 | `soils.geology_rock_units` | TX | ArcGIS REST | ESRIJSON | Awaiting representative verification |
 | 28 | `soils.geology_faults` | TX | ArcGIS REST | ESRIJSON | Awaiting representative verification |
 | 29 | `soils.geology_unit_names` | TX | ArcGIS REST | ESRIJSON | Awaiting representative verification |

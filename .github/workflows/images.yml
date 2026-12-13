@@ -67,5 +67,6 @@ jobs:
           tags: ${{ steps.image.outputs.tag }}
           push: ${{ inputs.publish }}
           build-args: |
+            ATLAS_VERSION=${{ inputs.version }}
             VITE_APP_VERSION=${{ inputs.version }}
             VITE_CLERK_PUBLISHABLE_KEY=${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}

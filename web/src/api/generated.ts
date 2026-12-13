@@ -125,6 +125,57 @@ export interface LoadsStarted {
 /**
  * @nullable
  */
+export type SourceCreateKeep = { [key: string]: string[] } | null;
+
+/**
+ * A new source, usually a state source from the **Add source** form.
+ *
+ * Attributes:
+ *     layer: Layer name, such as ``hydro.wetlands``.
+ *     state: Two-letter state code, or ``None`` for a federal source.
+ *     download_url: Link, which may hold ``{state}`` and ``{fips}``.
+ *     access_type: ``file``, ``service``, or ``share``.
+ *     format: GDAL format name, such as ``GPKG``.
+ *     source_layer: Layer name inside the dataset, or ``None`` for its only layer.
+ *     file_name: For a share, the files to load, such as ``pipeline{county}.zip``.
+ *     keep: Provider field to the values to keep, or ``None`` to keep every row.
+ *     clip_to_state: Whether to cut the data at the state line.
+ *     license: Source license.
+ *     attribution: Required attribution text.
+ *     is_enabled: Whether loads use this source.
+ *     is_heavy: Whether loads using this source count toward the heavy load limit.
+ */
+export interface SourceCreate {
+  /** @pattern ^(file|service|share)$ */
+  access_type: string;
+  /** @nullable */
+  attribution?: string | null;
+  clip_to_state?: boolean;
+  /** @pattern ^https?:// */
+  download_url: string;
+  /** @nullable */
+  file_name?: string | null;
+  /** @minLength 1 */
+  format: string;
+  is_enabled?: boolean;
+  is_heavy?: boolean;
+  /** @nullable */
+  keep?: SourceCreateKeep;
+  layer: string;
+  /** @nullable */
+  license?: string | null;
+  /** @nullable */
+  source_layer?: string | null;
+  /**
+   * @nullable
+   * @pattern ^[A-Z]{2}$
+   */
+  state?: string | null;
+}
+
+/**
+ * @nullable
+ */
 export type SourceReadKeep = { [key: string]: string[] } | null;
 
 /**
@@ -169,6 +220,60 @@ export interface SourceRead {
   /** @nullable */
   state: string | null;
   updated_at: string;
+}
+
+/**
+ * @nullable
+ */
+export type SourceUpdateKeep = { [key: string]: string[] } | null;
+
+/**
+ * Changes to a source from the **Edit source** form. Only the fields sent change.
+ *
+ * Attributes:
+ *     download_url: Link, which may hold ``{state}`` and ``{fips}``.
+ *     access_type: ``file``, ``service``, or ``share``.
+ *     format: GDAL format name, such as ``GPKG``.
+ *     source_layer: Layer name inside the dataset, or ``None`` for its only layer.
+ *     file_name: For a share, the files to load, such as ``pipeline{county}.zip``.
+ *     keep: Provider field to the values to keep, or ``None`` to keep every row.
+ *     clip_to_state: Whether to cut the data at the state line.
+ *     license: Source license.
+ *     attribution: Required attribution text.
+ *     is_enabled: Whether loads use this source.
+ *     is_heavy: Whether loads using this source count toward the heavy load limit.
+ */
+export interface SourceUpdate {
+  /**
+   * @nullable
+   * @pattern ^(file|service|share)$
+   */
+  access_type?: string | null;
+  /** @nullable */
+  attribution?: string | null;
+  /** @nullable */
+  clip_to_state?: boolean | null;
+  /**
+   * @nullable
+   * @pattern ^https?://
+   */
+  download_url?: string | null;
+  /** @nullable */
+  file_name?: string | null;
+  /**
+   * @minLength 1
+   * @nullable
+   */
+  format?: string | null;
+  /** @nullable */
+  is_enabled?: boolean | null;
+  is_heavy?: boolean;
+  /** @nullable */
+  keep?: SourceUpdateKeep;
+  /** @nullable */
+  license?: string | null;
+  /** @nullable */
+  source_layer?: string | null;
 }
 
 /**
@@ -1325,6 +1430,331 @@ export function useReferenceListSources<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export type referenceCreateSourceResponse201 = {
+  data: SourceRead;
+  status: 201;
+};
+
+export type referenceCreateSourceResponse401 = {
+  data: void;
+  status: 401;
+};
+
+export type referenceCreateSourceResponse403 = {
+  data: void;
+  status: 403;
+};
+
+export type referenceCreateSourceResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type referenceCreateSourceResponse503 = {
+  data: void;
+  status: 503;
+};
+
+export type referenceCreateSourceResponseSuccess = referenceCreateSourceResponse201 & {
+  headers: Headers;
+};
+export type referenceCreateSourceResponseError = (
+  | referenceCreateSourceResponse401
+  | referenceCreateSourceResponse403
+  | referenceCreateSourceResponse422
+  | referenceCreateSourceResponse503
+) & {
+  headers: Headers;
+};
+
+export type referenceCreateSourceResponse =
+  | referenceCreateSourceResponseSuccess
+  | referenceCreateSourceResponseError;
+
+export const getReferenceCreateSourceUrl = () => {
+  return `/api/v1/reference/sources`;
+};
+
+/**
+ * Add a source. A layer can have several sources for one state, such as one per county.
+ *
+ * Args:
+ *     body: The new source.
+ *     engine: Engine for the reference database.
+ *     request: Request carrying the maintainer credential for a heavy source.
+ *
+ * Returns:
+ *     The saved source.
+ *
+ * Raises:
+ *     HTTPException: 422 for an unknown layer or state code.
+ * @summary Create Source
+ */
+export const referenceCreateSource = async (
+  sourceCreate: SourceCreate,
+  options?: Parameters<typeof customFetch>[1],
+): Promise<referenceCreateSourceResponse> => {
+  return customFetch<referenceCreateSourceResponse>(getReferenceCreateSourceUrl(), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(sourceCreate),
+  });
+};
+
+export const getReferenceCreateSourceMutationKey = () => ["referenceCreateSource"] as const;
+
+export const getReferenceCreateSourceMutationOptions = <
+  TError = ErrorType<void | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof referenceCreateSource>>,
+    TError,
+    ReferenceCreateSourceMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof referenceCreateSource>>,
+  TError,
+  ReferenceCreateSourceMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReferenceCreateSourceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof referenceCreateSource>>,
+    ReferenceCreateSourceMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return referenceCreateSource(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReferenceCreateSourceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof referenceCreateSource>>
+>;
+export type ReferenceCreateSourceMutationBody = SourceCreate;
+export type ReferenceCreateSourceMutationError = ErrorType<void | HTTPValidationError>;
+export type ReferenceCreateSourceMutationVariables = { data: SourceCreate };
+
+/**
+ * Add a source. A layer can have several sources for one state, such as one per county.
+ *
+ * Args:
+ *     body: The new source.
+ *     engine: Engine for the reference database.
+ *     request: Request carrying the maintainer credential for a heavy source.
+ *
+ * Returns:
+ *     The saved source.
+ *
+ * Raises:
+ *     HTTPException: 422 for an unknown layer or state code.
+ * @summary Create Source
+ */
+export const useReferenceCreateSource = <
+  TError = ErrorType<void | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof referenceCreateSource>>,
+      TError,
+      ReferenceCreateSourceMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof referenceCreateSource>>,
+  TError,
+  ReferenceCreateSourceMutationVariables,
+  TContext
+> => {
+  return useMutation(getReferenceCreateSourceMutationOptions(options), queryClient);
+};
+
+export type referenceUpdateSourceResponse200 = {
+  data: SourceRead;
+  status: 200;
+};
+
+export type referenceUpdateSourceResponse401 = {
+  data: void;
+  status: 401;
+};
+
+export type referenceUpdateSourceResponse403 = {
+  data: void;
+  status: 403;
+};
+
+export type referenceUpdateSourceResponse404 = {
+  data: void;
+  status: 404;
+};
+
+export type referenceUpdateSourceResponse409 = {
+  data: void;
+  status: 409;
+};
+
+export type referenceUpdateSourceResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type referenceUpdateSourceResponse503 = {
+  data: void;
+  status: 503;
+};
+
+export type referenceUpdateSourceResponseSuccess = referenceUpdateSourceResponse200 & {
+  headers: Headers;
+};
+export type referenceUpdateSourceResponseError = (
+  | referenceUpdateSourceResponse401
+  | referenceUpdateSourceResponse403
+  | referenceUpdateSourceResponse404
+  | referenceUpdateSourceResponse409
+  | referenceUpdateSourceResponse422
+  | referenceUpdateSourceResponse503
+) & {
+  headers: Headers;
+};
+
+export type referenceUpdateSourceResponse =
+  | referenceUpdateSourceResponseSuccess
+  | referenceUpdateSourceResponseError;
+
+export const getReferenceUpdateSourceUrl = (sourceId: number) => {
+  return `/api/v1/reference/sources/${sourceId}`;
+};
+
+/**
+ * Change a source. Only the fields sent are changed.
+ *
+ * Args:
+ *     source_id: The source's id.
+ *     body: The fields to change.
+ *     engine: Engine for the reference database.
+ *     request: Request carrying the maintainer credential for Heavy changes.
+ *
+ * Returns:
+ *     The updated source.
+ *
+ * Raises:
+ *     HTTPException: 404 when there is no source with that id.
+ * @summary Update Source
+ */
+export const referenceUpdateSource = async (
+  sourceId: number,
+  sourceUpdate: SourceUpdate,
+  options?: Parameters<typeof customFetch>[1],
+): Promise<referenceUpdateSourceResponse> => {
+  return customFetch<referenceUpdateSourceResponse>(getReferenceUpdateSourceUrl(sourceId), {
+    ...options,
+    method: "PATCH",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(sourceUpdate),
+  });
+};
+
+export const getReferenceUpdateSourceMutationKey = () => ["referenceUpdateSource"] as const;
+
+export const getReferenceUpdateSourceMutationOptions = <
+  TError = ErrorType<void | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof referenceUpdateSource>>,
+    TError,
+    ReferenceUpdateSourceMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof referenceUpdateSource>>,
+  TError,
+  ReferenceUpdateSourceMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReferenceUpdateSourceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof referenceUpdateSource>>,
+    ReferenceUpdateSourceMutationVariables
+  > = (props) => {
+    const { sourceId, data } = props ?? {};
+
+    return referenceUpdateSource(sourceId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReferenceUpdateSourceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof referenceUpdateSource>>
+>;
+export type ReferenceUpdateSourceMutationBody = SourceUpdate;
+export type ReferenceUpdateSourceMutationError = ErrorType<void | HTTPValidationError>;
+export type ReferenceUpdateSourceMutationVariables = { sourceId: number; data: SourceUpdate };
+
+/**
+ * Change a source. Only the fields sent are changed.
+ *
+ * Args:
+ *     source_id: The source's id.
+ *     body: The fields to change.
+ *     engine: Engine for the reference database.
+ *     request: Request carrying the maintainer credential for Heavy changes.
+ *
+ * Returns:
+ *     The updated source.
+ *
+ * Raises:
+ *     HTTPException: 404 when there is no source with that id.
+ * @summary Update Source
+ */
+export const useReferenceUpdateSource = <
+  TError = ErrorType<void | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof referenceUpdateSource>>,
+      TError,
+      ReferenceUpdateSourceMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof referenceUpdateSource>>,
+  TError,
+  ReferenceUpdateSourceMutationVariables,
+  TContext
+> => {
+  return useMutation(getReferenceUpdateSourceMutationOptions(options), queryClient);
+};
 
 export type referenceListStatesResponse200 = {
   data: StateRead[];

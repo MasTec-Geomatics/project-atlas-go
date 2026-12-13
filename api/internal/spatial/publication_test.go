@@ -55,7 +55,7 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	const valid = `{"type":"Feature","properties":{"Label":"new","state":"provider","units":7},"geometry":{"type":"LineString","coordinates":[[-102,31],[-97,31]]}}`
+	const valid = `{"type":"Feature","properties":{"Label":"new","state":"provider","units":7,"gml_id":"feature.1"},"geometry":{"type":"LineString","coordinates":[[-102,31],[-97,31]]}}`
 	const bad = `{"type":"Feature","properties":{"Label":"invalid"},"geometry":{"type":"Polygon","coordinates":[[[-99,30],[-96,32],[-99,32],[-96,30],[-99,30]]]}}`
 	options := StageOptions{ExecutionID: 1, Attempt: 1, SourceOrdinal: 1, ClipToState: true}
 	for _, fixture := range []struct {
@@ -66,6 +66,16 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 	} {
 		if _, err := Stage(ctx, pool, strings.NewReader(fixture.payload), options); err != nil {
 			t.Fatal(err)
+		}
+		if !fixture.reject {
+			for _, ordinal := range []int32{1, 2} {
+				partition := options
+				partition.PartitionScope = 1
+				partition.SourceOrdinal = ordinal
+				if _, err := Stage(ctx, pool, strings.NewReader(fixture.payload), partition); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 		tx, err := pool.Begin(ctx)
 		if err != nil {

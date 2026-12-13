@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -68,17 +69,25 @@ func New(pool *pgxpool.Pool, store *artifact.Store, logger *slog.Logger, limits 
 }
 
 type source struct {
-	revision   int64
-	id         int64
-	provider   int64
-	ordinal    int32
-	part       string
-	config     registry.Config
-	hosts      []string
-	minSpacing time.Duration
+	wfsShorthandBBox bool
+	bounds           *[4]float64
+	revision         int64
+	id               int64
+	provider         int64
+	ordinal          int32
+	part             string
+	config           registry.Config
+	hosts            []string
+	minSpacing       time.Duration
 }
 
 type metadata map[string]any
+
+type acquired struct {
+	artifact.Artifact
+	empty bool
+	etag  string
+}
 
 func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Publish, error) {
 	q := pipelinedb.New(p.pool)
@@ -121,7 +130,7 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 		if err := json.Unmarshal(revision.Configuration, &config); err != nil {
 			return nil, errors.New("invalid source configuration")
 		}
-		if config.Adapter != registry.DirectHTTP && config.Adapter != registry.ArcGIS && config.Adapter != registry.GoAnywhere {
+		if config.Adapter != registry.DirectHTTP && config.Adapter != registry.ArcGIS && config.Adapter != registry.GoAnywhere && config.Adapter != registry.WFS {
 			return nil, errors.New("source adapter is not enabled for worker processing")
 		}
 		parts := []string{""}
@@ -135,9 +144,29 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 		var policy struct {
 			AllowedHosts     []string `json:"allowed_hosts"`
 			MinSpacingMillis int64    `json:"minimum_spacing_millis"`
+			WFSShorthandBBox bool     `json:"wfs_shorthand_bbox"`
 		}
 		if err := json.Unmarshal(revision.RequestPolicy, &policy); err != nil || len(policy.AllowedHosts) == 0 || policy.MinSpacingMillis < 0 || policy.MinSpacingMillis > 60000 {
 			return nil, errors.New("invalid source provider policy")
+		}
+		if config.Adapter == registry.WFS {
+			resolved, err := config.Resolve(run.State, "")
+			if err != nil {
+				return nil, err
+			}
+			partitions, err := p.partitions(ctx, run.State)
+			if err != nil {
+				return nil, err
+			}
+			for _, bounds := range partitions {
+				result = append(result, source{
+					revision: revision.RevisionID, id: revision.SourceID, provider: revision.ProviderID,
+					ordinal: int32(len(result) + 1), config: resolved, hosts: policy.AllowedHosts, bounds: &bounds, wfsShorthandBBox: policy.WFSShorthandBBox,
+					part:       fmt.Sprintf("wfs:%g:%g:%g:%g", bounds[0], bounds[1], bounds[2], bounds[3]),
+					minSpacing: time.Duration(max(policy.MinSpacingMillis, 1000)) * time.Millisecond,
+				})
+			}
+			continue
 		}
 		for _, part := range parts {
 			resolved, err := config.Resolve(run.State, part)
@@ -156,12 +185,15 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 
 func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item source) error {
 	q := pipelinedb.New(p.pool)
-	download, err := stage(ctx, p, q, run, item, "extract", func(ctx context.Context) (artifact.Artifact, metadata, error) {
+	download, err := stage(ctx, p, q, run, item, "extract", func(ctx context.Context) (acquired, metadata, error) {
 		file, reused, err := p.extract(ctx, q, run, item)
-		return file, metadata{"size_bytes": file.Size, "reused": reused}, err
+		return file, metadata{"size_bytes": file.Size, "reused": reused, "empty": file.empty}, err
 	})
 	if err != nil {
 		return err
+	}
+	if download.empty {
+		return nil
 	}
 	file, err := stage(ctx, p, q, run, item, "persist", func(ctx context.Context) (*os.File, metadata, error) {
 		file, err := p.persist(ctx, run, item, download)
@@ -185,53 +217,88 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 	}
 	defer func() { _ = transformed.Close() }()
 	_, err = stage(ctx, p, q, run, item, "stage", func(ctx context.Context) (int64, metadata, error) {
+		var partitionScope int64
+		if item.bounds != nil {
+			partitionScope = item.revision
+		}
 		rows, err := spatial.Stage(ctx, p.pool, transformed, spatial.StageOptions{
 			ExecutionID: run.ID, Attempt: run.Attempt, SourceOrdinal: item.ordinal,
-			ClipToState: item.config.ClipToState, Keep: item.config.Keep, FieldMapping: item.config.FieldMapping,
+			ClipToState: item.config.ClipToState, Keep: item.config.Keep, FieldMapping: item.config.FieldMapping, PartitionScope: partitionScope,
 		})
 		return rows, metadata{"rows": rows}, err
 	})
 	return err
 }
 
-func (p *Pipeline) extract(ctx context.Context, q *pipelinedb.Queries, run execution.Run, item source) (artifact.Artifact, bool, error) {
+func (p *Pipeline) extract(ctx context.Context, q *pipelinedb.Queries, run execution.Run, item source) (acquired, bool, error) {
 	checkpoint, err := q.GetCheckpoint(ctx, pipelinedb.GetCheckpointParams{ExecutionID: run.ID, SourceRevisionID: item.revision, SourcePart: item.part})
 	if err == nil {
 		result := artifact.Artifact{Digest: [32]byte(checkpoint.Digest), Size: checkpoint.SizeBytes}
 		file, err := p.store.OpenVerified(ctx, result)
 		if err != nil {
-			return artifact.Artifact{}, false, err
+			return acquired{}, false, err
 		}
-		return result, true, file.Close()
+		return acquired{Artifact: result}, true, file.Close()
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return artifact.Artifact{}, false, err
+		return acquired{}, false, err
 	}
 
 	client, err := acquisition.NewHTTP(item.hosts, p.limits.HTTP)
 	if err != nil {
-		return artifact.Artifact{}, false, err
+		return acquired{}, false, err
 	}
 	client = client.WithPermit(p.providerPermit(item.provider, item.minSpacing))
 	defer client.Close()
-	if item.config.Adapter == registry.ArcGIS {
+	switch item.config.Adapter {
+	case registry.ArcGIS:
 		policy := p.limits.ArcGIS
 		if item.config.PageSize > 0 {
 			policy.PageSize = item.config.PageSize
 		}
 		result, err := client.AcquireArcGIS(ctx, item.config.Endpoint, policy, p.store)
-		return result.Artifact, false, err
-	}
-	if item.config.Adapter == registry.GoAnywhere {
+		return acquired{Artifact: result.Artifact}, false, err
+	case registry.WFS:
+		result, err := client.AcquireWFS(ctx, item.config.Endpoint, acquisition.WFSRequest{
+			Version: "1.1.0", Layer: item.config.Layer, BoundingBox: *item.bounds, MaxFeatures: p.limits.ArcGIS.MaxFeatures, ShorthandBBox: item.wfsShorthandBBox,
+		}, p.store)
+		var failure *acquisition.Failure
+		if errors.As(err, &failure) && failure.Kind == acquisition.EmptyCoverage {
+			return acquired{empty: true}, false, nil
+		}
+		return acquired{Artifact: result}, false, err
+	case registry.GoAnywhere:
 		result, err := client.AcquireShare(ctx, item.config.Endpoint, item.config.ArchiveMember, p.store)
-		return result.Artifact, false, err
+		return acquired{Artifact: result.Artifact}, false, err
+	default:
+		if cached, ok := p.reuseHTTP(ctx, q, client.CheckVersion, item); ok {
+			return cached, true, nil
+		}
+		result, err := client.Acquire(ctx, item.config.Endpoint, p.store)
+		return acquired{Artifact: result.Artifact, etag: result.ETag}, false, err
 	}
-	result, err := client.Acquire(ctx, item.config.Endpoint, p.store)
-	return result.Artifact, false, err
 }
 
-func (p *Pipeline) persist(ctx context.Context, run execution.Run, item source, result artifact.Artifact) (*os.File, error) {
+func (p *Pipeline) reuseHTTP(ctx context.Context, q *pipelinedb.Queries, check func(context.Context, string, string) (acquisition.HTTPVersion, error), item source) (acquired, bool) {
+	endpoint := sha256.Sum256([]byte(item.config.Endpoint))
+	cache, err := q.ReadHTTPCache(ctx, pipelinedb.ReadHTTPCacheParams{SourceRevisionID: item.revision, EndpointDigest: endpoint[:]})
+	if err != nil {
+		return acquired{}, false
+	}
+	version, err := check(ctx, item.config.Endpoint, cache.StrongEtag)
+	if err != nil || version.Change != "unchanged" {
+		return acquired{}, false
+	}
+	result := artifact.Artifact{Digest: [32]byte(cache.Digest), Size: cache.SizeBytes}
 	file, err := p.store.OpenVerified(ctx, result)
+	if err != nil || file.Close() != nil {
+		return acquired{}, false
+	}
+	return acquired{Artifact: result, etag: version.ETag}, true
+}
+
+func (p *Pipeline) persist(ctx context.Context, run execution.Run, item source, result acquired) (*os.File, error) {
+	file, err := p.store.OpenVerified(ctx, result.Artifact)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +309,7 @@ func (p *Pipeline) persist(ctx context.Context, run execution.Run, item source, 
 	return file, nil
 }
 
-func (p *Pipeline) saveCheckpoint(ctx context.Context, run execution.Run, item source, result artifact.Artifact) error {
+func (p *Pipeline) saveCheckpoint(ctx context.Context, run execution.Run, item source, result acquired) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -261,13 +328,27 @@ func (p *Pipeline) saveCheckpoint(ctx context.Context, run execution.Run, item s
 	}); err != nil {
 		return err
 	}
+	if result.etag != "" && item.config.Adapter == registry.DirectHTTP {
+		endpoint := sha256.Sum256([]byte(item.config.Endpoint))
+		if err := q.UpdateHTTPCache(ctx, pipelinedb.UpdateHTTPCacheParams{
+			SourceRevisionID: item.revision, EndpointDigest: endpoint[:], ArtifactDigest: result.Digest[:], StrongEtag: result.etag,
+		}); err != nil {
+			return err
+		}
+	}
 	return tx.Commit(ctx)
 }
 
 func (p *Pipeline) transform(ctx context.Context, directory string, file *os.File, size int64, config registry.Config) (*os.File, error) {
 	driver := config.Format
-	if config.Adapter == registry.ArcGIS {
+	layer := config.Layer
+	switch config.Adapter {
+	case registry.ArcGIS:
 		driver = "ESRIJSON"
+	case registry.WFS:
+		driver = "GML"
+		// The validated response holds exactly the requested WFS feature type.
+		layer = ""
 	}
 	var magic [4]byte
 	if _, err := file.ReadAt(magic[:], 0); err != nil {
@@ -292,7 +373,7 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 		}
 		dataset = filepath.Join(directory, filepath.FromSlash(selected))
 	} else {
-		extension := map[string]string{"ESRIJSON": ".json", "GeoJSON": ".geojson", "GPKG": ".gpkg", "FlatGeobuf": ".fgb", "OSM": ".pbf"}
+		extension := map[string]string{"ESRIJSON": ".json", "GeoJSON": ".geojson", "GPKG": ".gpkg", "FlatGeobuf": ".fgb", "OSM": ".pbf", "GML": ".gml"}
 		if extension[driver] == "" {
 			return nil, errors.New("source requires an archive")
 		}
@@ -310,7 +391,7 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 	if err != nil {
 		return nil, err
 	}
-	if err := spatial.Transform(ctx, p.limits.OGRBinary, dataset, driver, config.Layer, p.limits.FeatureBytes, output); err != nil {
+	if err := spatial.Transform(ctx, p.limits.OGRBinary, dataset, driver, layer, p.limits.FeatureBytes, output); err != nil {
 		_ = output.Close()
 		return nil, err
 	}
@@ -406,4 +487,32 @@ func (p *Pipeline) counties(ctx context.Context, state string) ([]string, error)
 		return nil, errors.New("published county boundaries are required for this source")
 	}
 	return counties, nil
+}
+
+func (p *Pipeline) partitions(ctx context.Context, state string) ([][4]float64, error) {
+	// Use the published state boundary and a bounded grid. Each half-degree
+	// square is under the inherited soil provider’s documented area cap.
+	rows, err := p.pool.Query(ctx, `
+		WITH outline AS (
+		    SELECT ST_Union(geom) AS geom FROM boundaries.states WHERE state=$1
+		)
+		SELECT ST_XMin(grid.geom), ST_YMin(grid.geom), ST_XMax(grid.geom), ST_YMax(grid.geom)
+		FROM outline CROSS JOIN LATERAL ST_SquareGrid(0.5, outline.geom) grid
+		WHERE ST_Intersects(outline.geom, grid.geom)
+		  AND ST_XMin(grid.geom) >= -180 AND ST_XMax(grid.geom) <= 180
+		  AND ST_YMin(grid.geom) >= -90 AND ST_YMax(grid.geom) <= 90
+		ORDER BY grid.i, grid.j LIMIT 1001
+	`, state)
+	if err != nil {
+		return nil, errors.New("published state boundary is required for WFS partitioning")
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) ([4]float64, error) {
+		var bounds [4]float64
+		err := row.Scan(&bounds[0], &bounds[1], &bounds[2], &bounds[3])
+		return bounds, err
+	})
+	if err != nil || len(out) == 0 || len(out) > 1000 {
+		return nil, errors.New("state outline does not yield a bounded WFS partition plan")
+	}
+	return out, nil
 }

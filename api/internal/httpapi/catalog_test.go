@@ -77,7 +77,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	}
 	const issuer = "https://atlas-fixture.clerk.accounts.dev"
 	const origin = "https://atlas.example.org"
-	if _, err := atlas.Exec(ctx, "INSERT INTO atlas_auth.reference_roles (issuer, subject, role, granted_by) VALUES ($1, 'viewer', 'viewer', 'fixture'), ($1, 'operator', 'operator', 'fixture')", issuer); err != nil {
+	if _, err := atlas.Exec(ctx, "INSERT INTO atlas_auth.reference_roles (issuer, subject, role, granted_by) VALUES ($1, 'viewer', 'viewer', 'fixture'), ($1, 'operator', 'operator', 'fixture'), ($1, 'maintainer', 'maintainer', 'fixture')", issuer); err != nil {
 		t.Fatal(err)
 	}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -107,13 +107,15 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		return token
 	}
 	auth := identity.NewAuthorizer(verifier, atlas)
+	store := registry.NewStore(reference)
 	queue, err := execution.New(reference)
 	if err != nil {
 		t.Fatal(err)
 	}
 	handler := New("test", nil, CatalogAccess{
 		Reader: registrydb.New(reference), Authorizer: auth,
-		Loads: LoadAccess{Queries: executiondb.New(reference), Queue: queue},
+		Loads:   LoadAccess{Queries: executiondb.New(reference), Queue: queue},
+		Sources: SourceAccess{Index: registrydb.New(reference), Store: &store},
 	})
 	viewer := "Bearer " + token("viewer")
 	for _, tc := range []struct {
@@ -181,6 +183,23 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	canceled := request(http.MethodPost, fmt.Sprintf("/api/v1/reference/loads/%d/cancel", runs[0].Id), operator, "", 202)
 	if strings.TrimSpace(canceled.Body.String()) != "null" {
 		t.Fatalf("cancel response differs from baseline: %s", canceled.Body)
+	}
+
+	maintainer := "Bearer " + token("maintainer")
+	payload := `{"layer":"soils.fixture","state":"TX","download_url":"https://data.example.org/inventory","access_type":"file","format":"GPKG","license":"fixture","is_enabled":false}`
+	request(http.MethodPost, "/api/v1/reference/sources", operator, payload, 403)
+	added := request(http.MethodPost, "/api/v1/reference/sources", maintainer, payload, 201)
+	var created SourceRead
+	if err := json.Unmarshal(added.Body.Bytes(), &created); err != nil || created.Id == 301 ||
+		created.IsEnabled || created.License == nil || *created.License != "fixture" {
+		t.Fatalf("unexpected inserted source: %s %v", added.Body, err)
+	}
+	updated := request(http.MethodPatch, fmt.Sprintf("/api/v1/reference/sources/%d", created.Id),
+		maintainer, `{"license":null,"is_enabled":true}`, 200)
+	var patched SourceRead
+	if err := json.Unmarshal(updated.Body.Bytes(), &patched); err != nil || patched.Id != created.Id ||
+		!patched.IsEnabled || patched.License != nil || patched.DownloadUrl != created.DownloadUrl {
+		t.Fatalf("unexpected source patch: %s %v", updated.Body, err)
 	}
 
 }

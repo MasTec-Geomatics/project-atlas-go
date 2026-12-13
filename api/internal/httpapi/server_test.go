@@ -84,7 +84,7 @@ func TestPublishedContractOperationIDs(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &actual); err != nil {
 		t.Fatal(err)
 	}
-	if len(actual.Paths) != 6 {
+	if len(actual.Paths) != 7 {
 		t.Fatalf("unexpected route count %d", len(actual.Paths))
 	}
 	for path, methods := range actual.Paths {
