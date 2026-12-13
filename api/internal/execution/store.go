@@ -157,7 +157,7 @@ func (s *Store) insert(ctx context.Context, tx pgx.Tx, q *executiondb.Queries, a
 			return 0, err
 		}
 	}
-	job, err := s.queue.InsertTx(ctx, tx, LoadJob{ExecutionID: id}, nil)
+	job, err := s.queue.InsertTx(ctx, tx, LoadJob{ExecutionID: id}, &river.InsertOpts{MaxAttempts: 4})
 	if err != nil {
 		return 0, err
 	}

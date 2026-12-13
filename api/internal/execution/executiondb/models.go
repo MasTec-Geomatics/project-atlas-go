@@ -35,6 +35,7 @@ type AtlasEtlExecution struct {
 	Status                string
 	ConfigurationSnapshot []byte
 	FailureCategory       pgtype.Text
+	OwnerAttempt          int32
 }
 
 type AtlasEtlExecutionSource struct {

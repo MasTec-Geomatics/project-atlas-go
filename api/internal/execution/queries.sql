@@ -48,3 +48,35 @@ WHERE id = $1;
 UPDATE atlas_etl.executions
 SET cancel_requested_at = COALESCE(cancel_requested_at, now())
 WHERE id = $1;
+
+-- name: ClaimExecution :one
+UPDATE atlas_etl.executions
+SET started_at = COALESCE(started_at, now()), status = 'running', owner_attempt = sqlc.arg(attempt)
+WHERE id = sqlc.arg(execution_id) AND job_id = sqlc.arg(job_id)
+  AND status IN ('queued', 'running') AND owner_attempt < sqlc.arg(attempt)
+  AND cancel_requested_at IS NULL
+RETURNING dataset_id, state, federal_only, configuration_snapshot;
+
+-- name: LockOwnedExecution :one
+SELECT (cancel_requested_at IS NOT NULL)::boolean AS cancellation_requested
+FROM atlas_etl.executions
+WHERE id = sqlc.arg(execution_id) AND job_id = sqlc.arg(job_id)
+  AND status = 'running' AND owner_attempt = sqlc.arg(attempt)
+FOR UPDATE;
+
+-- name: FinishOwnedExecution :exec
+UPDATE atlas_etl.executions
+SET status = sqlc.arg(status), finished_at = now(), failure_category = sqlc.narg(failure_category)
+WHERE id = sqlc.arg(execution_id) AND job_id = sqlc.arg(job_id)
+  AND status = 'running' AND owner_attempt = sqlc.arg(attempt);
+
+-- name: InspectExecution :one
+SELECT job_id, status, (cancel_requested_at IS NOT NULL)::boolean AS cancellation_requested
+FROM atlas_etl.executions WHERE id = $1;
+
+-- name: MarkUnclaimedCanceled :exec
+UPDATE atlas_etl.executions
+SET status = 'canceled', finished_at = now()
+WHERE id = sqlc.arg(execution_id) AND job_id = sqlc.arg(job_id)
+  AND status IN ('queued','running') AND owner_attempt < sqlc.arg(attempt)
+  AND cancel_requested_at IS NOT NULL;

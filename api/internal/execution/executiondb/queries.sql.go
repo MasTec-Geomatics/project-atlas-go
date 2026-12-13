@@ -25,6 +25,66 @@ func (q *Queries) AttachJob(ctx context.Context, arg AttachJobParams) error {
 	return err
 }
 
+const claimExecution = `-- name: ClaimExecution :one
+UPDATE atlas_etl.executions
+SET started_at = COALESCE(started_at, now()), status = 'running', owner_attempt = $1
+WHERE id = $2 AND job_id = $3
+  AND status IN ('queued', 'running') AND owner_attempt < $1
+  AND cancel_requested_at IS NULL
+RETURNING dataset_id, state, federal_only, configuration_snapshot
+`
+
+type ClaimExecutionParams struct {
+	Attempt     int32
+	ExecutionID int64
+	JobID       pgtype.Int8
+}
+
+type ClaimExecutionRow struct {
+	DatasetID             int64
+	State                 string
+	FederalOnly           bool
+	ConfigurationSnapshot []byte
+}
+
+func (q *Queries) ClaimExecution(ctx context.Context, arg ClaimExecutionParams) (ClaimExecutionRow, error) {
+	row := q.db.QueryRow(ctx, claimExecution, arg.Attempt, arg.ExecutionID, arg.JobID)
+	var i ClaimExecutionRow
+	err := row.Scan(
+		&i.DatasetID,
+		&i.State,
+		&i.FederalOnly,
+		&i.ConfigurationSnapshot,
+	)
+	return i, err
+}
+
+const finishOwnedExecution = `-- name: FinishOwnedExecution :exec
+UPDATE atlas_etl.executions
+SET status = $1, finished_at = now(), failure_category = $2
+WHERE id = $3 AND job_id = $4
+  AND status = 'running' AND owner_attempt = $5
+`
+
+type FinishOwnedExecutionParams struct {
+	Status          string
+	FailureCategory pgtype.Text
+	ExecutionID     int64
+	JobID           pgtype.Int8
+	Attempt         int32
+}
+
+func (q *Queries) FinishOwnedExecution(ctx context.Context, arg FinishOwnedExecutionParams) error {
+	_, err := q.db.Exec(ctx, finishOwnedExecution,
+		arg.Status,
+		arg.FailureCategory,
+		arg.ExecutionID,
+		arg.JobID,
+		arg.Attempt,
+	)
+	return err
+}
+
 const insertExecution = `-- name: InsertExecution :one
 INSERT INTO atlas_etl.executions (dataset_id, state, federal_only, requested_by, configuration_snapshot)
 VALUES ($1, $2, $3, $4, $5)
@@ -68,6 +128,24 @@ func (q *Queries) InsertExecutionSource(ctx context.Context, arg InsertExecution
 	return err
 }
 
+const inspectExecution = `-- name: InspectExecution :one
+SELECT job_id, status, (cancel_requested_at IS NOT NULL)::boolean AS cancellation_requested
+FROM atlas_etl.executions WHERE id = $1
+`
+
+type InspectExecutionRow struct {
+	JobID                 pgtype.Int8
+	Status                string
+	CancellationRequested bool
+}
+
+func (q *Queries) InspectExecution(ctx context.Context, id int64) (InspectExecutionRow, error) {
+	row := q.db.QueryRow(ctx, inspectExecution, id)
+	var i InspectExecutionRow
+	err := row.Scan(&i.JobID, &i.Status, &i.CancellationRequested)
+	return i, err
+}
+
 const lockExecution = `-- name: LockExecution :one
 SELECT status, job_id FROM atlas_etl.executions WHERE id = $1 FOR UPDATE
 `
@@ -84,6 +162,27 @@ func (q *Queries) LockExecution(ctx context.Context, id int64) (LockExecutionRow
 	return i, err
 }
 
+const lockOwnedExecution = `-- name: LockOwnedExecution :one
+SELECT (cancel_requested_at IS NOT NULL)::boolean AS cancellation_requested
+FROM atlas_etl.executions
+WHERE id = $1 AND job_id = $2
+  AND status = 'running' AND owner_attempt = $3
+FOR UPDATE
+`
+
+type LockOwnedExecutionParams struct {
+	ExecutionID int64
+	JobID       pgtype.Int8
+	Attempt     int32
+}
+
+func (q *Queries) LockOwnedExecution(ctx context.Context, arg LockOwnedExecutionParams) (bool, error) {
+	row := q.db.QueryRow(ctx, lockOwnedExecution, arg.ExecutionID, arg.JobID, arg.Attempt)
+	var cancellation_requested bool
+	err := row.Scan(&cancellation_requested)
+	return cancellation_requested, err
+}
+
 const markCanceled = `-- name: MarkCanceled :exec
 UPDATE atlas_etl.executions
 SET cancel_requested_at = COALESCE(cancel_requested_at, now()),
@@ -93,6 +192,25 @@ WHERE id = $1
 
 func (q *Queries) MarkCanceled(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, markCanceled, id)
+	return err
+}
+
+const markUnclaimedCanceled = `-- name: MarkUnclaimedCanceled :exec
+UPDATE atlas_etl.executions
+SET status = 'canceled', finished_at = now()
+WHERE id = $1 AND job_id = $2
+  AND status IN ('queued','running') AND owner_attempt < $3
+  AND cancel_requested_at IS NOT NULL
+`
+
+type MarkUnclaimedCanceledParams struct {
+	ExecutionID int64
+	JobID       pgtype.Int8
+	Attempt     int32
+}
+
+func (q *Queries) MarkUnclaimedCanceled(ctx context.Context, arg MarkUnclaimedCanceledParams) error {
+	_, err := q.db.Exec(ctx, markUnclaimedCanceled, arg.ExecutionID, arg.JobID, arg.Attempt)
 	return err
 }
 

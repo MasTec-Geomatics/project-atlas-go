@@ -3,11 +3,14 @@ package execution
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
@@ -128,5 +131,95 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 	}
 	if err := pool.QueryRow(ctx, "SELECT source_revision_id FROM atlas_etl.execution_sources WHERE execution_id=$1", ids[0]).Scan(&sourceID); err != nil || sourceID != 1 {
 		t.Fatalf("federal revision = %d, err = %v", sourceID, err)
+	}
+
+	if _, err := pool.Exec(ctx, "CREATE TABLE public.publication_fixture (execution_id bigint PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := store.Submit(ctx, "fixture", []Request{{DatasetID: 1, State: "FL"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Exercise a terminal publication error without waiting for asynchronous retries.
+	if _, err := pool.Exec(ctx, `
+		UPDATE atlas_jobs.river_job SET max_attempts = 1
+		WHERE id = (SELECT job_id FROM atlas_etl.executions WHERE id = $1)
+	`, failed[0]); err != nil {
+		t.Fatal(err)
+	}
+	running, err := store.Submit(ctx, "fixture", []Request{{DatasetID: 1, State: "AZ"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	worker, err := NewWorker(pool, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Minute, 1,
+		func(ctx context.Context, run Run) (Publish, error) {
+			if run.ID == running[0] {
+				close(started)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return func(ctx context.Context, tx pgx.Tx) error {
+				if _, err := tx.Exec(ctx, "INSERT INTO public.publication_fixture VALUES ($1)", run.ID); err != nil {
+					return err
+				}
+				if run.ID == failed[0] {
+					return errors.New("validation fixture: prevent commit")
+				}
+				return nil
+			}, nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		stop, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := worker.Stop(stop); err != nil {
+			t.Error(err)
+		}
+	}()
+	wait, stop := context.WithTimeout(ctx, 15*time.Second)
+	defer stop()
+	select {
+	case <-started:
+	case <-wait.Done():
+		t.Fatal("worker did not claim the cancellation fixture")
+	}
+	if err := store.Cancel(wait, running[0]); err != nil {
+		t.Fatal(err)
+	}
+	verifyTerminal(t, wait, pool, ids[0], "succeeded", "completed", true)
+	verifyTerminal(t, wait, pool, failed[0], "failed", "discarded", false)
+	verifyTerminal(t, wait, pool, running[0], "canceled", "cancelled", false)
+}
+
+func verifyTerminal(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id int64, executionState, riverState string, published bool) {
+	t.Helper()
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var status, jobStatus string
+		var hasPublication bool
+		err := pool.QueryRow(ctx, `
+			SELECT e.status, j.state, p.execution_id IS NOT NULL
+			FROM atlas_etl.executions e
+			JOIN atlas_jobs.river_job j ON j.id=e.job_id
+			LEFT JOIN public.publication_fixture p ON p.execution_id=e.id WHERE e.id=$1
+		`, id).Scan(&status, &jobStatus, &hasPublication)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status == executionState && jobStatus == riverState && hasPublication == published {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("execution %d has status %s, River status %s and published=%t", id, status, jobStatus, hasPublication)
+		case <-ticker.C:
+		}
 	}
 }
