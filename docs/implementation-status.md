@@ -7,7 +7,7 @@ The verified Python reference revision is `f9ecbeffbfdd7888c0f72036a7f2966cd1cf5
 | 0 Governance | Complete | Accepted tooling confirmed, delegated authority recorded and open decisions reclassified. Local commit `080e3ba`. |
 | Baseline | Verified contract and suites | 334 Python backend tests and 27 frontend tests passed using isolated fixtures. Runtime OpenAPI and initial responses captured. Per-source live verification remains open. |
 | 1 Foundation | In progress | API, separate pools, health, readiness, Go generation, CI and local observability verified. Separate Goose and River migrations verified in Testcontainers. Worker process remains pending. |
-| 2 Durable execution | In progress | Additive reference metadata and River schema verified on PostGIS. Transactional submission, conflict handling, cancellation, recovery and worker execution remain in progress. |
+| 2 Durable execution | In progress | PostGIS tests verify transactional River batch submission, scope exclusion, revision selection and queued cancellation. Running cancellation acknowledgement, recovery, progress and worker execution remain open. |
 | 3 Source registry | Pending | Typed configuration, immutable revisions and authorized UI/API workflows. |
 | 4 Acquisition | Pending | Fixture tests for HTTP, ArcGIS REST, WFS and managed shares, with verified caching and provider budgets. |
 | 5 Processing | Pending | GDAL staging, validation, compatible views and atomic publication verified with representative spatial fixtures. |

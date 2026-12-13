@@ -1,0 +1,132 @@
+package execution
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+)
+
+func TestTransactionalSubmissionAndCancellation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	container, err := postgres.Run(ctx, "postgis/postgis:18-3.6",
+		postgres.WithDatabase("reference"), postgres.BasicWaitStrategies())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 20*time.Second)
+		defer stop()
+		if err := container.Terminate(cleanup); err != nil {
+			t.Error(err)
+		}
+	})
+	dsn, err := container.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.Up(ctx, migrations.Reference, dsn); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO atlas_etl.datasets (publication_schema, publication_table) VALUES ('boundaries','counties');
+		INSERT INTO atlas_etl.providers (slug, name) VALUES ('census','Census');
+		INSERT INTO atlas_etl.sources (dataset_id, provider_id) VALUES (1,1),(1,1),(1,1);
+		INSERT INTO atlas_etl.source_revisions
+		    (source_id,revision_number,revision_author,configuration,retrieval_fingerprint,state,enabled)
+		VALUES
+		    (1,1,'fixture','{"name":"national"}',decode(repeat('aa',32),'hex'),NULL,true),
+		    (2,1,'fixture','{"name":"texas"}',decode(repeat('bb',32),'hex'),'TX',true),
+		    (3,1,'fixture','{"name":"disabled"}',decode(repeat('cc',32),'hex'),'TX',false);
+		UPDATE atlas_etl.sources SET active_revision_id = id;
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := New(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := Request{DatasetID: 1, State: "TX"}
+	noSources := Request{DatasetID: 2, State: "TX"}
+	if _, err := store.Submit(ctx, "fixture", []Request{tx, noSources}); !errors.Is(err, ErrNoSources) {
+		t.Fatalf("expected no-source error, got %v", err)
+	}
+	var count int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM atlas_jobs.river_job").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("partial batch left jobs: %d %v", count, err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM atlas_etl.executions").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("partial batch left executions: %d %v", count, err)
+	}
+
+	var wg sync.WaitGroup
+	outcomes := make(chan error, 2)
+	success := make(chan int64, 2)
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ids, err := store.Submit(ctx, "fixture", []Request{tx, tx})
+			if err == nil {
+				if len(ids) != 1 {
+					t.Errorf("deduplication returned %v", ids)
+				} else {
+					success <- ids[0]
+				}
+			}
+			outcomes <- err
+		}()
+	}
+	wg.Wait()
+	close(outcomes)
+	close(success)
+	for err := range outcomes {
+		if err != nil && !errors.Is(err, ErrPublicationBusy) {
+			t.Fatalf("unexpected submission error: %v", err)
+		}
+	}
+	if len(success) != 1 {
+		t.Fatalf("expected one active publication, got %d", len(success))
+	}
+	id := <-success
+	var sourceID int64
+	if err := pool.QueryRow(ctx, "SELECT source_revision_id FROM atlas_etl.execution_sources WHERE execution_id=$1", id).Scan(&sourceID); err != nil || sourceID != 2 {
+		t.Fatalf("selected revision = %d, err = %v", sourceID, err)
+	}
+	if err := store.Cancel(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	var status, jobStatus string
+	if err := pool.QueryRow(ctx, `
+		SELECT e.status, j.state FROM atlas_etl.executions e
+		JOIN atlas_jobs.river_job j ON j.id = e.job_id WHERE e.id = $1
+	`, id).Scan(&status, &jobStatus); err != nil || status != "canceled" || jobStatus != "cancelled" {
+		t.Fatalf("cancellation did not transition both records: %q %q %v", status, jobStatus, err)
+	}
+
+	federal := tx
+	federal.FederalOnly = true
+	if _, err := store.Submit(ctx, "fixture", []Request{tx, federal}); !errors.Is(err, ErrConflictingMode) {
+		t.Fatalf("expected conflicting source modes, got %v", err)
+	}
+	tx.FederalOnly = true
+	ids, err := store.Submit(ctx, "fixture", []Request{tx})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT source_revision_id FROM atlas_etl.execution_sources WHERE execution_id=$1", ids[0]).Scan(&sourceID); err != nil || sourceID != 1 {
+		t.Fatalf("federal revision = %d, err = %v", sourceID, err)
+	}
+}

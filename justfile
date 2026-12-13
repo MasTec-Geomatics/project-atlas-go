@@ -10,6 +10,7 @@ api-lint:
 
 api-generate:
     cd api && go generate ./...
+    cd api && go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
 
 local-up:
     docker compose -f deploy/local/compose.yaml up --build --wait

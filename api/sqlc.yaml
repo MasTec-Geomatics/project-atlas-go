@@ -1,0 +1,10 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: internal/migrations/reference
+    queries: internal/execution/queries.sql
+    gen:
+      go:
+        package: executiondb
+        out: internal/execution/executiondb
+        sql_package: pgx/v5

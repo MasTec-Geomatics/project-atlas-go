@@ -21,6 +21,7 @@ jobs:
         working-directory: api
         run: |
           go generate ./...
+          go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
           git diff --exit-code
       - name: Test
         working-directory: api
