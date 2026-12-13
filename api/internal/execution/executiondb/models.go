@@ -70,6 +70,7 @@ type AtlasEtlSourceRevision struct {
 	RetrievalFingerprint []byte
 	Enabled              bool
 	State                pgtype.Text
+	RestoredFrom         pgtype.Int8
 }
 
 type AtlasEtlStageArtifact struct {

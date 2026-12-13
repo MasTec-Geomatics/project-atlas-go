@@ -8,3 +8,11 @@ sql:
         package: executiondb
         out: internal/execution/executiondb
         sql_package: pgx/v5
+  - engine: postgresql
+    schema: internal/migrations/reference
+    queries: internal/registry/queries.sql
+    gen:
+      go:
+        package: registrydb
+        out: internal/registry/registrydb
+        sql_package: pgx/v5

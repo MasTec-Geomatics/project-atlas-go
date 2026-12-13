@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/geography"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -31,7 +32,12 @@ func (s server) HealthHealthCheck(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s server) ReferenceListStates(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, states)
+	states := geography.States()
+	response := make([]StateRead, len(states))
+	for i, state := range states {
+		response[i] = StateRead{Code: state.Code, Name: state.Name}
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (s server) readiness(w http.ResponseWriter, r *http.Request) {
