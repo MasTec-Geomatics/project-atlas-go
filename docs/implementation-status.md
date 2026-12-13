@@ -1,0 +1,19 @@
+# Implementation status
+
+The verified Python reference revision is `f9ecbeffbfdd7888c0f72036a7f2966cd1cf532b`. The Go work lives on the local `implementation/go-parity` branch. The [parity matrix](parity-matrix.md) tracks supported behavior, evidence and gaps.
+
+| Phase | Status | Exit evidence required |
+| --- | --- | --- |
+| 0 Governance | Complete | Accepted tooling confirmed, delegated authority recorded and open decisions reclassified. Local commit `080e3ba`. |
+| Baseline | Backend verified | 334 Python backend tests passed using isolated fixtures. Runtime OpenAPI and initial response fixtures captured. Frontend verification and per-source evidence remain open. |
+| 1 Foundation | In progress | Build API and worker, verify health, separate pools, migrations, generation, CI and local telemetry. Demonstrate a correlated failure before substantial ETL. |
+| 2 Durable execution | Pending | PostGIS and River tests for submission, conflict handling, cancellation, recovery and progress. |
+| 3 Source registry | Pending | Typed configuration, immutable revisions and authorized UI/API workflows. |
+| 4 Acquisition | Pending | Fixture tests for HTTP, ArcGIS REST, WFS and managed shares, with verified caching and provider budgets. |
+| 5 Processing | Pending | GDAL staging, validation, compatible views and atomic publication verified with representative spatial fixtures. |
+| 6 Monitoring | Pending | Verify provider health, source version and installed validity separately. Exercise manual and scheduled refresh. |
+| 7 Frontend | Pending | Reuse inherited workflows and verify them end to end against Go. |
+| 8 Source inventory | Pending | Migrate all inherited definitions and record per-source verification. |
+| 9 Release preparation | Pending | Rehearse additive adoption, QGIS compatibility and rollback in isolation. Record production prerequisites and owner decisions. |
+
+Production inventory, licensing and egress evidence, role assignments, and hosting and retention decisions remain open. No production migration or deployment is authorized by the parity assignment.
