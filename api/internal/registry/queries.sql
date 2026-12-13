@@ -28,3 +28,27 @@ SELECT * FROM atlas_etl.source_revisions WHERE source_id = $1 AND id = $2;
 
 -- name: SourceHistory :many
 SELECT * FROM atlas_etl.source_revisions WHERE source_id = $1 ORDER BY revision_number DESC;
+
+-- name: LockLegacyImport :exec
+SELECT pg_advisory_xact_lock(804732691205::bigint);
+
+-- name: FindLegacySource :one
+SELECT id FROM atlas_etl.sources WHERE legacy_source_id = $1;
+
+-- name: CreateLegacyProvider :exec
+INSERT INTO atlas_etl.providers (slug, name, request_policy) VALUES ($1, $2, $3)
+ON CONFLICT (slug) DO NOTHING;
+
+-- name: LegacyProviderID :one
+SELECT id FROM atlas_etl.providers WHERE slug = $1;
+
+-- name: CreateLegacyDataset :exec
+INSERT INTO atlas_etl.datasets (publication_schema, publication_table) VALUES ($1, $2)
+ON CONFLICT (publication_schema, publication_table) DO NOTHING;
+
+-- name: LegacyDatasetID :one
+SELECT id FROM atlas_etl.datasets WHERE publication_schema = $1 AND publication_table = $2;
+
+-- name: CreateLegacySource :one
+INSERT INTO atlas_etl.sources (dataset_id, provider_id, legacy_source_id) VALUES ($1, $2, $3)
+RETURNING id;

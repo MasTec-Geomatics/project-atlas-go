@@ -13,7 +13,7 @@ The verified Python reference revision is `f9ecbeffbfdd7888c0f72036a7f2966cd1cf5
 | 5 Processing | Pending | GDAL staging, validation, compatible views and atomic publication verified with representative spatial fixtures. |
 | 6 Monitoring | Pending | Verify provider health, source version and installed validity separately. Exercise manual and scheduled refresh. |
 | 7 Frontend | Pending | Reuse inherited workflows and verify them end to end against Go. |
-| 8 Source inventory | Pending | Migrate all inherited definitions and record per-source verification. |
+| 8 Source inventory | Seed rehearsal verified | Imported and re-imported 112 Python seed definitions in isolated PostGIS. See [Source inventory](source-inventory.md). Live provider and production inventory verification remain open. |
 | 9 Release preparation | Pending | Rehearse additive adoption, QGIS compatibility and rollback in isolation. Record production prerequisites and owner decisions. |
 
 Production inventory, licensing and egress evidence, role assignments, and hosting and retention decisions remain open. No production migration or deployment is authorized by the parity assignment.

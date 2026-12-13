@@ -11,6 +11,55 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createLegacyDataset = `-- name: CreateLegacyDataset :exec
+INSERT INTO atlas_etl.datasets (publication_schema, publication_table) VALUES ($1, $2)
+ON CONFLICT (publication_schema, publication_table) DO NOTHING
+`
+
+type CreateLegacyDatasetParams struct {
+	PublicationSchema string
+	PublicationTable  string
+}
+
+func (q *Queries) CreateLegacyDataset(ctx context.Context, arg CreateLegacyDatasetParams) error {
+	_, err := q.db.Exec(ctx, createLegacyDataset, arg.PublicationSchema, arg.PublicationTable)
+	return err
+}
+
+const createLegacyProvider = `-- name: CreateLegacyProvider :exec
+INSERT INTO atlas_etl.providers (slug, name, request_policy) VALUES ($1, $2, $3)
+ON CONFLICT (slug) DO NOTHING
+`
+
+type CreateLegacyProviderParams struct {
+	Slug          string
+	Name          string
+	RequestPolicy []byte
+}
+
+func (q *Queries) CreateLegacyProvider(ctx context.Context, arg CreateLegacyProviderParams) error {
+	_, err := q.db.Exec(ctx, createLegacyProvider, arg.Slug, arg.Name, arg.RequestPolicy)
+	return err
+}
+
+const createLegacySource = `-- name: CreateLegacySource :one
+INSERT INTO atlas_etl.sources (dataset_id, provider_id, legacy_source_id) VALUES ($1, $2, $3)
+RETURNING id
+`
+
+type CreateLegacySourceParams struct {
+	DatasetID      int64
+	ProviderID     int64
+	LegacySourceID pgtype.Int8
+}
+
+func (q *Queries) CreateLegacySource(ctx context.Context, arg CreateLegacySourceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, createLegacySource, arg.DatasetID, arg.ProviderID, arg.LegacySourceID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createSource = `-- name: CreateSource :one
 INSERT INTO atlas_etl.sources (dataset_id, provider_id) VALUES ($1, $2)
 RETURNING id
@@ -23,6 +72,17 @@ type CreateSourceParams struct {
 
 func (q *Queries) CreateSource(ctx context.Context, arg CreateSourceParams) (int64, error) {
 	row := q.db.QueryRow(ctx, createSource, arg.DatasetID, arg.ProviderID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const findLegacySource = `-- name: FindLegacySource :one
+SELECT id FROM atlas_etl.sources WHERE legacy_source_id = $1
+`
+
+func (q *Queries) FindLegacySource(ctx context.Context, legacySourceID pgtype.Int8) (int64, error) {
+	row := q.db.QueryRow(ctx, findLegacySource, legacySourceID)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -102,6 +162,42 @@ func (q *Queries) InsertRevision(ctx context.Context, arg InsertRevisionParams) 
 		&i.RestoredFrom,
 	)
 	return i, err
+}
+
+const legacyDatasetID = `-- name: LegacyDatasetID :one
+SELECT id FROM atlas_etl.datasets WHERE publication_schema = $1 AND publication_table = $2
+`
+
+type LegacyDatasetIDParams struct {
+	PublicationSchema string
+	PublicationTable  string
+}
+
+func (q *Queries) LegacyDatasetID(ctx context.Context, arg LegacyDatasetIDParams) (int64, error) {
+	row := q.db.QueryRow(ctx, legacyDatasetID, arg.PublicationSchema, arg.PublicationTable)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const legacyProviderID = `-- name: LegacyProviderID :one
+SELECT id FROM atlas_etl.providers WHERE slug = $1
+`
+
+func (q *Queries) LegacyProviderID(ctx context.Context, slug string) (int64, error) {
+	row := q.db.QueryRow(ctx, legacyProviderID, slug)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockLegacyImport = `-- name: LockLegacyImport :exec
+SELECT pg_advisory_xact_lock(804732691205::bigint)
+`
+
+func (q *Queries) LockLegacyImport(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockLegacyImport)
+	return err
 }
 
 const lockSource = `-- name: LockSource :one

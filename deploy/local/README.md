@@ -13,3 +13,27 @@ The collector configuration follows Grafana's [Alloy OTLP pipeline](https://graf
 ## Local database migrations
 
 Use `docker compose -f deploy/local/compose.yaml run --build --rm migrate atlas` and then the same command with `reference`. Each database maintains its own Goose version history. The reference target also migrates River in `atlas_jobs`. The executable checks the connected database name before writing and applies only forward migrations. It is separate from the HTTP startup path.
+
+## Rehearse source catalog adoption
+
+On an isolated Python reference database or an approved read-only connection, export the rows under a read-only transaction. The following SQL returns a single JSON array. Keep that export in approved local storage because source URLs can contain sensitive material.
+
+```sql
+BEGIN READ ONLY;
+SELECT coalesce(json_agg(row_to_json(src) ORDER BY src.id), '[]'::json)
+FROM (
+    SELECT id, layer, state, download_url, access_type, format, source_layer, file_name,
+           keep, clip_to_state, license, attribution, is_enabled, is_heavy
+    FROM public.sources
+) AS src;
+COMMIT;
+```
+
+Apply reference migrations to the isolated Go candidate. Validate without a database write, then import through the migration image.
+
+```sh
+docker compose -f deploy/local/compose.yaml run --rm -T --entrypoint /usr/local/bin/atlas-catalog-import migrate < catalog.json
+docker compose -f deploy/local/compose.yaml run --rm -T --entrypoint /usr/local/bin/atlas-catalog-import migrate --apply --actor migration-fixture < catalog.json
+```
+
+A validation failure identifies legacy IDs and leaves the candidate catalog unchanged. Existing mappings are retained on repeat runs to preserve subsequent edits. The isolated seed rehearsal is documented in [Source inventory](../../docs/source-inventory.md).

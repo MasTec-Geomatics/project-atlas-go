@@ -1,0 +1,32 @@
+package registry
+
+import "testing"
+
+func TestLegacyConversionPreservesBehavior(t *testing.T) {
+	state := "TX"
+	old := LegacySource{
+		ID: 418, Layer: "hydro.well_reports", State: &state,
+		URL:        "https://data.example.org/FeatureServer/0/query?orderByFields=OBJECTID&resultRecordCount=100&where=ST%3D%27{state}%27",
+		AccessType: "service", Format: "ESRIJSON", ClipToState: true, Heavy: true,
+		Keep: map[string][]string{"STATEFP": {"{fips}"}},
+	}
+	entry, err := old.prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.config.Adapter != ArcGIS || entry.config.PageSize != 100 || entry.config.SortField != "OBJECTID" ||
+		!entry.config.Heavy || entry.source.Enabled || entry.host != "data.example.org" ||
+		entry.schema != "hydro" || entry.table != "well_reports" || entry.config.Keep["STATEFP"][0] != "{fips}" {
+		t.Fatalf("lost source configuration on conversion: %+v", entry)
+	}
+}
+
+func TestInvalidLegacyRowsBlockAnEntireImport(t *testing.T) {
+	records := []LegacySource{
+		{ID: 1, Layer: "hydro.flood", URL: "https://data.example.org/a", AccessType: "file", Format: "GPKG"},
+		{ID: 2, Layer: "public.sources", URL: "https://data.example.org/b", AccessType: "file", Format: "GPKG"},
+	}
+	if err := ValidateLegacy(records); err == nil {
+		t.Fatal("catalog with reserved schema was accepted")
+	}
+}

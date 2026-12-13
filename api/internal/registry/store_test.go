@@ -76,4 +76,25 @@ func TestSourceRevisionRollbackAndAudit(t *testing.T) {
 	if _, err := pool.Exec(ctx, "UPDATE atlas_etl.source_revisions SET revision_author='other' WHERE id=$1", source.ID); err == nil {
 		t.Fatal("existing revision was mutable")
 	}
+
+	catalog := []LegacySource{
+		{ID: 80, Layer: "hydro.wetlands", URL: "https://data.example.org/catalog", AccessType: "file", Format: "GPKG", Enabled: false},
+		{ID: 81, Layer: "boundaries.counties", URL: "https://data.example.org/counties", AccessType: "file", Format: "ESRI Shapefile", Enabled: true},
+	}
+	first, err := store.ImportLegacy(ctx, "fixture-import", catalog)
+	if err != nil || first.Inserted != 2 {
+		t.Fatalf("first import = %+v, err = %v", first, err)
+	}
+	again, err := store.ImportLegacy(ctx, "fixture-import", catalog)
+	if err != nil || again.Existing != 2 || again.Inserted > 0 {
+		t.Fatalf("repeated import = %+v, err = %v", again, err)
+	}
+	var enabled bool
+	if err := pool.QueryRow(ctx, `
+		SELECT r.enabled FROM atlas_etl.sources s JOIN atlas_etl.source_revisions r
+		ON r.id = s.active_revision_id WHERE s.legacy_source_id = 80
+	`).Scan(&enabled); err != nil || enabled {
+		t.Fatalf("import changed disabled state: %v, err = %v", enabled, err)
+	}
+
 }
