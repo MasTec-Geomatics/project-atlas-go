@@ -51,6 +51,14 @@ type AtlasEtlProvider struct {
 	RequestPolicy []byte
 }
 
+type AtlasEtlPublication struct {
+	ExecutionID int64
+	DatasetID   int64
+	State       string
+	RowCount    int64
+	PublishedAt pgtype.Timestamptz
+}
+
 type AtlasEtlSource struct {
 	ID               int64
 	DatasetID        int64
@@ -92,4 +100,13 @@ type AtlasEtlStageRun struct {
 	ProgressTotal   pgtype.Int8
 	FailureCategory pgtype.Text
 	TraceID         pgtype.Text
+}
+
+type AtlasEtlStagedFeature struct {
+	ExecutionID   int64
+	Attempt       int32
+	SourceOrdinal int32
+	ClipToState   bool
+	Geometry      []byte
+	Attributes    []byte
 }

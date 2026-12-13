@@ -1,0 +1,105 @@
+package spatial
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+)
+
+func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	container, err := postgres.Run(ctx, "postgis/postgis:18-3.6", postgres.WithDatabase("reference"), postgres.BasicWaitStrategies())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, stop := context.WithTimeout(context.Background(), 15*time.Second)
+		defer stop()
+		if err := container.Terminate(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	dsn, err := container.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.Up(ctx, migrations.Reference, dsn); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO atlas_etl.datasets (publication_schema, publication_table) VALUES ('hydro', 'streams');
+		INSERT INTO atlas_etl.executions (dataset_id, state, requested_by, configuration_snapshot, status, owner_attempt)
+		VALUES (1,'TX','fixture','{}','running',1);
+		CREATE TABLE boundaries.states (state text, geom geometry(Geometry,4326));
+		INSERT INTO boundaries.states VALUES ('TX', ST_MakeEnvelope(-100,28,-94,34,4326));
+		CREATE TABLE hydro.streams (
+			id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, state text NOT NULL,
+			geom geometry(Geometry,4326), label text
+		);
+		INSERT INTO hydro.streams (state,geom,label) VALUES
+			('OK',ST_SetSRID(ST_Point(-96,35),4326),'keep'),
+			('TX',ST_SetSRID(ST_Point(-96,31),4326),'old');
+		CREATE VIEW hydro.streams_tx AS SELECT * FROM hydro.streams WHERE state = 'TX';
+	`); err != nil {
+		t.Fatal(err)
+	}
+	const valid = `{"type":"Feature","properties":{"Label":"new","state":"provider","units":7},"geometry":{"type":"LineString","coordinates":[[-102,31],[-97,31]]}}`
+	const bad = `{"type":"Feature","properties":{"Label":"invalid"},"geometry":{"type":"Polygon","coordinates":[[[-99,30],[-96,32],[-99,32],[-96,30],[-99,30]]]}}`
+	options := StageOptions{ExecutionID: 1, Attempt: 1, SourceOrdinal: 1, ClipToState: true}
+	for _, fixture := range []struct {
+		payload string
+		reject  bool
+	}{
+		{bad, true}, {valid, false},
+	} {
+		if _, err := Stage(ctx, pool, strings.NewReader(fixture.payload), options); err != nil {
+			t.Fatal(err)
+		}
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = PublishState(ctx, tx, 1, 1)
+		if fixture.reject {
+			_ = tx.Rollback(ctx)
+			if !errors.Is(err, ErrValidation) {
+				t.Fatalf("invalid candidate returned %v", err)
+			}
+			var current string
+			if err := pool.QueryRow(ctx, "SELECT label FROM hydro.streams_tx").Scan(&current); err != nil || current != "old" {
+				t.Fatalf("invalid candidate changed previous data: %s %v", current, err)
+			}
+			continue
+		}
+		if err != nil {
+			_ = tx.Rollback(ctx)
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var published bool
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM hydro.streams_tx WHERE label='new' AND source_state='provider' AND units=7
+			AND ST_XMin(geom)=-100 AND ST_SRID(geom)=4326
+		) AND EXISTS (SELECT 1 FROM hydro.streams WHERE state='OK' AND label='keep')
+		AND (SELECT row_count FROM atlas_etl.publications WHERE execution_id=1)=1
+		AND NOT EXISTS (SELECT 1 FROM atlas_etl.staged_features WHERE execution_id=1)
+	`).Scan(&published); err != nil || !published {
+		t.Fatalf("publication did not preserve and replace the correct data: %v %v", published, err)
+	}
+}

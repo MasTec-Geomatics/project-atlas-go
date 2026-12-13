@@ -24,3 +24,11 @@ sql:
         package: identitydb
         out: internal/identity/identitydb
         sql_package: pgx/v5
+  - engine: postgresql
+    schema: internal/migrations/reference
+    queries: internal/spatial/queries.sql
+    gen:
+      go:
+        package: spatialdb
+        out: internal/spatial/spatialdb
+        sql_package: pgx/v5
