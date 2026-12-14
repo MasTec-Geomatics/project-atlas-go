@@ -74,3 +74,14 @@ func TestCountyFilterExpansion(t *testing.T) {
 		t.Fatalf("county filter: %v %+v", err, v)
 	}
 }
+
+func TestMappingKeysAreUniqueAfterNormalization(t *testing.T) {
+	c := Config{Retrieval: Retrieval{Adapter: DirectHTTP, Format: "GPKG", Endpoint: "https://data.example.org/file"}, FieldMapping: map[string]string{"OBJECTID": "record"}}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	c.FieldMapping["objectid"] = "other"
+	if c.Validate() == nil {
+		t.Fatal("ambiguous field mapping accepted")
+	}
+}

@@ -22,6 +22,9 @@ func TestArcGISVerifiesAllObjectIDs(t *testing.T) {
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_ = r.ParseForm()
 				query := r.Form
+				if query.Has("resultrecordcount") || query.Has("orderbyfields") {
+					t.Errorf("leaked pagination parameters: %v", query)
+				}
 				if query.Get("where") != "STATE='TX'" {
 					t.Error("source filter not applied to the provider query")
 				}
@@ -59,7 +62,7 @@ func TestArcGISVerifiesAllObjectIDs(t *testing.T) {
 			defer func() { _ = store.Close() }()
 			httpClient := &HTTP{client: provider.Client(), policy: Policy{Attempts: 1}, validate: func(string) error { return nil }}
 			got, err := httpClient.AcquireArcGIS(context.Background(),
-				provider.URL+"/query?where=STATE%3D%27TX%27", ArcGISPolicy{PageSize: 2, MaxFeatures: 10, MaxPageBytes: 4096}, store)
+				provider.URL+"/query?WHERE=STATE%3D%27TX%27&resultrecordcount=2&orderbyfields=OBJECTID", ArcGISPolicy{PageSize: 2, MaxFeatures: 10, MaxPageBytes: 4096}, store)
 			if outcome != "complete" {
 				var failure *Failure
 				if !errors.As(err, &failure) || (outcome == "omitted" && failure.Kind != Incomplete) || (outcome == "late-error" && (failure.Kind != ProviderFailure || failure.ProviderCode != 503)) {
@@ -128,5 +131,15 @@ func TestProviderCooldownUnderClientTimeout(t *testing.T) {
 		if failure.RetryAfter != saved[0] {
 			t.Errorf("local %s, shared %s", failure.RetryAfter, saved[0])
 		}
+	}
+}
+
+func TestRejectQuantizedCoordinates(t *testing.T) {
+	var page arcGISPage
+	if err := json.Unmarshal([]byte(`{"transform":{"scale":[1,1]},"geometryType":"esriGeometryPoint","spatialReference":{"wkid":4326},"fields":[{"name":"id"}],"features":[{"attributes":{"id":1}}]}`), &page); err != nil {
+		t.Fatal(err)
+	}
+	if verifyArcGISPage(page, "id", []int64{1}) == nil {
+		t.Fatal("accepted quantized coordinates without decoding")
 	}
 }
