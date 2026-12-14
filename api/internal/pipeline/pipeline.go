@@ -20,6 +20,7 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/pipeline/pipelinedb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/spatial"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/spatial/spatialdb"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -346,6 +347,10 @@ func (p *Pipeline) saveCheckpoint(ctx context.Context, run execution.Run, item s
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := pipelinedb.New(tx)
+	// Checkpoint and cache writes must be fenced just like staged features.
+	if _, err := spatialdb.New(tx).LockStagingOwner(ctx, spatialdb.LockStagingOwnerParams{ID: run.ID, OwnerAttempt: run.Attempt}); err != nil {
+		return err
+	}
 	manifest, err := json.Marshal(metadata{"sha256": hex.EncodeToString(result.Digest[:]), "size": result.Size})
 	if err != nil {
 		return err
