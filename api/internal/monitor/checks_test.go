@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor/monitordb"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
@@ -24,5 +26,24 @@ func TestCheckShutdownPreservesCancellation(t *testing.T) {
 	cancel()
 	if err := w.Work(ctx, &river.Job[checkJob]{JobRow: &rivertype.JobRow{Attempt: 4, MaxAttempts: 4}}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("lost cancellation: %v", err)
+	}
+}
+
+func TestProbeUsesCurrentProviderPolicyAndInstalledValidatorIdentity(t *testing.T) {
+	const oldPolicy = `{"allowed_hosts":["removed.example.org"],"minimum_spacing_millis":1000}`
+	const currentPolicy = `{"allowed_hosts":["allowed.example.org"],"minimum_spacing_millis":9000}`
+	installed := []execution.RevisionSnapshot{{
+		RevisionID: 17, SourceID: 1, ProviderID: 2, Fingerprint: []byte("same"), RequestPolicy: []byte(oldPolicy),
+	}}
+	current := []executiondb.SelectRevisionsRow{{
+		ID: 23, SourceID: 1, ProviderID: 2, RetrievalFingerprint: []byte("same"), RequestPolicy: []byte(currentPolicy),
+	}}
+	eligible, ok := checkSources(installed, current)
+	if !ok || len(eligible) != 1 || eligible[0].RevisionID != 17 || string(eligible[0].RequestPolicy) != currentPolicy {
+		t.Fatalf("wrong validator identity or policy: %+v", eligible)
+	}
+	current[0].RetrievalFingerprint = []byte("changed")
+	if _, ok := checkSources(installed, current); ok {
+		t.Fatal("compared unrelated retrievals")
 	}
 }
