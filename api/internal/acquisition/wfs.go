@@ -247,6 +247,9 @@ func verifyFeatureCollection(input io.Reader, expected int) error {
 					if attr.Name.Space != "" {
 						continue
 					}
+					if item.Name.Space == "http://www.opengis.net/wfs/2.0" && attr.Name.Local == "numberMatched" && attr.Value == "unknown" {
+						continue
+					}
 					switch attr.Name.Local {
 					case "numberMatched", "numberReturned", "numberOfFeatures":
 						n, err := strconv.Atoi(attr.Value)

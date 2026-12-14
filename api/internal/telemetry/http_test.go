@@ -28,6 +28,9 @@ func TestHTTPObservesRecoveredRequests(t *testing.T) {
 		logs.Reset()
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if strings.Contains(logs.String(), "handler_panic=true") != (tc.status == 500) {
+			t.Error("incorrect handler panic marker")
+		}
 		if response.Code != tc.status || !strings.Contains(logs.String(), "route="+tc.path) || strings.Contains(response.Body.String()+logs.String(), "sensitive panic") {
 			t.Fatalf("unexpected response status %d or telemetry for %s", response.Code, tc.path)
 		}
