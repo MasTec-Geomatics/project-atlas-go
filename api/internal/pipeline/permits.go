@@ -56,25 +56,51 @@ func (p *Pipeline) releaseProvider(conn *pgxpool.Conn, providerID int64) func(ti
 		once.Do(func() {
 			q := pipelinedb.New(conn)
 			if cooldown > 0 {
+				deadline := time.Now().Add(cooldown)
 				if err := recordCooldown(q, providerID, cooldown); err != nil {
 					p.logger.Warn("provider_cooldown_record_failed", "provider_id", providerID, "cause", database.FailureKind(err))
 					result = providerError(context.Background())
+					go p.protectCooldown(conn, providerID, deadline)
+					return
 				}
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			unlocked, err := q.UnlockProvider(ctx, providerID)
-			if err != nil || !unlocked {
-				discardBudgetConnection(conn)
-				// Closing the session releases its advisory locks. Only a lost
-				// cooldown write above makes this request unsafe to reuse.
-				p.logger.Warn("provider_session_discarded", "provider_id", providerID)
-				return
-			}
-			conn.Release()
+			p.unlockProvider(conn, providerID)
 		})
 		return result
 	}
+}
+
+// Keep the advisory lock while a failed cooldown write is retried. Each
+// retry owns one existing pool slot, bounding concurrency. Close cancels
+// retries and drains the pool before the worker exits.
+func (p *Pipeline) protectCooldown(conn *pgxpool.Conn, providerID int64, deadline time.Time) {
+	defer p.unlockProvider(conn, providerID)
+	ctx, cancel := context.WithDeadline(p.cooldownCtx, deadline)
+	defer cancel()
+	q := pipelinedb.New(conn)
+	for delay := time.Second; !conn.Conn().IsClosed(); delay = min(30*time.Second, delay*2) {
+		if waitForProvider(ctx, delay) != nil {
+			return
+		}
+		write, stop := context.WithTimeout(ctx, 3*time.Second)
+		err := q.ExtendProviderCooldown(write, pipelinedb.ExtendProviderCooldownParams{ProviderID: providerID, Milliseconds: time.Until(deadline).Milliseconds() + 1})
+		stop()
+		if err == nil {
+			return
+		}
+	}
+}
+
+func (p *Pipeline) unlockProvider(conn *pgxpool.Conn, providerID int64) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	unlocked, err := pipelinedb.New(conn).UnlockProvider(ctx, providerID)
+	if err != nil || !unlocked {
+		discardBudgetConnection(conn)
+		p.logger.Warn("provider_session_discarded", "provider_id", providerID)
+		return
+	}
+	conn.Release()
 }
 
 func recordCooldown(q *pipelinedb.Queries, providerID int64, cooldown time.Duration) error {
