@@ -25,9 +25,11 @@ FOR SHARE;
 
 -- name: PublicationRelation :one
 SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class WHERE oid = to_regclass(sqlc.arg(qualified)::text)) AS present,
-       EXISTS (SELECT 1 FROM atlas_etl.publication_relations
-               WHERE dataset_id = $1 AND relation_name = $2
-                 AND relation_oid = to_regclass(sqlc.arg(qualified)::text)) AS approved;
+       EXISTS (SELECT 1 FROM atlas_etl.publication_relations AS r
+               WHERE r.dataset_id = $1 AND r.relation_name = $2) AS registered,
+       EXISTS (SELECT 1 FROM atlas_etl.publication_relations AS r
+               WHERE r.dataset_id = $1 AND r.relation_name = $2
+                 AND r.relation_oid = to_regclass(sqlc.arg(qualified)::text)) AS approved;
 
 -- name: RecordCreatedRelation :exec
 INSERT INTO atlas_etl.publication_relations (dataset_id, relation_name, relation_oid)
