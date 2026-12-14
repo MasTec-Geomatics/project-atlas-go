@@ -30,8 +30,16 @@ func (s server) ReferenceListSourceChecks(w http.ResponseWriter, r *http.Request
 			LastPulled: &update.PublishedAt, Error: update.Problem,
 		})
 	}
+	history := make([]SourceModeHistory, 0, len(summary.ModeHistory))
+	for _, entry := range summary.ModeHistory {
+		history = append(history, SourceModeHistory{
+			Layer: entry.Layer, State: entry.State, FederalOnly: entry.FederalOnly,
+			VersionState: SourceModeHistoryVersionState(entry.VersionState), CheckedAt: entry.CheckedAt, LastPulled: entry.PublishedAt,
+		})
+	}
 	writeJSON(w, http.StatusOK, SourceChecksRead{
-		CheckedAt: summary.CheckedAt, CheckedCount: summary.Checked, UncheckedCount: summary.Unchecked, Updates: updates,
+		ModeHistory: &history,
+		CheckedAt:   summary.CheckedAt, CheckedCount: summary.Checked, UncheckedCount: summary.Unchecked, Updates: updates,
 	})
 }
 

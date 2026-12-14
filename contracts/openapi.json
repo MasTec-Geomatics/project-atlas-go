@@ -199,6 +199,13 @@
             },
             "title": "Updates",
             "type": "array"
+          },
+          "mode_history": {
+            "description": "Latest verified result for each layer, state and load mode. Historical publications do not affect current installed counts or updates.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceModeHistory"
+            }
           }
         },
         "required": [
@@ -657,6 +664,44 @@
             "type": "string"
           }
         }
+      },
+      "SourceModeHistory": {
+        "title": "SourceModeHistory",
+        "type": "object",
+        "properties": {
+          "layer": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "federal_only": {
+            "type": "boolean"
+          },
+          "version_state": {
+            "type": "string",
+            "enum": [
+              "changed",
+              "unchanged"
+            ]
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_pulled": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "layer",
+          "state",
+          "federal_only",
+          "version_state",
+          "checked_at",
+          "last_pulled"
+        ]
       }
     },
     "securitySchemes": {

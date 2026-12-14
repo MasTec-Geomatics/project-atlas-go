@@ -135,6 +135,23 @@ export interface SourceUpdateRead {
   state: string;
 }
 
+export type SourceModeHistoryVersionState =
+  (typeof SourceModeHistoryVersionState)[keyof typeof SourceModeHistoryVersionState];
+
+export const SourceModeHistoryVersionState = {
+  changed: "changed",
+  unchanged: "unchanged",
+} as const;
+
+export interface SourceModeHistory {
+  layer: string;
+  state: string;
+  federal_only: boolean;
+  version_state: SourceModeHistoryVersionState;
+  checked_at: string;
+  last_pulled: string;
+}
+
 /**
  * What the last change check found.
  *
@@ -152,6 +169,8 @@ export interface SourceChecksRead {
   checked_count: number;
   unchecked_count: number;
   updates: SourceUpdateRead[];
+  /** Latest verified result for each layer, state and load mode. Historical publications do not affect current installed counts or updates. */
+  mode_history?: SourceModeHistory[];
 }
 
 /**
