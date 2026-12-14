@@ -59,7 +59,7 @@ const source = {
   updated_at: "2026-05-01T00:00:00Z",
 };
 
-it("blocks edits when an older API omits the revision", async () => {
+it("blocks edits when the source response lacks a revision", async () => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   const legacy = { ...source };
