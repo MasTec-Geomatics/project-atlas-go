@@ -213,6 +213,9 @@ func (s *Store) Cancel(ctx context.Context, id int64) error {
 	}
 	if execution.Status == "queued" && job.State == rivertype.JobStateCancelled {
 		err = queries.MarkCanceled(ctx, id)
+		if err == nil {
+			err = clearAttempt(ctx, queries, id, "canceled", pgtype.Text{String: "cancellation", Valid: true})
+		}
 	} else {
 		err = queries.RequestCancellation(ctx, id)
 	}

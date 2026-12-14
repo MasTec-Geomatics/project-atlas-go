@@ -40,7 +40,7 @@ func (s *Store) Reconcile(ctx context.Context) error {
 func (s *Store) reconcileStatus(ctx context.Context, jobID int64) (string, string, error) {
 	job, err := s.queue.JobGet(ctx, jobID)
 	if errors.Is(err, rivertype.ErrNotFound) {
-		return "reconciling", "job_record_missing", nil
+		return "failed", "job_record_missing", nil
 	}
 	if err != nil {
 		return "", "", err
@@ -51,7 +51,7 @@ func (s *Store) reconcileStatus(ctx context.Context, jobID int64) (string, strin
 	case rivertype.JobStateDiscarded:
 		return "failed", "worker_attempts_exhausted", nil
 	case rivertype.JobStateCompleted:
-		return "reconciling", "publication_record_missing", nil
+		return "failed", "publication_record_missing", nil
 	default:
 		return "", "", nil
 	}
@@ -65,16 +65,31 @@ func (s *Store) reconcileExecution(ctx context.Context, candidate executiondb.Re
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := executiondb.New(tx)
 	category := pgtype.Text{String: name, Valid: true}
+	// Publication, job completion and the terminal execution update use the
+	// same transaction. Lock first so a late publisher either wins or is fenced.
+	row, err := q.LockExecution(ctx, candidate.ID)
+	if err != nil {
+		return err
+	}
+	if candidate.JobID != row.JobID {
+		return nil
+	}
+	published, err := q.HasPublication(ctx, candidate.ID)
+	if err != nil {
+		return err
+	}
+	if published {
+		status = "succeeded"
+		category = pgtype.Text{}
+	}
 	count, err := q.ReconcileExecution(ctx, executiondb.ReconcileExecutionParams{
 		ID: candidate.ID, JobID: candidate.JobID, Status: status, FailureCategory: category,
 	})
 	if err != nil {
 		return err
 	}
-	if count > 0 && status != "reconciling" {
-		if err := q.FinishReconciledStages(ctx, executiondb.FinishReconciledStagesParams{
-			ExecutionID: candidate.ID, Status: status, FailureCategory: category,
-		}); err != nil {
+	if count > 0 {
+		if err := clearAttempt(ctx, q, candidate.ID, status, category); err != nil {
 			return err
 		}
 	}
