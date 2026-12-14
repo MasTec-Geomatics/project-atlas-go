@@ -109,6 +109,10 @@ export function SourceEditor({
       };
       try {
         if (source) {
+          if (!Number.isSafeInteger(source.revision_id) || source.revision_id < 1) {
+            setMessage("Source revision unavailable. Reload the catalog before editing.");
+            return;
+          }
           await revise.mutateAsync({
             sourceId: source.id,
             data: { ...data, revision_id: source.revision_id },

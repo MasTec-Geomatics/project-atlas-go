@@ -205,7 +205,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		t.Fatalf("unexpected inserted source: %s %v", added.Body, err)
 	}
 	sourcePath := fmt.Sprintf("/api/v1/reference/sources/%d", created.Id)
-	for _, invalid := range []string{`{"license":null}`, `{"revision_id":null}`, `{"revision_id":0}`, `{"revision_id":"1"}`} {
+	for _, invalid := range []string{`{"revision_id":null}`, `{"revision_id":0}`, `{"revision_id":"1"}`} {
 		request(http.MethodPatch, sourcePath, maintainer, invalid, 422)
 	}
 	updated := request(http.MethodPatch, sourcePath, maintainer,
@@ -223,6 +223,13 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	if err := json.Unmarshal(list.Body.Bytes(), &sources); err != nil || len(sources) != 2 ||
 		sources[1].Id != created.Id || sources[1].RevisionId != patched.RevisionId || !sources[1].IsEnabled || sources[1].License != nil {
 		t.Fatalf("stale patch changed source: %s %v", list.Body, err)
+	}
+
+	legacy := request(http.MethodPatch, sourcePath, maintainer, `{"license":"legacy"}`, 200)
+	var partial SourceRead
+	if err := json.Unmarshal(legacy.Body.Bytes(), &partial); err != nil || partial.License == nil ||
+		*partial.License != "legacy" || !partial.IsEnabled || partial.RevisionId <= patched.RevisionId {
+		t.Fatalf("legacy partial update failed: %s %v", legacy.Body, err)
 	}
 
 	if _, err := reference.Exec(ctx, `

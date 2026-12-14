@@ -59,19 +59,24 @@ func (s server) ReferenceUpdateSource(w http.ResponseWriter, r *http.Request, id
 		sourceError(w, registry.ErrSourceConfiguration, id)
 		return
 	}
-	var expected int64
-	if err := json.Unmarshal(patch["revision_id"], &expected); err != nil || expected < 1 {
-		sourceError(w, fmt.Errorf("%w: a positive revision_id is required", registry.ErrSourceConfiguration), id)
-		return
-	}
 	row, err := access.Index.ActiveSource(r.Context(), id)
 	if err != nil {
 		sourceError(w, err, id)
 		return
 	}
-	if row.RevisionID != expected {
-		sourceError(w, registry.ErrStaleRevision, id)
-		return
+	// Legacy v1 patches have no read token. Still fence concurrent writes
+	// between this read and the locked revision check in Store.Revise.
+	expected := row.RevisionID
+	if raw, supplied := patch["revision_id"]; supplied {
+		expected = 0
+		if err := json.Unmarshal(raw, &expected); err != nil || expected < 1 {
+			sourceError(w, fmt.Errorf("%w: revision_id must be positive", registry.ErrSourceConfiguration), id)
+			return
+		}
+		if row.RevisionID != expected {
+			sourceError(w, registry.ErrStaleRevision, id)
+			return
+		}
 	}
 	current, err := sourceRead(registrydb.CatalogSourcesRow(row))
 	if err != nil {

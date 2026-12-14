@@ -321,7 +321,7 @@ export interface SourceUpdate {
    * Active revision when the source was read. Send this unchanged when saving edits.
    * @minimum 1
    */
-  revision_id: number;
+  revision_id?: number;
   /** @nullable */
   source_layer?: string | null;
 }
@@ -2100,7 +2100,7 @@ export const getReferenceUpdateSourceUrl = (sourceId: number) => {
 };
 
 /**
- * Change only the fields sent. Supply revision_id from the source being edited. If another edit has already changed the source, reload it and reconcile changes before retrying.
+ * Change only the fields sent. Send revision_id from the original source to guard against stale edits. Legacy partial updates may omit it and cannot detect changes since the form was opened. If another edit has already changed the source, reload it and reconcile changes before retrying.
  * @summary Update Source
  */
 export const referenceUpdateSource = async (
@@ -2162,7 +2162,7 @@ export type ReferenceUpdateSourceMutationError = ErrorType<void | HTTPValidation
 export type ReferenceUpdateSourceMutationVariables = { sourceId: number; data: SourceUpdate };
 
 /**
- * Change only the fields sent. Supply revision_id from the source being edited. If another edit has already changed the source, reload it and reconcile changes before retrying.
+ * Change only the fields sent. Send revision_id from the original source to guard against stale edits. Legacy partial updates may omit it and cannot detect changes since the form was opened. If another edit has already changed the source, reload it and reconcile changes before retrying.
  * @summary Update Source
  */
 export const useReferenceUpdateSource = <
