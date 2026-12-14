@@ -25,7 +25,7 @@ Use Go Modules in `api/` and Bun in `web/`. Use uv or Cargo when an approved com
 3. Open a pull request using the [template](.github/pull_request_template.md). Link the issue when one exists, explain the rationale, and include actual test results, known limitations and rollout considerations.
 4. Resolve review feedback and applicable checks before merging through the protected-branch workflow. Keep secrets, personal IDE settings and unrelated changes out of the pull request.
 
-Agents require explicit authorization before committing, pushing or opening pull requests. See [AGENTS.md](AGENTS.md).
+Agents require explicit authorization before committing, pushing or opening pull requests. Sign every commit, including merges, and credit each contributing AI with a `Co-authored-by` trailer. See [AGENTS.md](AGENTS.md).
 
 ## Feature-based test-driven development
 
