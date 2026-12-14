@@ -1,6 +1,9 @@
 package registry
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestLegacyConversionPreservesBehavior(t *testing.T) {
 	state := "TX"
@@ -28,5 +31,28 @@ func TestInvalidLegacyRowsBlockAnEntireImport(t *testing.T) {
 	}
 	if err := ValidateLegacy(records); err == nil {
 		t.Fatal("catalog with reserved schema was accepted")
+	}
+}
+
+func TestSourceLayerNamesReserveRoomForStateViews(t *testing.T) {
+	for _, tc := range []struct {
+		table string
+		valid bool
+	}{
+		{"a", true},
+		{strings.Repeat("a", 60), true},
+		{strings.Repeat("a", 61), false},
+		{strings.Repeat("a", 63), false},
+		{"_invalid", false},
+		{"Upper", false},
+		{"a.b", false},
+	} {
+		source := LegacySource{ID: 1, Layer: "hydro." + tc.table, URL: "https://data.example.org/a", AccessType: "file", Format: "GPKG"}
+		if _, err := FromCompatible(source); (err == nil) != tc.valid {
+			t.Errorf("source %q: %v", source.Layer, err)
+		}
+		if err := ValidateLegacy([]LegacySource{source}); (err == nil) != tc.valid {
+			t.Errorf("import %q: %v", source.Layer, err)
+		}
 	}
 }

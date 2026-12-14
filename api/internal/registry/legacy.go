@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -41,21 +42,24 @@ type legacyEntry struct {
 	schema, table string
 }
 
+var validLayer = regexp.MustCompile(`^(boundaries|hydro|cultural|environment|energy|utilities|land|soils|transportation|storage)\.[a-z][a-z0-9_]{0,59}$`)
+
+// ValidLayer reserves three bytes of PostgreSQL's 63-byte identifier limit
+// for the state view suffix (for example, "_tx").
+func ValidLayer(layer string) bool {
+	return validLayer.MatchString(layer)
+}
+
 func (source LegacySource) prepare() (legacyEntry, error) {
 	if source.State != nil {
 		if _, valid := geography.Lookup(*source.State); !valid {
 			return legacyEntry{}, errors.New("invalid state code")
 		}
 	}
-	schema, table, ok := strings.Cut(source.Layer, ".")
-	if !ok || !fieldName.MatchString(table) || table != strings.ToLower(table) {
+	if !ValidLayer(source.Layer) {
 		return legacyEntry{}, errors.New("invalid layer name")
 	}
-	switch schema {
-	case "boundaries", "hydro", "cultural", "environment", "energy", "utilities", "land", "soils", "transportation", "storage":
-	default:
-		return legacyEntry{}, errors.New("layer is outside inherited subject schemas")
-	}
+	schema, table, _ := strings.Cut(source.Layer, ".")
 
 	config := Config{
 		Retrieval: Retrieval{Endpoint: source.URL, Format: source.Format, ArchiveMember: source.FileName, Layer: source.SourceLayer},

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
@@ -29,7 +28,6 @@ type LoadAccess struct {
 	Queue   *execution.Store
 }
 
-var validLayer = regexp.MustCompile(`^(boundaries|hydro|cultural|environment|energy|utilities|land|soils|transportation|storage)\.[a-z][a-z0-9_]{0,59}$`)
 var errUnsupportedLoad = errors.New("selected source is not supported by the configured worker")
 
 func (s server) ReferenceListLoads(w http.ResponseWriter, r *http.Request) {
@@ -151,7 +149,7 @@ func validateBatch(ctx context.Context, q LoadQueries, requested []LoadRequest) 
 			continue
 		}
 		seen[key] = mode
-		if !validLayer.MatchString(pair.Layer) {
+		if !registry.ValidLayer(pair.Layer) {
 			problems = append(problems, fmt.Sprintf("No layer named '%s'", pair.Layer))
 			continue
 		}
