@@ -32,17 +32,22 @@ SELECT pg_try_advisory_lock(hashtextextended('atlas-provider-' || sqlc.arg(provi
 -- name: UnlockProvider :one
 SELECT pg_advisory_unlock(hashtextextended('atlas-provider-' || sqlc.arg(provider_id)::bigint::text, 0));
 
--- name: ProviderDelayMillis :one
-SELECT COALESCE((
-    SELECT greatest(0, ceil(extract(epoch FROM next_request_at - clock_timestamp()) * 1000))
-    FROM atlas_etl.provider_budgets WHERE provider_id = $1
-), 0)::bigint;
+-- name: ProviderDelay :one
+SELECT b.request_pending,
+       greatest(0, ceil(extract(epoch FROM b.next_request_at - clock_timestamp()) * 1000))::bigint AS millis
+FROM atlas_etl.provider_budgets b WHERE b.provider_id=$1;
 
--- name: ExtendProviderCooldown :exec
-INSERT INTO atlas_etl.provider_budgets (provider_id, next_request_at)
-VALUES (sqlc.arg(provider_id), clock_timestamp() + sqlc.arg(milliseconds)::bigint * interval '1 millisecond')
+-- name: BeginProviderRequest :exec
+INSERT INTO atlas_etl.provider_budgets (provider_id, next_request_at, request_pending)
+VALUES (sqlc.arg(provider_id), clock_timestamp() + sqlc.arg(milliseconds)::bigint * interval '1 millisecond', true)
 ON CONFLICT (provider_id) DO UPDATE SET next_request_at =
-    greatest(atlas_etl.provider_budgets.next_request_at, EXCLUDED.next_request_at);
+    greatest(atlas_etl.provider_budgets.next_request_at, EXCLUDED.next_request_at), request_pending = true;
+
+-- name: FinishProviderRequest :exec
+UPDATE atlas_etl.provider_budgets
+SET next_request_at = greatest(next_request_at, clock_timestamp() + sqlc.arg(milliseconds)::bigint * interval '1 millisecond'),
+    request_pending = false
+WHERE provider_id = sqlc.arg(provider_id);
 
 -- name: ReadHTTPCache :one
 SELECT a.digest, a.size_bytes, c.strong_etag

@@ -68,8 +68,9 @@ type AtlasEtlProvider struct {
 }
 
 type AtlasEtlProviderBudget struct {
-	ProviderID    int64
-	NextRequestAt pgtype.Timestamptz
+	ProviderID     int64
+	NextRequestAt  pgtype.Timestamptz
+	RequestPending bool
 }
 
 type AtlasEtlPublication struct {

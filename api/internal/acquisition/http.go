@@ -242,12 +242,15 @@ func classifyStatus(status int, header string) *Failure {
 	return failure
 }
 
+// MaxProviderCooldown bounds Retry-After and recovery after a lost response.
+const MaxProviderCooldown = 48 * time.Hour
+
 func retryAfter(value string, now time.Time) time.Duration {
 	if seconds, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64); err == nil && seconds >= 0 {
-		return time.Duration(min(seconds, int64((48*time.Hour)/time.Second))) * time.Second
+		return time.Duration(min(seconds, int64(MaxProviderCooldown/time.Second))) * time.Second
 	}
 	if deadline, err := http.ParseTime(value); err == nil && deadline.After(now) {
-		return min(deadline.Sub(now), 48*time.Hour)
+		return min(deadline.Sub(now), MaxProviderCooldown)
 	}
 	return 0
 }
