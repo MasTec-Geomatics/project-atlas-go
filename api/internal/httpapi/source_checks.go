@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
@@ -26,7 +27,8 @@ func (s server) ReferenceListSourceChecks(w http.ResponseWriter, r *http.Request
 	updates := make([]SourceUpdateRead, 0, len(summary.Updates))
 	for _, update := range summary.Updates {
 		updates = append(updates, SourceUpdateRead{
-			Layer: update.Layer, State: update.State, FederalOnly: update.FederalOnly,
+			PublicationId: strconv.FormatInt(update.PublicationID, 10),
+			Layer:         update.Layer, State: update.State, FederalOnly: update.FederalOnly,
 			LastPulled: &update.PublishedAt, Error: update.Problem,
 		})
 	}

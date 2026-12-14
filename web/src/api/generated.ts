@@ -98,6 +98,11 @@ export interface LoadRead {
  *         state has its own. The page's **All states (Federal only)** row sets it.
  */
 export interface LoadRequest {
+  /**
+   * For a refresh, require this installed publication and mode. A stale refresh rejects the whole batch with HTTP 422. Omit for an explicit manual load.
+   * @pattern ^[1-9][0-9]{0,18}$
+   */
+  expected_publication_id?: string;
   federal_only?: boolean;
   layer: string;
   /** @pattern ^[A-Z]{2}$ */
@@ -126,6 +131,11 @@ export interface LoadsStarted {
  *     error: Why the source couldn't be checked, or ``None`` when it has a newer file.
  */
 export interface SourceUpdateRead {
+  /**
+   * Execution ID of the installed publication that was checked, represented as a decimal string.
+   * @pattern ^[1-9][0-9]{0,18}$
+   */
+  publication_id: string;
   /** @nullable */
   error: string | null;
   federal_only: boolean;

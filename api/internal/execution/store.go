@@ -21,16 +21,18 @@ import (
 )
 
 var (
-	ErrNoSources       = errors.New("no enabled sources")
-	ErrPublicationBusy = errors.New("publication scope already has an active execution")
-	ErrConflictingMode = errors.New("publication scope requested in both source modes")
-	ErrNotCancelable   = errors.New("execution is no longer cancelable")
+	ErrNoSources        = errors.New("no enabled sources")
+	ErrStalePublication = errors.New("installed publication changed")
+	ErrPublicationBusy  = errors.New("publication scope already has an active execution")
+	ErrConflictingMode  = errors.New("publication scope requested in both source modes")
+	ErrNotCancelable    = errors.New("execution is no longer cancelable")
 )
 
 type Request struct {
-	DatasetID   int64
-	State       string
-	FederalOnly bool
+	ExpectedPublicationID int64
+	DatasetID             int64
+	State                 string
+	FederalOnly           bool
 }
 
 type LoadJob struct {
@@ -85,16 +87,25 @@ func (s *Store) SubmitValidated(ctx context.Context, actor string, requests []Re
 		return nil, errors.New("an actor and at least one publication scope are required")
 	}
 	batch := make([]Request, 0, len(requests))
-	byScope := make(map[publicationScope]bool, len(requests))
+	isolation := pgx.RepeatableRead
+	byScope := make(map[publicationScope]Request, len(requests))
 	for _, request := range requests {
 		scope := publicationScope{request.DatasetID, request.State}
 		if prior, exists := byScope[scope]; exists {
-			if prior != request.FederalOnly {
+			if prior.FederalOnly != request.FederalOnly {
 				return nil, fmt.Errorf("%s for dataset %d: %w", request.State, request.DatasetID, ErrConflictingMode)
+			}
+			if prior.ExpectedPublicationID != request.ExpectedPublicationID {
+				return nil, ErrStalePublication
 			}
 			continue
 		}
-		byScope[scope] = request.FederalOnly
+		// Conditional refreshes need a fresh snapshot after acquiring the
+		// unique active-slice slot. Manual batches retain repeatable reads.
+		if request.ExpectedPublicationID != 0 {
+			isolation = pgx.ReadCommitted
+		}
+		byScope[scope] = request
 		batch = append(batch, request)
 	}
 	order := make([]int, len(batch))
@@ -107,7 +118,7 @@ func (s *Store) SubmitValidated(ctx context.Context, actor string, requests []Re
 		return cmp.Or(cmp.Compare(a.DatasetID, b.DatasetID), cmp.Compare(a.State, b.State))
 	})
 
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: isolation})
 	if err != nil {
 		return nil, err
 	}
@@ -169,6 +180,15 @@ func (s *Store) insert(ctx context.Context, tx pgx.Tx, q *executiondb.Queries, a
 			return 0, ErrPublicationBusy
 		}
 		return 0, err
+	}
+	if request.ExpectedPublicationID != 0 {
+		installed, err := q.InstalledPublication(ctx, executiondb.InstalledPublicationParams{DatasetID: request.DatasetID, State: request.State})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return 0, err
+		}
+		if err != nil || installed.ExecutionID != request.ExpectedPublicationID || installed.FederalOnly != request.FederalOnly {
+			return 0, ErrStalePublication
+		}
 	}
 	for i, revision := range revisions {
 		if err := q.InsertExecutionSource(ctx, executiondb.InsertExecutionSourceParams{

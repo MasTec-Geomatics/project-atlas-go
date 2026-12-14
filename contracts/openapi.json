@@ -135,6 +135,11 @@
       "LoadRequest": {
         "description": "One layer and state to load, one checked box on the admin page.\n\nAttributes:\n    layer: Layer name, such as ``boundaries.places``.\n    state: Two-letter state code, such as ``TX``.\n    federal_only: Whether to load only from the layer's federal sources, even when the\n        state has its own. The page's **All states (Federal only)** row sets it.",
         "properties": {
+          "expected_publication_id": {
+            "description": "For a refresh, require this installed publication and mode. A stale refresh rejects the whole batch with HTTP 422. Omit for an explicit manual load.",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "type": "string"
+          },
           "federal_only": {
             "default": false,
             "title": "Federal Only",
@@ -529,6 +534,11 @@
       "SourceUpdateRead": {
         "description": "A loaded layer whose last change check found a newer file or an error.\n\nAttributes:\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, such as ``TX``.\n    last_pulled: When the layer last loaded successfully for the state.\n    federal_only: Whether that load left out the state's own sources, and so did the\n        check. Loading the pair again the same way needs ``federal_only`` too.\n    error: Why the source couldn't be checked, or ``None`` when it has a newer file.",
         "properties": {
+          "publication_id": {
+            "description": "Execution ID of the installed publication that was checked, represented as a decimal string.",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "type": "string"
+          },
           "error": {
             "title": "Error",
             "type": [
@@ -562,7 +572,8 @@
           "state",
           "last_pulled",
           "federal_only",
-          "error"
+          "error",
+          "publication_id"
         ],
         "title": "SourceUpdateRead",
         "type": "object"

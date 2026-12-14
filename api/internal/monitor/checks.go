@@ -147,11 +147,12 @@ func (c *Checks) Events(ctx context.Context, id, after int64) ([]monitordb.Batch
 }
 
 type Update struct {
-	Layer       string
-	State       string
-	FederalOnly bool
-	PublishedAt time.Time
-	Problem     *string
+	PublicationID int64
+	Layer         string
+	State         string
+	FederalOnly   bool
+	PublishedAt   time.Time
+	Problem       *string
 }
 
 type ModeHistory struct {
@@ -218,8 +219,9 @@ func (c *Checks) Summary(ctx context.Context) (Summary, error) {
 		}
 		if measurement.UpdateAvailable || measurement.FailureCategory.Valid {
 			update := Update{
-				Layer: target.PublicationSchema + "." + target.PublicationTable,
-				State: target.State, FederalOnly: target.FederalOnly, PublishedAt: target.PublishedAt.Time,
+				PublicationID: target.ID,
+				Layer:         target.PublicationSchema + "." + target.PublicationTable,
+				State:         target.State, FederalOnly: target.FederalOnly, PublishedAt: target.PublishedAt.Time,
 			}
 			if measurement.FailureCategory.Valid {
 				update.Problem = &measurement.FailureCategory.String

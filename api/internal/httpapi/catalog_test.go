@@ -372,6 +372,10 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 			t.Fatalf("after %s: %+v %v", tc.state, got, err)
 		}
 	}
+	var prior string
+	if err := reference.QueryRow(ctx, "SELECT execution_id::text FROM atlas_etl.publications").Scan(&prior); err != nil {
+		t.Fatal(err)
+	}
 	// Only the latest publication is installed. Superseded modes retain their
 	// last verified outcome even after a later inconclusive probe.
 	if _, err := reference.Exec(ctx, `
@@ -413,5 +417,14 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	if err := reference.QueryRow(ctx, "SELECT count(*) FROM atlas_etl.source_check_batches WHERE requested_by='atlas:scheduled-source-check'").Scan(&scheduled); err != nil || scheduled != 1 {
 		t.Fatalf("scheduling was duplicated: %d %v", scheduled, err)
 	}
+
+	stale := fmt.Sprintf(`[{"layer":"boundaries.counties","state":"TX","expected_publication_id":"%s"}]`, prior)
+	result := request(http.MethodPost, "/api/v1/reference/loads", operator, stale, 422)
+	if !strings.Contains(result.Body.String(), "publication changed") {
+		t.Fatalf("wrong refresh error: %s", result.Body)
+	}
+
+	request(http.MethodPost, "/api/v1/reference/loads", operator, `[{"layer":"boundaries.counties","state":"TX","expected_publication_id":"0"}]`, 422)
+	request(http.MethodPost, "/api/v1/reference/loads", operator, fmt.Sprintf(`[{"layer":"boundaries.counties","state":"TX","federal_only":true,"expected_publication_id":"%s"}]`, modes.Updates[0].PublicationId), 202)
 
 }

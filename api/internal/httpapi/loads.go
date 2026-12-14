@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
@@ -118,6 +119,8 @@ func (s server) ReferenceStartLoads(w http.ResponseWriter, r *http.Request) {
 				switch {
 				case errors.Is(err, execution.ErrNoSources):
 					loadProblems(w, []string{noSource(item.Layer, item.State, request.FederalOnly)})
+				case errors.Is(err, execution.ErrStalePublication):
+					loadProblems(w, []string{"The installed publication changed. Check for updates again."})
 				case errors.Is(err, execution.ErrPublicationBusy):
 					loadProblems(w, []string{fmt.Sprintf("%s in %s is already loading", item.Layer, item.State)})
 				case errors.Is(err, errUnsupportedLoad):
@@ -136,19 +139,34 @@ func (s server) ReferenceStartLoads(w http.ResponseWriter, r *http.Request) {
 
 func validateBatch(ctx context.Context, q LoadQueries, requested []LoadRequest) ([]execution.Request, []LoadRequest, []string, error) {
 	var problems []string
-	seen := make(map[[2]string]bool, len(requested))
+	type selection struct {
+		mode     bool
+		expected int64
+	}
+	seen := make(map[[2]string]selection, len(requested))
 	requests := make([]execution.Request, 0, len(requested))
 	accepted := make([]LoadRequest, 0, len(requested))
 	for _, pair := range requested {
 		mode := pair.FederalOnly != nil && *pair.FederalOnly
+		var expected int64
+		if pair.ExpectedPublicationId != nil {
+			id, err := strconv.ParseInt(*pair.ExpectedPublicationId, 10, 64)
+			if err != nil || id < 1 || strconv.FormatInt(id, 10) != *pair.ExpectedPublicationId {
+				problems = append(problems, "Invalid expected publication ID")
+				continue
+			}
+			expected = id
+		}
 		key := [2]string{pair.Layer, pair.State}
 		if prior, exists := seen[key]; exists {
-			if prior != mode {
+			if prior.mode != mode {
 				problems = append(problems, fmt.Sprintf("%s in %s is asked for both with and without federal_only", pair.Layer, pair.State))
+			} else if prior.expected != expected {
+				problems = append(problems, "Conflicting expected publication IDs")
 			}
 			continue
 		}
-		seen[key] = mode
+		seen[key] = selection{mode, expected}
 		if !registry.ValidLayer(pair.Layer) {
 			problems = append(problems, fmt.Sprintf("No layer named '%s'", pair.Layer))
 			continue
@@ -168,7 +186,7 @@ func validateBatch(ctx context.Context, q LoadQueries, requested []LoadRequest) 
 		}
 		pair.FederalOnly = &mode
 		accepted = append(accepted, pair)
-		requests = append(requests, execution.Request{DatasetID: id, State: pair.State, FederalOnly: mode})
+		requests = append(requests, execution.Request{DatasetID: id, State: pair.State, FederalOnly: mode, ExpectedPublicationID: expected})
 	}
 	return requests, accepted, problems, nil
 }
