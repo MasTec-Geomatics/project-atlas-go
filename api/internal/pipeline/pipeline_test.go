@@ -207,6 +207,15 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 	if err := second(0); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("discarding an unlocked session does not require another download", func(t *testing.T) {
+		conn, err := secondPool.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := secondWorker.releaseProvider(conn, 1)(0); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("failed cooldown write reaches caller", func(t *testing.T) {
 		release, err := secondWorker.ProviderPermit(1, 0)(ctx)
 		if err != nil {

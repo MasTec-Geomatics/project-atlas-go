@@ -66,7 +66,9 @@ func (p *Pipeline) releaseProvider(conn *pgxpool.Conn, providerID int64) func(ti
 			unlocked, err := q.UnlockProvider(ctx, providerID)
 			if err != nil || !unlocked {
 				discardBudgetConnection(conn)
-				result = providerError(context.Background())
+				// Closing the session releases its advisory locks. Only a lost
+				// cooldown write above makes this request unsafe to reuse.
+				p.logger.Warn("provider_session_discarded", "provider_id", providerID)
 				return
 			}
 			conn.Release()
