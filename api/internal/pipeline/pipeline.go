@@ -242,7 +242,10 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 	}
 	defer func() { _ = transformed.Close() }()
 	if item.config.Adapter == registry.GoAnywhere {
-		if err := p.saveCheckpoint(ctx, run, item, download); err != nil {
+		_, err = stage(ctx, p, q, run, item, "record", func(ctx context.Context) (struct{}, metadata, error) {
+			return struct{}{}, metadata{"operation": "artifact_checkpoint"}, p.saveCheckpoint(ctx, run, item, download)
+		})
+		if err != nil {
 			return err
 		}
 	}

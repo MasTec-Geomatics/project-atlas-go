@@ -286,6 +286,32 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 	if err := pipeline.saveCheckpoint(ctx, execution.Run{ID: ids[0], Attempt: 1}, cachedSource, acquired{Artifact: result, etag: `"installed"`}); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("share checkpoint failure is recorded after transform", func(t *testing.T) {
+		// Reuse the verified GeoJSON to isolate the post-transform write.
+		item := cachedSource
+		item.ordinal = 2
+		item.config.Adapter = registry.GoAnywhere
+		item.config.Format = "GeoJSON"
+		if _, err := pool.Exec(ctx, "ALTER TABLE atlas_etl.artifact_checkpoints ADD CONSTRAINT reject_checkpoint CHECK(false) NOT VALID"); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if _, err := pool.Exec(ctx, "ALTER TABLE atlas_etl.artifact_checkpoints DROP CONSTRAINT reject_checkpoint"); err != nil {
+				t.Error(err)
+			}
+		}()
+		if err := pipeline.prepareSource(ctx, execution.Run{ID: ids[0], Attempt: 1}, item); err == nil {
+			t.Fatal("expected checkpoint failure")
+		}
+		var recorded bool
+		err := pool.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM atlas_etl.stage_runs WHERE execution_id=$1 AND source_ordinal=2 AND stage='transform' AND status='succeeded')
+			AND EXISTS (SELECT 1 FROM atlas_etl.stage_runs WHERE execution_id=$1 AND source_ordinal=2 AND stage='record' AND status='failed' AND failure_category='record_failure')
+		`, ids[0]).Scan(&recorded)
+		if err != nil || !recorded {
+			t.Fatalf("missing checkpoint failure history: %v", err)
+		}
+	})
 	for _, verdict := range []string{"unchanged", "changed"} {
 		cached, ok := pipeline.reuseHTTP(ctx, pipelinedb.New(pool), func(_ context.Context, endpoint, etag string) (acquisition.HTTPVersion, error) {
 			if endpoint != cachedSource.config.Endpoint || etag != `"installed"` {
