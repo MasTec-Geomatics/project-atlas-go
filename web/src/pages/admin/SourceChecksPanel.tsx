@@ -82,6 +82,9 @@ export function SourceChecksPanel() {
         )}
       </Group>
       {message && <Alert color={error ? "red" : "blue"}>{message}</Alert>}
+      {summary.isError && (
+        <Alert color="red">Could not load source updates. {summary.error.message}</Alert>
+      )}
       {data && (
         <Text size="sm">
           {data.checked_count} checked · {data.unchecked_count} unchecked

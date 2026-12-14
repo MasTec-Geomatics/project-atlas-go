@@ -100,3 +100,26 @@ it("keeps the original revision and draft when another maintainer saves first", 
   expect(screen.getByLabelText("License")).toHaveValue("draft");
   expect(close).not.toHaveBeenCalled();
 });
+
+it("refreshes source checks without closing another editor after a delayed save", async () => {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>((complete) => {
+    resolve = complete;
+  });
+  vi.stubGlobal("fetch", vi.fn().mockReturnValue(promise));
+  const query = new QueryClient();
+  const invalidate = vi.spyOn(query, "invalidateQueries");
+  const close = vi.fn();
+  const view = render(
+    <QueryClientProvider client={query}>
+      <SourceEditor source={source} close={close} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save source" }));
+  view.unmount();
+  resolve(Response.json(source));
+  await waitFor(() =>
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["/api/v1/reference/sources/checks"] }),
+  );
+  expect(close).not.toHaveBeenCalled();
+});
