@@ -59,3 +59,50 @@ it("refreshes active loads when the start response is lost", async () => {
   await user.click(screen.getByRole("button", { name: "Load" }));
   expect(await screen.findByRole("button", { name: "Cancel all" })).toBeInTheDocument();
 });
+
+const observation = {
+  layer: layer.name,
+  state: "TX",
+  checked_at: "2026-02-02T12:00:00Z",
+  last_pulled: "2026-02-01T12:00:00Z",
+};
+
+function renderChecks(currentUpdate: boolean) {
+  const queued = vi.fn();
+  vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+    if (url.endsWith("/checks")) {
+      return Response.json({
+        checked_count: 1,
+        unchecked_count: 0,
+        updates: currentUpdate ? [{ ...observation, federal_only: false, error: null }] : [],
+        mode_history: [
+          { ...observation, federal_only: true, version_state: "changed" },
+          { ...observation, federal_only: false, version_state: "unchanged" },
+        ],
+      });
+    }
+    if (url.endsWith("/loads") && options.method === "POST") queued(options.body);
+    return Response.json([]);
+  });
+  renderRoute("/admin/reference/sources");
+  return queued;
+}
+
+it("shows verified outcomes for both modes without offering historical loads", async () => {
+  renderChecks(false);
+  const user = userEvent.setup();
+  await user.click(await screen.findByText(/latest verified checks by load mode/i));
+  expect(screen.getByRole("row", { name: /wetlands TX Federal only Changed/i })).toBeVisible();
+  expect(screen.getByRole("row", { name: /wetlands TX Standard Unchanged/i })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Load available updates" })).not.toBeInTheDocument();
+});
+
+it("queues only the current update when another load mode changed historically", async () => {
+  const queued = renderChecks(true);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Load available updates" }));
+  expect(await screen.findByText("View queued loads")).toBeInTheDocument();
+  expect(queued).toHaveBeenCalledExactlyOnceWith(
+    JSON.stringify([{ layer: layer.name, state: "TX", federal_only: false }]),
+  );
+});
