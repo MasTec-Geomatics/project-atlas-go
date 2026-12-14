@@ -207,7 +207,7 @@ func addAttributes(ctx context.Context, tx pgx.Tx, table string) ([]string, erro
 	`, table).Scan(&existing); err != nil {
 		return nil, err
 	}
-	types := map[string]string{"null": "text", "number": "numeric", "string": "text", "boolean": "boolean", "array": "jsonb", "object": "jsonb", "mixed": "jsonb"}
+	types := map[string]string{"number": "numeric", "string": "text", "boolean": "boolean", "array": "jsonb", "object": "jsonb", "mixed": "jsonb"}
 	quoted := make([]string, 0, len(columns))
 	for _, column := range columns {
 		if !columnIdentifier.MatchString(column.Name) || slices.Contains([]string{"id", "state", "geom"}, column.Name) {
@@ -219,6 +219,8 @@ func addAttributes(ctx context.Context, tx pgx.Tx, table string) ([]string, erro
 			if current != incoming && current != "jsonb" && column.Kind != "null" && !compatibleAttribute(current, incoming) {
 				return nil, fmt.Errorf("%w: field %s has type %s, received %s", ErrValidation, column.Name, current, incoming)
 			}
+		} else if column.Kind == "null" {
+			continue
 		} else if _, err := tx.Exec(ctx, "ALTER TABLE "+table+" ADD COLUMN "+identifier+" "+incoming); err != nil {
 			return nil, err
 		}

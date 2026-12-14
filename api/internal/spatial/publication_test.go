@@ -55,7 +55,7 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	const valid = `{"type":"Feature","properties":{"NAME":"new","state":"provider","units":7,"gml_id":"feature.1"},"geometry":{"type":"LineString","coordinates":[[-102,31],[-97,31]]}}`
+	const valid = `{"type":"Feature","properties":{"NAME":"new","state":"provider","units":7,"optional":null,"gml_id":"feature.1"},"geometry":{"type":"LineString","coordinates":[[-102,31],[-97,31]]}}`
 	const bad = `{"type":"Feature","properties":{"Label":"invalid"},"geometry":{"type":"Polygon","coordinates":[[[-99,30],[-96,32],[-99,32],[-96,30],[-99,30]]]}}`
 	options := StageOptions{ExecutionID: 1, Attempt: 1, SourceOrdinal: 1, ClipToState: true, FieldMapping: map[string]string{"NAME": "label"}}
 	ambiguous := options
@@ -127,6 +127,10 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 	if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "units") || !strings.Contains(err.Error(), "numeric") || !strings.Contains(err.Error(), "text") {
 		t.Errorf("schema mismatch was not diagnosed: %v", err)
 	}
+	var premature bool
+	if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='hydro.streams'::regclass AND attname='optional')").Scan(&premature); err != nil || premature {
+		t.Errorf("type inferred from null: %v", err)
+	}
 	var published bool
 	if err := pool.QueryRow(ctx, `
 		SELECT EXISTS (
@@ -137,5 +141,23 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 		AND NOT EXISTS (SELECT 1 FROM atlas_etl.staged_features WHERE execution_id=1)
 	`).Scan(&published); err != nil || !published {
 		t.Fatalf("publication did not preserve and replace the correct data: %v %v", published, err)
+	}
+	if _, err := Stage(ctx, pool, strings.NewReader(strings.Replace(valid, `"optional":null`, `"optional":12`, 1)), options); err != nil {
+		t.Fatal(err)
+	}
+	tx, err = pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := PublishState(ctx, tx, 2, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var typed bool
+	if err := pool.QueryRow(ctx, "SELECT pg_typeof(optional)='numeric'::regtype AND optional=12 FROM hydro.streams_ok").Scan(&typed); err != nil || !typed {
+		t.Fatalf("late numeric inference failed: %v", err)
 	}
 }
