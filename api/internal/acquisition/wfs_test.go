@@ -84,3 +84,18 @@ func TestWFSLimitsAndFailures(t *testing.T) {
 		t.Errorf("unbounded token: %v", err)
 	}
 }
+
+func TestWFSRetainsIdentityAcrossLongCommonPrefixes(t *testing.T) {
+	const root = `<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs" xmlns:gml="http://www.opengis.net/gml">`
+	const end = `</wfs:FeatureCollection>`
+	prefix := strings.Repeat("x", 64<<10)
+	member := func(suffix string) string {
+		return `<gml:featureMember><record gml:id="` + prefix + suffix + `"/></gml:featureMember>`
+	}
+	if err := verifyFeatureCollection(strings.NewReader(root+member("a")+member("b")+end), 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyFeatureCollection(strings.NewReader(root+member("a")+member("a")+end), 2); err == nil {
+		t.Fatal("duplicate was accepted")
+	}
+}
