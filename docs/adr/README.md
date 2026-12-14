@@ -35,6 +35,7 @@ Dates in ADR headers record when the foundation documentation was written. The d
 | 0024 | [Dataset validation and schema management](0024-dataset-validation-and-schema-management.md) | Accepted | 2026-12-11 | Gate publication on data quality and support source-native or normalized schemas |
 | 0025 | [Source lifecycle, health monitoring and scheduling](0025-source-lifecycle-health-monitoring-and-scheduling.md) | Accepted | 2026-12-11 | Manage source lifecycle and authorize scheduled refresh separately from monitoring |
 | 0026 | [Reference administration, security and configuration auditing](0026-reference-administration-security-and-configuration-auditing.md) | Accepted | 2026-12-11 | Enforce RBAC and audit source revisions and administrative actions |
+| 0027 | [Local development and agent isolation](0027-agent-development.md) | Accepted | 2026-12-14 | Amend ADR 0010 for mise and gofumpt and isolate local development roles |
 
 ADRs 0007, 0017, 0018 and 0020 record their project owner-approved amendments dated 2026-12-11. See the [open-decisions register](../open-decisions.md) for implementation choices still pending.
 

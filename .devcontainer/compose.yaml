@@ -1,0 +1,105 @@
+x-base: &base
+  image: ${COMPOSE_PROJECT_NAME}-dev:local
+  pull_policy: never
+  init: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  working_dir: /workspace
+
+x-agent: &agent
+  <<: *base
+  profiles: [agents]
+
+# Hide dependency-supplied reviewer instructions, even in a populated checkout.
+x-reader: &reader
+  <<: *agent
+  tmpfs: ["/workspace/web/node_modules:ro,noexec,nosuid,nodev"]
+
+x-claude: &claude
+  <<: *reader
+  environment:
+    HOME: /claude-state
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1"
+    MISE_DATA_DIR: /home/developer/.local/share/mise
+    MISE_GLOBAL_CONFIG_FILE: /home/developer/.config/mise/config.toml
+
+services:
+  development:
+    <<: *base
+    build:
+      context: ..
+      dockerfile: .devcontainer/Dockerfile
+      args:
+        USER_UID: ${DEV_UID:-1000}
+        USER_GID: ${DEV_GID:-1000}
+    volumes:
+      - ..:/workspace
+
+  codex:
+    <<: *agent
+    volumes:
+      # Only implement runs with write access, inside a disposable task clone.
+      - ..:/workspace:${CODEX_ACCESS:-ro}
+      - ../.git:/workspace/.git:${CODEX_ACCESS:-ro}
+      - ../.git/config:/workspace/.git/config:ro
+      - ../.git/info:/workspace/.git/info:ro
+      - ../.git/objects:/workspace/.git/objects:${CODEX_ACCESS:-ro}
+      - ../.git/objects/info:/workspace/.git/objects/info:ro
+      # Anchor ancestors so a rename cannot detach a protected child mount.
+      - ../docs:/workspace/docs:${CODEX_ACCESS:-ro}
+      - ../.github:/workspace/.github:${CODEX_ACCESS:-ro}
+      - ../tests:/workspace/tests:${CODEX_ACCESS:-ro}
+      # Protect Git settings and commands the host runs after implementation.
+      - ../.githooks:/workspace/.githooks:ro
+      - ../.gitattributes:/workspace/.gitattributes:ro
+      - ../.devcontainer:/workspace/.devcontainer:ro
+      - ../.codex:/workspace/.codex:ro
+      - ../.claude:/workspace/.claude:ro
+      - ../.greptile:/workspace/.greptile:ro
+      - ../mise.toml:/workspace/mise.toml:ro
+      - ../justfile:/workspace/justfile:ro
+      - ../AGENTS.md:/workspace/AGENTS.md:ro
+      - ../CLAUDE.md:/workspace/CLAUDE.md:ro
+      - ../.coderabbit.yaml:/workspace/.coderabbit.yaml:ro
+      - ../docs/quality-gates.md:/workspace/docs/quality-gates.md:ro
+      - ../docs/adr:/workspace/docs/adr:ro
+      - ../.github/workflows:/workspace/.github/workflows:ro
+      - ../tests/acceptance:/workspace/tests/acceptance:ro
+      - ../tests/workflow.sh:/workspace/tests/workflow.sh:ro
+      - codex-state:/home/developer/.codex
+
+  acceptance:
+    network_mode: none
+    <<: *agent
+    volumes:
+      - ..:/workspace:ro
+
+  claude-test:
+    <<: *claude
+    volumes:
+      - ..:/workspace:ro
+      - ../tests/acceptance:/workspace/tests/acceptance
+      - claude-state:/claude-state
+
+  claude-review:
+    <<: *claude
+    volumes:
+      - ..:/workspace:ro
+      - claude-state:/claude-state
+
+  coderabbit:
+    <<: *reader
+    volumes:
+      - ..:/workspace:ro
+      - coderabbit-state:/home/developer/.coderabbit
+
+volumes:
+  codex-state:
+    external: true
+    name: agentic-codex
+  claude-state:
+    external: true
+    name: agentic-claude
+  coderabbit-state:
+    external: true
+    name: agentic-coderabbit

@@ -11,19 +11,11 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: 24
-      - uses: oven-sh/setup-bun@v2
+          persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
         with:
-          bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-      - run: bun run api:generate && git diff --exit-code
-      - run: bun run fmt && bun run lint && bun run lint:css
-      - run: bun run test --run
-      - run: bun run build
+          version: 2026.12.7
+      - run: just verify-web

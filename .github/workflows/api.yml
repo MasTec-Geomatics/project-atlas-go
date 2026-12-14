@@ -12,30 +12,14 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          go-version-file: api/go.mod
-          cache-dependency-path: api/go.sum
-      - name: Check generation
-        working-directory: api
-        run: |
-          go generate ./...
-          go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
-          git diff --exit-code
+          persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+        with:
+          version: 2026.12.7
       - name: Install GDAL
         run: |
           sudo apt-get update
           sudo apt-get install -y gdal-bin
-      - name: Test
-        working-directory: api
-        run: go test -race ./...
-      - uses: golangci/golangci-lint-action@v8
-        with:
-          version: v2.15.0
-          working-directory: api
-      - name: Check formatting
-        working-directory: api
-        run: golangci-lint fmt --diff
-      - name: Validate Compose
-        run: docker compose -f deploy/local/compose.yaml config --quiet
+      - run: just verify-api

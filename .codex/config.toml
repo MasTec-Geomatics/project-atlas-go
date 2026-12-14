@@ -1,0 +1,11 @@
+approval_policy = "never"
+sandbox_mode = "workspace-write"
+
+[sandbox_workspace_write]
+    network_access = true
+
+[features]
+    multi_agent_v2 = true
+
+[agents]
+    max_concurrent_threads_per_session = 4

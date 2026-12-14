@@ -148,7 +148,7 @@ The objective is to establish a traceable publication process and reduce rework 
 | Logging               | log/slog                    | Structured application logging                        |
 | Testing               | Go testing / Testcontainers | Unit and integration testing                          |
 | Code Quality          | golangci-lint               | Static analysis and linting                           |
-| Formatting            | gofmt / goimports           | Consistent Go formatting                              |
+| Formatting            | gofumpt / goimports         | Consistent Go formatting                              |
 | Dependency Management | Go Modules                  | Dependency and toolchain version management           |
 
 ### Frontend
@@ -604,6 +604,8 @@ The repository structure will evolve as features are introduced. Directories and
 Specialized Python workers may be introduced as an additional top-level application component when required.
 
 ## Development
+
+See the [agent development guide](docs/agent-development.md) for mise setup, isolated roles, persistent authentication and the [quality gates](docs/quality-gates.md).
 
 ### Requirements
 
