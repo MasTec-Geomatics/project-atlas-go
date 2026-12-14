@@ -37,7 +37,7 @@ func HTTP(logger *slog.Logger) (func(http.Handler) http.Handler, error) {
 			defer span.End()
 
 			response := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
-			aborted := serve(response, r.WithContext(ctx), next)
+			aborted, panicked := serve(response, r.WithContext(ctx), next)
 			route := chi.RouteContext(r.Context()).RoutePattern()
 			if route == "" {
 				route = "unmatched"
@@ -65,8 +65,12 @@ func HTTP(logger *slog.Logger) (func(http.Handler) http.Handler, error) {
 			if status >= 500 {
 				level = slog.LevelWarn
 			}
+			if panicked {
+				level = slog.LevelError
+				span.AddEvent("handler_panic")
+			}
 			logger.Log(ctx, level, "http_request", "request_id", requestID,
-				"route", route, "status", status, "duration_ms", elapsed.Milliseconds(),
+				"route", route, "status", status, "handler_panic", panicked, "duration_ms", elapsed.Milliseconds(),
 				"trace_id", span.SpanContext().TraceID().String())
 			if aborted {
 				panic(http.ErrAbortHandler)
@@ -77,10 +81,11 @@ func HTTP(logger *slog.Logger) (func(http.Handler) http.Handler, error) {
 
 // Keep recovery inside instrumentation. Never expose panic values in logs,
 // and abort a partially written response instead of appending an error body.
-func serve(w middleware.WrapResponseWriter, r *http.Request, next http.Handler) (abort bool) {
+func serve(w middleware.WrapResponseWriter, r *http.Request, next http.Handler) (abort, panicked bool) {
 	defer func() {
 		if failure := recover(); failure != nil {
-			if failure == http.ErrAbortHandler || w.Status() != 0 {
+			panicked = failure != http.ErrAbortHandler
+			if !panicked || w.Status() != 0 {
 				abort = true
 				return
 			}
@@ -88,5 +93,5 @@ func serve(w middleware.WrapResponseWriter, r *http.Request, next http.Handler) 
 		}
 	}()
 	next.ServeHTTP(w, r)
-	return false
+	return false, false
 }
