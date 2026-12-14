@@ -470,7 +470,6 @@
             "type": "boolean"
           },
           "is_heavy": {
-            "default": false,
             "title": "Is Heavy",
             "type": "boolean"
           },

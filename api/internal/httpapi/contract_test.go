@@ -6,7 +6,7 @@ import (
 )
 
 func TestPatchOmissionAndExplicitNull(t *testing.T) {
-	for _, input := range []string{`{}`, `{"license":null}`, `{"keep":null}`, `{"license":"new"}`, `{"is_enabled":false}`} {
+	for _, input := range []string{`{}`, `{"license":null}`, `{"keep":null}`, `{"license":"new"}`, `{"is_enabled":false}`, `{"is_heavy":false}`} {
 		var patch SourceUpdate
 		if err := json.Unmarshal([]byte(input), &patch); err != nil {
 			t.Fatal(err)
