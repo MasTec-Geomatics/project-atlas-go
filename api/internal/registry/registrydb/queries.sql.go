@@ -377,7 +377,11 @@ func (q *Queries) LockSource(ctx context.Context, id int64) (LockSourceRow, erro
 }
 
 const providersForHost = `-- name: ProvidersForHost :many
-SELECT id FROM atlas_etl.providers WHERE request_policy->'allowed_hosts' ? $1::text ORDER BY id LIMIT 2
+SELECT id FROM atlas_etl.providers
+WHERE EXISTS (
+    SELECT 1 FROM jsonb_array_elements_text(request_policy->'allowed_hosts') AS names(hostname)
+    WHERE lower(names.hostname) = lower($1::text)
+) ORDER BY id LIMIT 2
 `
 
 func (q *Queries) ProvidersForHost(ctx context.Context, host string) ([]int64, error) {

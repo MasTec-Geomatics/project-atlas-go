@@ -84,7 +84,7 @@ func (source LegacySource) prepare() (legacyEntry, error) {
 		return legacyEntry{}, errors.New("invalid endpoint URL")
 	}
 	if config.Adapter == ArcGIS {
-		query, err := url.ParseQuery(endpoint.RawQuery)
+		query, err := ArcGISQuery(endpoint.RawQuery)
 		if err != nil {
 			return legacyEntry{}, errors.New("invalid ArcGIS query parameters")
 		}
@@ -231,21 +231,7 @@ func importEntry(ctx context.Context, q *registrydb.Queries, actor string, entry
 	if _, err := q.FindLegacySource(ctx, legacyID); !errors.Is(err, pgx.ErrNoRows) {
 		return false, err
 	}
-	sum := sha256.Sum256([]byte(entry.host))
-	slug := "legacy-host-" + hex.EncodeToString(sum[:16])
-	policy, err := json.Marshal(struct {
-		AllowedHosts     []string `json:"allowed_hosts"`
-		WFSShorthandBBox bool     `json:"wfs_shorthand_bbox,omitempty"`
-	}{AllowedHosts: []string{entry.host}, WFSShorthandBBox: entry.host == "sdmdataaccess.sc.egov.usda.gov"})
-	if err != nil {
-		return false, err
-	}
-	if err := q.CreateLegacyProvider(ctx, registrydb.CreateLegacyProviderParams{
-		Slug: slug, Name: entry.host, RequestPolicy: policy,
-	}); err != nil {
-		return false, err
-	}
-	providerID, err := q.LegacyProviderID(ctx, slug)
+	providerID, err := importProvider(ctx, q, entry.host)
 	if err != nil {
 		return false, err
 	}
@@ -267,4 +253,32 @@ func importEntry(ctx context.Context, q *registrydb.Queries, actor string, entry
 		Actor: actor, Config: entry.config, State: entry.source.State, Enabled: entry.source.Enabled,
 	})
 	return err == nil, err
+}
+
+func importProvider(ctx context.Context, q *registrydb.Queries, host string) (int64, error) {
+	providers, err := q.ProvidersForHost(ctx, host)
+	if err != nil {
+		return 0, err
+	}
+	if len(providers) > 1 {
+		return 0, fmt.Errorf("%w: endpoint matches multiple providers", ErrSourceConfiguration)
+	}
+	if len(providers) == 1 {
+		return providers[0], nil
+	}
+	sum := sha256.Sum256([]byte(host))
+	slug := "legacy-host-" + hex.EncodeToString(sum[:16])
+	policy, err := json.Marshal(struct {
+		AllowedHosts     []string `json:"allowed_hosts"`
+		WFSShorthandBBox bool     `json:"wfs_shorthand_bbox,omitempty"`
+	}{AllowedHosts: []string{host}, WFSShorthandBBox: host == "sdmdataaccess.sc.egov.usda.gov"})
+	if err != nil {
+		return 0, err
+	}
+	if err := q.CreateLegacyProvider(ctx, registrydb.CreateLegacyProviderParams{
+		Slug: slug, Name: host, RequestPolicy: policy,
+	}); err != nil {
+		return 0, err
+	}
+	return q.LegacyProviderID(ctx, slug)
 }
