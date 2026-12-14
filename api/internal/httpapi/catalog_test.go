@@ -178,6 +178,8 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		}
 		return response
 	}
+	request(http.MethodPost, "/api/v1/reference/loads/bad/cancel", viewer, "", 400)
+	request(http.MethodPatch, "/api/v1/reference/sources/bad", viewer, "", 400)
 	operator := "Bearer " + token("operator")
 	request(http.MethodPost, "/api/v1/reference/loads", viewer, batch, 403)
 	started := request(http.MethodPost, "/api/v1/reference/loads", operator, batch, 202)
@@ -232,15 +234,49 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		t.Fatalf("legacy partial update failed: %s %v", legacy.Body, err)
 	}
 
+	// Simulate a second write before the first handler serializes its result.
+	recorder := httptest.NewRecorder()
+	active, err := registrydb.New(reference).ActiveSource(ctx, created.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := store.History(ctx, active.ID)
+	if err != nil || len(history) != 3 {
+		t.Fatalf("unexpected revisions: %v %v", history, err)
+	}
+	for _, revision := range history {
+		if revision.ID == created.RevisionId {
+			respondSource(recorder, created.Id, created.Layer, revision, http.StatusCreated)
+		}
+	}
+	var first SourceRead
+	if err := json.Unmarshal(recorder.Body.Bytes(), &first); err != nil || first.RevisionId != created.RevisionId || first.IsEnabled {
+		t.Fatalf("create response changed after a later save: %s", recorder.Body)
+	}
+
 	if _, err := reference.Exec(ctx, `
 		WITH installed AS (
 			INSERT INTO atlas_etl.executions (dataset_id,state,requested_by,configuration_snapshot,status,finished_at)
-			VALUES (1,'TX','fixture','{}','succeeded',now()) RETURNING id
+			SELECT 1,'TX','fixture',configuration_snapshot,'succeeded',now()
+			FROM atlas_etl.executions WHERE id=$1 RETURNING id
 		)
 		INSERT INTO atlas_etl.publications (execution_id,dataset_id,state,row_count)
 		SELECT id,1,'TX',1 FROM installed
-	`); err != nil {
+	`, runs[0].Id); err != nil {
 		t.Fatal(err)
+	}
+	batchID, err := checks.Submit(ctx, "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued, err := checks.Status(ctx, batchID)
+	if err != nil || queued.Total != 1 || queued.Status != "queued" {
+		t.Fatalf("incorrect pinned total: %+v %v", queued, err)
+	}
+	waiting := httptest.NewRecorder()
+	streamChecks(waiting, httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx), checks, batchID, time.Millisecond)
+	if !strings.Contains(waiting.Body.String(), "queued") {
+		t.Fatalf("no queued notice: %s", waiting.Body)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	permit := func(int64, time.Duration) acquisition.Permit {
@@ -265,9 +301,6 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if err := checks.Schedule(ctx, time.Hour); err != nil {
-		t.Fatal(err)
-	}
 	events := request(http.MethodPost, "/api/v1/reference/sources/checks", operator, "", 200)
 	if contentType := events.Header().Get("Content-Type"); contentType != "application/x-ndjson" {
 		t.Fatalf("unexpected stream type %q", contentType)
@@ -281,6 +314,27 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	if err := json.Unmarshal(summary.Body.Bytes(), &observations); err != nil || observations.CheckedAt == nil ||
 		observations.UncheckedCount != 1 || observations.CheckedCount != 0 {
 		t.Fatalf("unknown version was counted as verified: %v %v", observations, err)
+	}
+	for _, tc := range []struct {
+		state              string
+		updates, unchecked int
+	}{
+		{"changed", 1, 0}, {"unknown", 1, 1}, {"unchanged", 0, 0}, {"unknown", 0, 1},
+	} {
+		_, err := reference.Exec(ctx, `WITH b AS (INSERT INTO atlas_etl.source_check_batches(requested_by,status,finished_at)
+	    VALUES ('fixture','succeeded',now()) RETURNING id)
+	    INSERT INTO atlas_etl.source_observations(batch_id,execution_id,availability,version_state)
+	    SELECT b.id,p.execution_id,'available',$1 FROM b CROSS JOIN atlas_etl.publications p`, tc.state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := checks.Summary(ctx)
+		if err != nil || len(got.Updates) != tc.updates || got.Unchecked != tc.unchecked {
+			t.Fatalf("after %s: %+v %v", tc.state, got, err)
+		}
+	}
+	if err := checks.Schedule(ctx, time.Hour); err != nil {
+		t.Fatal(err)
 	}
 	if err := checks.Schedule(ctx, time.Hour); err != nil {
 		t.Fatal(err)

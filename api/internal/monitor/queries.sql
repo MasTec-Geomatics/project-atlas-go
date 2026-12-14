@@ -6,7 +6,9 @@ ON CONFLICT DO NOTHING RETURNING id;
 SELECT id FROM atlas_etl.source_check_batches WHERE status IN ('queued','running');
 
 -- name: AttachBatchJob :exec
-UPDATE atlas_etl.source_check_batches SET job_id=$2 WHERE id=$1;
+UPDATE atlas_etl.source_check_batches SET job_id=$2,
+    total=(SELECT count(*)::integer FROM atlas_etl.source_check_targets WHERE batch_id=$1)
+WHERE id=$1;
 
 -- name: CheckBatch :one
 SELECT id, status, total, job_id FROM atlas_etl.source_check_batches WHERE id=$1;
@@ -41,7 +43,10 @@ JOIN atlas_etl.datasets d ON d.id=e.dataset_id
 WHERE o.batch_id=$1 AND o.id>$2 ORDER BY o.id;
 
 -- name: LatestObservation :one
-SELECT checked_at,availability,version_state,failure_category
+SELECT checked_at,availability,version_state,failure_category,
+       (COALESCE((SELECT v.version_state FROM atlas_etl.source_observations v
+                  WHERE v.execution_id=$1 AND v.version_state <> 'unknown'
+                  ORDER BY v.id DESC LIMIT 1), 'unknown') = 'changed')::boolean AS update_available
 FROM atlas_etl.source_observations WHERE execution_id=$1 ORDER BY id DESC LIMIT 1;
 
 -- name: PinCheckTargets :exec
