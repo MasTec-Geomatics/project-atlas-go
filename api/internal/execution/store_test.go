@@ -150,6 +150,33 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 			t.Fatalf("missing job not recovered: %v", err)
 		}
 	})
+	t.Run("one failed repair does not starve later jobs", func(t *testing.T) {
+		ids, err := store.Submit(ctx, "fixture", []Request{{DatasetID: 1, State: "CA"}, {DatasetID: 1, State: "OR"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range ids {
+			if _, err := pool.Exec(ctx, "DELETE FROM atlas_jobs.river_job WHERE id=(SELECT job_id FROM atlas_etl.executions WHERE id=$1)", id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := pool.Exec(ctx, "ALTER TABLE atlas_etl.executions ADD CONSTRAINT fail_ca_repair CHECK(state<>'CA' OR status<>'failed') NOT VALID"); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Reconcile(ctx); err == nil {
+			t.Error("missing candidate failure")
+		}
+		var done bool
+		if err := pool.QueryRow(ctx, "SELECT status='failed' FROM atlas_etl.executions WHERE state='OR'").Scan(&done); err != nil || !done {
+			t.Errorf("later candidate skipped: %v", err)
+		}
+		if _, err := pool.Exec(ctx, "ALTER TABLE atlas_etl.executions DROP CONSTRAINT fail_ca_repair"); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("shutdown does not exhaust a final attempt", func(t *testing.T) {
 		ids, err := store.Submit(ctx, "fixture", []Request{{DatasetID: 1, State: "HI"}})
 		if err != nil {

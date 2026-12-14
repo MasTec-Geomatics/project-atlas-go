@@ -14,25 +14,27 @@ import (
 func (s *Store) Reconcile(ctx context.Context) error {
 	queries := executiondb.New(s.pool)
 	var after int64
+	var failures []error
 	for {
 		page, err := queries.ReconciliationCandidates(ctx, after)
 		if err != nil {
-			return err
+			return errors.Join(append(failures, err)...)
 		}
 		if len(page) == 0 {
-			return nil
+			return errors.Join(failures...)
 		}
 		for _, candidate := range page {
-			status, category, err := s.reconcileStatus(ctx, candidate.JobID.Int64)
-			if err != nil {
-				return err
-			}
-			if status != "" {
-				if err := s.reconcileExecution(ctx, candidate, status, category); err != nil {
-					return err
-				}
+			if err := ctx.Err(); err != nil {
+				return errors.Join(append(failures, err)...)
 			}
 			after = candidate.ID
+			status, category, err := s.reconcileStatus(ctx, candidate.JobID.Int64)
+			if err == nil && status != "" {
+				err = s.reconcileExecution(ctx, candidate, status, category)
+			}
+			if err != nil {
+				failures = append(failures, err)
+			}
 		}
 	}
 }
