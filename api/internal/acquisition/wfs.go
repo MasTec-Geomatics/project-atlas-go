@@ -1,6 +1,7 @@
 package acquisition
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -36,16 +37,22 @@ func (h *HTTP) AcquireWFS(ctx context.Context, endpoint string, params WFSReques
 	if err != nil {
 		return artifact.Artifact{}, &Failure{Kind: InvalidRequest}
 	}
+	for key := range query {
+		switch strings.ToLower(key) {
+		case "service", "request", "version", "typename", "typenames", "bbox", "count", "maxfeatures", "startindex", "outputformat", "resulttype":
+			query.Del(key)
+		}
+	}
 	query.Set("service", "WFS")
 	query.Set("request", "GetFeature")
 	query.Set("version", params.Version)
 	switch params.Version {
 	case "1.1.0":
 		query.Set("typeName", params.Layer)
-		query.Del("typeNames")
+
 	case "2.0.0":
 		query.Set("typeNames", params.Layer)
-		query.Del("typeName")
+
 	default:
 		return artifact.Artifact{}, &Failure{Kind: InvalidRequest}
 	}
@@ -54,20 +61,16 @@ func (h *HTTP) AcquireWFS(ctx context.Context, endpoint string, params WFSReques
 		return artifact.Artifact{}, err
 	}
 	query.Set("bbox", bounds)
-	query.Del("count")
-	query.Del("maxFeatures")
-	query.Del("startIndex")
-	query.Del("outputFormat")
 
 	query.Set("resultType", "hits")
 	u.RawQuery = query.Encode()
-	count, _, err := retry(ctx, h.policy, func() (int, *Failure) {
+	count, _, err := retry(ctx, h.policy, func() (n int, failure *Failure) {
 		response, failure := h.wfsResponse(ctx, u.String())
 		if failure != nil {
 			return 0, failure
 		}
-		defer func() { _ = response.Body.Close() }()
-		return wfsHits(io.LimitReader(response.Body, 1<<20), params.MaxFeatures)
+		defer closeResponse(response.Body, &failure)
+		return wfsHits(ctx, response.Body, params.MaxFeatures)
 	})
 	if err != nil {
 		return artifact.Artifact{}, err
@@ -98,34 +101,57 @@ func wfsBounds(bounds [4]float64, shorthand bool) (string, error) {
 	return strings.Join(values, ","), nil
 }
 
-func wfsHits(input io.Reader, maxFeatures int) (int, *Failure) {
-	decoder := xml.NewDecoder(input)
+func wfsHits(ctx context.Context, input io.Reader, maxFeatures int) (int, *Failure) {
+	const maxBytes = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(input, maxBytes+1))
+	if err != nil {
+		return 0, classify(ctx, err)
+	}
+	if len(data) > maxBytes {
+		return 0, &Failure{Kind: InvalidResponse}
+	}
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	count := -1
 	for {
 		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) && count >= 0 {
+			break
+		}
 		if err != nil {
 			return 0, &Failure{Kind: InvalidResponse}
 		}
-		root, ok := token.(xml.StartElement)
-		if !ok {
-			continue
-		}
-		if !wfsCollection(root) {
+		switch item := token.(type) {
+		case xml.StartElement:
+			if count >= 0 || !wfsCollection(item) || decoder.Skip() != nil {
+				return 0, &Failure{Kind: InvalidResponse}
+			}
+			for _, attr := range item.Attr {
+				if attr.Name.Local != "numberMatched" && attr.Name.Local != "numberOfFeatures" {
+					continue
+				}
+				if count >= 0 {
+					return 0, &Failure{Kind: InvalidResponse}
+				}
+				count, err = strconv.Atoi(attr.Value)
+				if err != nil || count < 0 || count > maxFeatures {
+					return 0, &Failure{Kind: Incomplete}
+				}
+			}
+			if count < 0 {
+				return 0, &Failure{Kind: InvalidResponse}
+			}
+		case xml.CharData:
+			if len(bytes.TrimSpace(item)) != 0 {
+				return 0, &Failure{Kind: InvalidResponse}
+			}
+		case xml.Directive:
 			return 0, &Failure{Kind: InvalidResponse}
 		}
-		for _, attr := range root.Attr {
-			if attr.Name.Local == "numberMatched" || attr.Name.Local == "numberOfFeatures" {
-				count, err := strconv.Atoi(attr.Value)
-				if err == nil && count == 0 {
-					return 0, &Failure{Kind: EmptyCoverage}
-				}
-				if err == nil && count > 0 && count <= maxFeatures {
-					return count, nil
-				}
-				return 0, &Failure{Kind: Incomplete}
-			}
-		}
-		return 0, &Failure{Kind: InvalidResponse}
 	}
+	if count == 0 {
+		return 0, &Failure{Kind: EmptyCoverage}
+	}
+	return count, nil
 }
 
 func wfsCollection(root xml.StartElement) bool {
@@ -143,20 +169,21 @@ func (h *HTTP) wfsResponse(ctx context.Context, endpoint string) (*http.Response
 		return nil, classify(ctx, err)
 	}
 	if response.StatusCode != http.StatusOK {
-		_ = response.Body.Close()
-		return nil, classifyStatus(response.StatusCode, response.Header.Get("Retry-After"))
+		failure := classifyStatus(response.StatusCode, response.Header.Get("Retry-After"))
+		closeResponse(response.Body, &failure)
+		return nil, failure
 	}
 	return response, nil
 }
 
-func (h *HTTP) wfsFeatures(ctx context.Context, endpoint string, count int, store *artifact.Store) (artifact.Artifact, *Failure) {
+func (h *HTTP) wfsFeatures(ctx context.Context, endpoint string, count int, store *artifact.Store) (result artifact.Artifact, failure *Failure) {
 	requestCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	response, failure := h.wfsResponse(requestCtx, endpoint)
 	if failure != nil {
 		return artifact.Artifact{}, failure
 	}
-	defer func() { _ = response.Body.Close() }()
+	defer closeResponse(response.Body, &failure)
 	reader, writer := io.Pipe()
 	done := make(chan struct{})
 	go func() {
@@ -175,19 +202,35 @@ func (h *HTTP) wfsFeatures(ctx context.Context, endpoint string, count int, stor
 }
 
 func verifyFeatureCollection(input io.Reader, expected int) error {
-	decoder := xml.NewDecoder(input)
+	// Limit reads before Token allocates a whole text node. Reset the budget
+	// per token so ordinary multi-gigabyte collections can still stream.
+	const tokenBudget = 8 << 20
+	limited := &io.LimitedReader{R: input}
+	decoder := xml.NewDecoder(limited)
 	depth, features, memberDepth := 0, 0, 0
 	seen := make(map[string]bool)
 	rootClosed := false
 	for {
+		limited.N = tokenBudget
 		token, err := decoder.Token()
+		if limited.N == 0 {
+			return &Failure{Kind: InvalidResponse}
+		}
 		if errors.Is(err, io.EOF) && rootClosed {
 			break
 		}
 		if err != nil {
-			return &Failure{Kind: InvalidResponse, Retryable: true}
+			var syntax *xml.SyntaxError
+			if errors.As(err, &syntax) || errors.Is(err, io.EOF) {
+				return &Failure{Kind: InvalidResponse, Retryable: true}
+			}
+			return err
 		}
 		switch item := token.(type) {
+		case xml.CharData:
+			if depth == 0 && len(bytes.TrimSpace(item)) != 0 {
+				return &Failure{Kind: InvalidResponse}
+			}
 		case xml.StartElement:
 			depth++
 			if depth > 128 || rootClosed {

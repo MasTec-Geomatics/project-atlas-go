@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
 )
@@ -16,7 +19,7 @@ func TestWFSGMLVerifiesHitCount(t *testing.T) {
 		t.Run(fmt.Sprint(complete), func(t *testing.T) {
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				query := r.URL.Query()
-				if query.Get("typeName") != "mapunitpoly" || query.Get("bbox") == "" {
+				if query.Get("typeName") != "mapunitpoly" || query.Get("bbox") == "" || query.Has("OUTPUTFORMAT") || query.Has("TYPENAME") || query.Get("keep") != "yes" {
 					t.Errorf("unexpected WFS query: %v", query)
 				}
 				if query.Get("resultType") == "hits" {
@@ -37,7 +40,7 @@ func TestWFSGMLVerifiesHitCount(t *testing.T) {
 			}
 			defer func() { _ = store.Close() }()
 			client := &HTTP{client: provider.Client(), policy: Policy{Attempts: 1}, validate: func(string) error { return nil }}
-			got, err := client.AcquireWFS(context.Background(), provider.URL, WFSRequest{
+			got, err := client.AcquireWFS(context.Background(), provider.URL+"?OUTPUTFORMAT=json&TYPENAME=other&keep=yes", WFSRequest{
 				Version: "1.1.0", Layer: "mapunitpoly", BoundingBox: [4]float64{-100, 28, -99, 29}, MaxFeatures: 10,
 			}, store)
 			if complete {
@@ -51,5 +54,33 @@ func TestWFSGMLVerifiesHitCount(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestWFSLimitsAndFailures(t *testing.T) {
+	const root = `<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs" numberOfFeatures="0">`
+	const end = `</wfs:FeatureCollection>`
+	for _, suffix := range []string{"", end + "<extra/>", end + "trailing", strings.Repeat(" ", 1<<20) + end} {
+		_, failure := wfsHits(t.Context(), strings.NewReader(root+suffix), 1)
+		if failure == nil || failure.Kind != InvalidResponse {
+			t.Errorf("malformed hits accepted: %v", failure)
+		}
+	}
+	if _, failure := wfsHits(t.Context(), strings.NewReader(root+end), 1); failure == nil || failure.Kind != EmptyCoverage {
+		t.Fatalf("empty hits: %v", failure)
+	}
+	if _, failure := wfsHits(t.Context(), iotest.ErrReader(os.ErrDeadlineExceeded), 1); failure == nil || failure.Kind != ResponseTimeout || !failure.Retryable {
+		t.Errorf("hits timeout: %v", failure)
+	}
+	if err := verifyFeatureCollection(iotest.ErrReader(os.ErrDeadlineExceeded), 1); err == nil || classify(t.Context(), err).Kind != ResponseTimeout {
+		t.Errorf("features timeout: %v", err)
+	}
+	chunk := "<attribute>" + strings.Repeat("x", 1<<20) + "</attribute>"
+	if err := verifyFeatureCollection(strings.NewReader(root+strings.Repeat(chunk, 9)+end), 0); err != nil {
+		t.Fatalf("ordinary collection exceeded per-token budget: %v", err)
+	}
+	enormous := strings.NewReader(root + strings.Repeat("x", 10<<20) + end)
+	if err := verifyFeatureCollection(enormous, 0); err == nil || enormous.Len() == 0 {
+		t.Errorf("unbounded token: %v", err)
 	}
 }
