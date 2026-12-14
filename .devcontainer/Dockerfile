@@ -3,7 +3,7 @@ FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af6
 ARG DEV_USER=developer
 ARG USER_UID=1000
 ARG USER_GID=1000
-ARG MISE_VERSION=2026.12.7
+ARG MISE_VERSION=2026.12.8
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -47,7 +47,7 @@ RUN curl -fsSL https://mise.run -o /tmp/mise-install \
     && rm /tmp/mise-install
 
 # Bootstrap Socket before installing agent CLIs.
-RUN mise use --global node@24.23.0 just@1.59.0 npm:sfw@2.0.6 \
+RUN mise use --global node@26.15.0 just@1.59.0 npm:sfw@2.0.6 \
     && mise exec -- sfw npm install --global --prefix "$HOME/.local" \
         @openai/codex@0.177.4 @anthropic-ai/claude-code@2.1.346 \
     && mise reshim

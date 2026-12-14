@@ -7,10 +7,16 @@ the container when it exits. No agent daemon or Docker socket is needed.
 
 ## Install
 
+The development image and CI use Go 1.27.5 and Node 26.15.0. The module
+minimum and production image definitions have separate lifecycles.
+
 Install mise, a C compiler and GDAL including `ogr2ogr` on the host. Read
 `mise.toml`, then run `mise trust` for this clone and `mise install`. Use
 `mise exec -- just ...` for the commands below unless mise is active.
-Run `just deps` to populate Go and web dependencies through Socket Firewall.
+Run `just deps` to download Go modules and install the frozen web lockfile.
+The recipes invoke `sfw` explicitly. [Socket Firewall Free](https://docs.socket.dev/docs/socket-firewall-free)
+supports npm for the agent CLIs. Its documented coverage excludes Go and
+does not guarantee Bun filtering. Keep native checksum verification enabled.
 Stop on a block. Keep both manifests and locks intact during verification.
 Atlas requires no Python project or uv environment.
 
