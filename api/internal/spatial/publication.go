@@ -35,12 +35,12 @@ func PublishState(ctx context.Context, tx pgx.Tx, executionID int64, attempt int
 		return err
 	}
 	table := pgx.Identifier{target.PublicationSchema, target.PublicationTable}.Sanitize()
-	createTable := "CREATE TABLE IF NOT EXISTS " + table + ` (
+	createTable := "CREATE TABLE " + table + ` (
 		id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 		state text NOT NULL,
 		geom geometry(Geometry, 4326)
 	)`
-	if _, err := tx.Exec(ctx, createTable); err != nil {
+	if err := ensureRelation(ctx, tx, target.ID, target.PublicationTable, table, createTable, ""); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, "CREATE INDEX IF NOT EXISTS "+indexName(target.PublicationTable, "_state_idx")+" ON "+table+" (state)"); err != nil {
@@ -81,8 +81,10 @@ func PublishState(ctx context.Context, tx pgx.Tx, executionID int64, attempt int
 	if inserted.RowsAffected() < 1 {
 		return ErrValidation
 	}
-	view := pgx.Identifier{target.PublicationSchema, target.PublicationTable + "_" + strings.ToLower(target.State)}.Sanitize()
-	if _, err := tx.Exec(ctx, "CREATE OR REPLACE VIEW "+view+" AS SELECT * FROM "+table+" WHERE state = '"+target.State+"'"); err != nil {
+	viewName := target.PublicationTable + "_" + strings.ToLower(target.State)
+	view := pgx.Identifier{target.PublicationSchema, viewName}.Sanitize()
+	definition := view + " AS SELECT * FROM " + table + " WHERE state = '" + target.State + "'"
+	if err := ensureRelation(ctx, tx, target.ID, viewName, view, "CREATE VIEW "+definition, "CREATE OR REPLACE VIEW "+definition); err != nil {
 		return err
 	}
 	if err := q.InsertPublication(ctx, spatialdb.InsertPublicationParams{
@@ -246,4 +248,38 @@ func compatibleAttribute(current, incoming string) bool {
 		return slices.Contains([]string{"smallint", "integer", "bigint", "real", "double precision"}, current)
 	}
 	return false
+}
+
+// Only a successful CREATE grants automatic adoption. Existing objects must
+// match the approved identity again after locking out concurrent DDL.
+func ensureRelation(ctx context.Context, tx pgx.Tx, datasetID int64, name, qualified, create, replace string) error {
+	q := spatialdb.New(tx)
+	params := spatialdb.PublicationRelationParams{DatasetID: datasetID, RelationName: name, Qualified: qualified}
+	relation, err := q.PublicationRelation(ctx, params)
+	if err != nil {
+		return err
+	}
+	if !relation.Present {
+		if _, err := tx.Exec(ctx, create); err != nil {
+			return err
+		}
+		return q.RecordCreatedRelation(ctx, spatialdb.RecordCreatedRelationParams(params))
+	}
+	if !relation.Approved {
+		return fmt.Errorf("%w: unapproved publication relation", ErrValidation)
+	}
+	if _, err := tx.Exec(ctx, "LOCK TABLE "+qualified+" IN ACCESS EXCLUSIVE MODE"); err != nil {
+		return err
+	}
+	locked, err := q.PublicationRelation(ctx, params)
+	if err != nil {
+		return err
+	}
+	if !locked.Approved {
+		return fmt.Errorf("%w: publication relation changed", ErrValidation)
+	}
+	if replace != "" {
+		_, err = tx.Exec(ctx, replace)
+	}
+	return err
 }

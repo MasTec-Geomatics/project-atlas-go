@@ -22,3 +22,13 @@ DELETE FROM atlas_etl.staged_features WHERE execution_id = $1 AND attempt = $2;
 SELECT id FROM atlas_etl.executions
 WHERE id = $1 AND owner_attempt = $2 AND status='running' AND cancel_requested_at IS NULL
 FOR SHARE;
+
+-- name: PublicationRelation :one
+SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class WHERE oid = to_regclass(sqlc.arg(qualified)::text)) AS present,
+       EXISTS (SELECT 1 FROM atlas_etl.publication_relations
+               WHERE dataset_id = $1 AND relation_name = $2
+                 AND relation_oid = to_regclass(sqlc.arg(qualified)::text)) AS approved;
+
+-- name: RecordCreatedRelation :exec
+INSERT INTO atlas_etl.publication_relations (dataset_id, relation_name, relation_oid)
+VALUES ($1, $2, to_regclass(sqlc.arg(qualified)::text));

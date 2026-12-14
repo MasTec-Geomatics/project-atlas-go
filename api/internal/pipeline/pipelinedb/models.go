@@ -80,6 +80,12 @@ type AtlasEtlPublication struct {
 	PublishedAt pgtype.Timestamptz
 }
 
+type AtlasEtlPublicationRelation struct {
+	DatasetID    int64
+	RelationName string
+	RelationOid  pgtype.Uint32
+}
+
 type AtlasEtlSource struct {
 	ID               int64
 	DatasetID        int64
