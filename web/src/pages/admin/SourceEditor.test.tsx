@@ -40,29 +40,45 @@ it("creates a configured source and refreshes the catalog after save", async () 
   });
 });
 
+const source = {
+  id: 42,
+  revision_id: 71,
+  layer: "hydro.wetlands",
+  state: null,
+  download_url: "https://data.example.org/features.gpkg",
+  format: "GPKG",
+  access_type: "file",
+  source_layer: null,
+  file_name: null,
+  license: null,
+  attribution: null,
+  keep: null,
+  clip_to_state: false,
+  is_enabled: true,
+  is_heavy: false,
+  updated_at: "2026-05-01T00:00:00Z",
+};
+
+it("blocks edits when an older API omits the revision", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const legacy = { ...source };
+  Reflect.deleteProperty(legacy, "revision_id");
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SourceEditor source={legacy} close={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save source" }));
+  expect(await screen.findByText(/revision unavailable/i)).toBeInTheDocument();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 it("keeps the original revision and draft when another maintainer saves first", async () => {
   const fetch = vi.fn().mockResolvedValue(Response.json({}, { status: 409 }));
   vi.stubGlobal("fetch", fetch);
   const query = new QueryClient();
   const close = vi.fn();
-  const source = {
-    id: 42,
-    revision_id: 71,
-    layer: "hydro.wetlands",
-    state: null,
-    download_url: "https://data.example.org/features.gpkg",
-    format: "GPKG",
-    access_type: "file",
-    source_layer: null,
-    file_name: null,
-    license: null,
-    attribution: null,
-    keep: null,
-    clip_to_state: false,
-    is_enabled: true,
-    is_heavy: false,
-    updated_at: "2026-05-01T00:00:00Z",
-  };
   const editor = (revision: number) => (
     <QueryClientProvider client={query}>
       <SourceEditor source={{ ...source, revision_id: revision }} close={close} />

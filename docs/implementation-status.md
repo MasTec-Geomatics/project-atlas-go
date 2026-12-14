@@ -4,7 +4,7 @@ The verified Python reference revision is `f9ecbeffbfdd7888c0f72036a7f2966cd1cf5
 
 | Phase | Status | Exit evidence required |
 | --- | --- | --- |
-| 0 Governance | Complete | Accepted tooling confirmed, delegated authority recorded and open decisions reclassified. Local commit `080e3ba`. |
+| 0 Governance | Complete | Accepted tooling confirmed, delegated authority recorded and open decisions reclassified. See the [ADR index](adr/README.md). |
 | Baseline | Verified contract and suites | 334 Python backend tests and 27 frontend tests passed using isolated fixtures. Runtime OpenAPI and initial responses captured. Per-source live verification remains open. |
 | 1 Foundation | In progress | API, separate pools, health, readiness, Go generation, CI and local observability verified. Separate Goose and River migrations verified in Testcontainers. The migration, worker, API and frontend containers run locally through Traefik. |
 | 2 Durable execution | In progress | PostGIS tests verify transactional River batch submission, scope exclusion, revision selection and queued cancellation. A River worker harness verifies running cancellation, transactional completion and rollback with a PostGIS fixture. Worker publication from a verified checkpoint and authorized load endpoints are wired. Terminal River jobs reconcile orphaned execution rows. Full worker restart and end-to-end progress verification remain open. |

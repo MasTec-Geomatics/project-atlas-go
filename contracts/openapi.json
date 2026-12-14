@@ -530,10 +530,7 @@
           }
         },
         "title": "SourceUpdate",
-        "type": "object",
-        "required": [
-          "revision_id"
-        ]
+        "type": "object"
       },
       "SourceUpdateRead": {
         "description": "A loaded layer whose last change check found a newer file or an error.\n\nAttributes:\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, such as ``TX``.\n    last_pulled: When the layer last loaded successfully for the state.\n    federal_only: Whether that load left out the state's own sources, and so did the\n        check. Loading the pair again the same way needs ``federal_only`` too.\n    error: Why the source couldn't be checked, or ``None`` when it has a newer file.",
@@ -1097,7 +1094,7 @@
     },
     "/api/v1/reference/sources/{source_id}": {
       "patch": {
-        "description": "Change only the fields sent. Supply revision_id from the source being edited. If another edit has already changed the source, reload it and reconcile changes before retrying.",
+        "description": "Change only the fields sent. Send revision_id from the original source to guard against stale edits. Legacy partial updates may omit it and cannot detect changes since the form was opened. If another edit has already changed the source, reload it and reconcile changes before retrying.",
         "operationId": "reference-update_source",
         "parameters": [
           {
