@@ -16,7 +16,7 @@ The Go implementation is at the documentation stage. Use the [README](README.md)
 
 The planned development toolchain includes Git, GitHub CLI, Go, Node.js, Bun, Just, Docker with Compose and the Doppler CLI. Spatial feature work also needs GDAL/OGR and disposable PostgreSQL/PostGIS infrastructure. Component manifests and CI will establish versions when tooling lands. The root Justfile currently contains no recipes. Feature setup, generation and startup instructions belong alongside their implementation.
 
-Use Go Modules in `api/` and Bun in `web/`. Use uv or Cargo when an approved component needs Python or Rust. Commit applicable manifests and lockfiles. Explain the purpose and obtain approval before adding a dependency. Keep component tooling independent and use Just for cross-component commands.
+Use Go Modules in `api/` and Bun in `web/`. Use uv or Cargo when an approved component needs Python or Rust. Commit applicable manifests and lockfiles. Document the purpose and compatibility of routine dependencies within the accepted architecture. Obtain owner approval for architectural replacements or material licensing or security risks. See the [accepted stack](docs/adr/README.md). Keep component tooling independent and use Just for cross-component commands.
 
 ## Branches and pull requests
 
@@ -25,7 +25,7 @@ Use Go Modules in `api/` and Bun in `web/`. Use uv or Cargo when an approved com
 3. Open a pull request using the [template](.github/pull_request_template.md). Link the issue when one exists, explain the rationale, and include actual test results, known limitations and rollout considerations.
 4. Resolve review feedback and applicable checks before merging through the protected-branch workflow. Keep secrets, personal IDE settings and unrelated changes out of the pull request.
 
-Agents require explicit authorization before committing, pushing or opening pull requests. See [AGENTS.md](AGENTS.md).
+Agents require explicit authorization before committing, pushing or opening pull requests. Sign every commit, including merges, and credit each contributing AI with a `Co-authored-by` trailer. See [AGENTS.md](AGENTS.md).
 
 ## Feature-based test-driven development
 

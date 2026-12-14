@@ -14,6 +14,8 @@
 
 > **Development Status:** Project Atlas is in early development. This repository represents the Go-based implementation of the platform. The existing Python/FastAPI implementation remains independent and operational during development. Features and technologies described below represent the target system unless otherwise stated.
 
+The local Go stack starts with `just local-up`. See the [local environment guide](deploy/local/README.md), [parity matrix](docs/parity-matrix.md) and [release readiness record](docs/release-readiness.md) for verified behavior and open work.
+
 ## Overview
 
 **Project Atlas** is an internal geospatial project dashboard, task management, and data management platform being developed for MasTec's Geomatics group.
@@ -205,7 +207,7 @@ The objective is to establish a traceable publication process and reduce rework 
 | Operations          | Grafana                   | Dashboards, investigation, and alerting            |
 | CAD Documents       | Autodesk Docs             | Access to relevant drawings and documents          |
 
-The stack describes the Go target. Chi, pgx, sqlc, Goose and oapi-codegen remain proposed in the [ADR index](docs/adr/README.md). The accepted [observability stack](docs/adr/0023-observability-structured-logging-and-distributed-tracing.md) is part of the initial application foundation.
+The stack describes the Go target. The project owner confirmed Go, Chi, pgx, sqlc, Goose, OpenAPI, oapi-codegen and Orval as accepted in the [ADR index](docs/adr/README.md). The accepted [observability stack](docs/adr/0023-observability-structured-logging-and-distributed-tracing.md) is part of the initial application foundation.
 
 ## Architecture
 
@@ -248,7 +250,7 @@ These boundaries support independent deployment and scaling without introducing 
 
 OpenAPI will define the interface between the backend and frontend.
 
-The specification will drive TypeScript client generation with Orval. The Go API interface generator is proposed in [ADR 0006](docs/adr/0006-openapi-contracts-and-code-generation.md).
+The specification drives TypeScript generation with Orval and Go generation with oapi-codegen under [ADR 0006](docs/adr/0006-openapi-contracts-and-code-generation.md).
 
 API changes must consider compatibility with existing clients, particularly when multiple application versions are running during deployment.
 

@@ -1,0 +1,50 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: internal/migrations/reference
+    queries: internal/execution/queries.sql
+    gen:
+      go:
+        package: executiondb
+        out: internal/execution/executiondb
+        sql_package: pgx/v5
+  - engine: postgresql
+    schema: internal/migrations/reference
+    queries: internal/registry/queries.sql
+    gen:
+      go:
+        package: registrydb
+        out: internal/registry/registrydb
+        sql_package: pgx/v5
+  - engine: postgresql
+    schema: internal/migrations/atlas
+    queries: internal/identity/queries.sql
+    gen:
+      go:
+        package: identitydb
+        out: internal/identity/identitydb
+        sql_package: pgx/v5
+  - engine: postgresql
+    schema: internal/migrations/reference
+    queries: internal/spatial/queries.sql
+    gen:
+      go:
+        package: spatialdb
+        out: internal/spatial/spatialdb
+        sql_package: pgx/v5
+  - engine: postgresql
+    schema: internal/migrations/reference
+    queries: internal/pipeline/queries.sql
+    gen:
+      go:
+        package: pipelinedb
+        out: internal/pipeline/pipelinedb
+        sql_package: pgx/v5
+  - engine: postgresql
+    schema: internal/migrations/reference
+    queries: internal/monitor/queries.sql
+    gen:
+      go:
+        package: monitordb
+        out: internal/monitor/monitordb
+        sql_package: pgx/v5

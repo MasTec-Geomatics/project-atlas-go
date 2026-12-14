@@ -1,0 +1,114 @@
+package spatial
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+)
+
+//go:embed osmconf.ini
+var osmConfig []byte
+
+var (
+	ErrTransform     = errors.New("GDAL transform failed")
+	ErrTransformSize = errors.New("GDAL transform exceeds output size limit")
+)
+
+// Transform streams local vector features as WGS84 GeoJSON sequence. The caller
+// treats the output as provisional until the command exits successfully.
+func Transform(ctx context.Context, binary, dataset, driver, layer string, limit int64, output io.Writer) error {
+	drivers := []string{"ESRI Shapefile", "GPKG", "OpenFileGDB", "OSM", "GeoJSON", "FlatGeobuf", "ESRIJSON", "GML"}
+	if !filepath.IsAbs(binary) || !filepath.IsAbs(dataset) || !slices.Contains(drivers, driver) ||
+		strings.HasPrefix(layer, "-") || strings.ContainsFunc(layer, unicode.IsControl) || limit <= 0 {
+		return ErrTransform
+	}
+	if _, err := os.Stat(dataset); err != nil {
+		return fmt.Errorf("%w: stat dataset: %w", ErrTransform, err)
+	}
+	args := []string{
+		"-if", driver, "-f", "GeoJSONSeq", "-lco", "RS=NO", "-t_srs", "EPSG:4326",
+		"/vsistdout/", dataset,
+	}
+	if layer != "" {
+		args = append(args, layer)
+	}
+	command := exec.CommandContext(ctx, binary, args...)
+	command.Env = []string{"PROJ_NETWORK=OFF", "GDAL_PAM_ENABLED=NO", "LC_ALL=C"}
+	command.Dir = filepath.Dir(dataset)
+	if driver == "GML" {
+		command.Env = append(command.Env, "GML_EXPOSE_GML_ID=YES")
+	}
+	if driver == "OSM" {
+		configuration, err := os.CreateTemp(command.Dir, ".atlas-osm-")
+		if err != nil {
+			return fmt.Errorf("%w: create OSM configuration: %w", ErrTransform, err)
+		}
+		defer func() { _ = os.Remove(configuration.Name()) }()
+		_, err = configuration.Write(osmConfig)
+		closeErr := configuration.Close()
+		if err != nil || closeErr != nil {
+			return fmt.Errorf("%w: write OSM configuration: %w", ErrTransform, errors.Join(err, closeErr))
+		}
+		command.Env = append(command.Env, "OSM_CONFIG_FILE="+configuration.Name())
+	}
+	command.WaitDelay = 2 * time.Second
+	bounded := &boundedWriter{output: output, remaining: limit}
+	command.Stdout = bounded
+	var diagnostic gdalDiagnostic
+	command.Stderr = &diagnostic
+	err := command.Run()
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case bounded.overflow:
+		return ErrTransformSize
+	case err != nil:
+		return fmt.Errorf("%w: execute ogr2ogr%s: %w", ErrTransform, diagnostic.code(), err)
+	default:
+		return nil
+	}
+}
+
+type boundedWriter struct {
+	output    io.Writer
+	remaining int64
+	overflow  bool
+}
+
+func (w *boundedWriter) Write(data []byte) (int, error) {
+	if int64(len(data)) > w.remaining {
+		w.overflow = true
+		return 0, ErrTransformSize
+	}
+	n, err := w.output.Write(data)
+	w.remaining -= int64(n)
+	return n, err
+}
+
+// Only a GDAL numeric error code can leave stderr. Provider content, paths
+// and connection details in diagnostic messages are not safe to log.
+type gdalDiagnostic []byte
+
+func (d *gdalDiagnostic) Write(data []byte) (int, error) {
+	*d = append(*d, data[:min(len(data), 4096-len(*d))]...)
+	return len(data), nil
+}
+
+var gdalErrorCode = regexp.MustCompile("(?m)^ERROR [0-9]{1,6}:")
+
+func (d gdalDiagnostic) code() string {
+	if code := gdalErrorCode.Find(d); code != nil {
+		return " (" + string(code[:len(code)-1]) + ")"
+	}
+	return ""
+}

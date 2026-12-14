@@ -1,0 +1,187 @@
+name: atlas-go-local
+
+x-migration: &migration
+  image: atlas-go-local-migrate
+  build:
+    context: ../..
+    dockerfile: api/Dockerfile
+    target: migration
+  environment:
+    ATLAS_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/atlas?sslmode=disable
+    REFERENCE_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/reference?sslmode=disable
+  depends_on:
+    postgis:
+      condition: service_healthy
+
+services:
+  ingress:
+    image: traefik:v3.6.5
+    command: ["--entrypoints.web.address=:8080", "--providers.file.filename=/etc/traefik/atlas.yaml"]
+    ports:
+      - "127.0.0.1:${ATLAS_WEB_PORT:-18000}:8080"
+    volumes:
+      - ./traefik.yaml:/etc/traefik/atlas.yaml:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ../../web
+      args:
+        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY:-}
+        VITE_APP_VERSION: ${ATLAS_VERSION:-}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build:
+      context: ../..
+      dockerfile: api/Dockerfile
+    environment:
+      APP_ENV: development
+      ATLAS_HTTP_ADDR: 0.0.0.0:8000
+      CLERK_JWT_KEY: ${CLERK_JWT_KEY:-}
+      CLERK_ISSUER: ${CLERK_ISSUER:-}
+      ATLAS_WEB_ORIGIN: ${ATLAS_WEB_ORIGIN:-http://127.0.0.1:${ATLAS_WEB_PORT:-18000}}
+      ATLAS_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/atlas?sslmode=disable
+      REFERENCE_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/reference?sslmode=disable
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+      OTEL_METRIC_EXPORT_INTERVAL: ${ATLAS_METRIC_INTERVAL_MS:-10000}
+      OTEL_TRACES_SAMPLER: ${ATLAS_TRACE_SAMPLER:-parentbased_always_on}
+      OTEL_TRACES_SAMPLER_ARG: ${ATLAS_TRACE_SAMPLER_ARG:-1}
+    ports:
+      - "127.0.0.1:${ATLAS_API_PORT:-18080}:8000"
+    depends_on:
+      migrate-atlas:
+        condition: service_completed_successfully
+      migrate-reference:
+        condition: service_completed_successfully
+      alloy:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/api/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  migrate:
+    <<: *migration
+    profiles: ["tools"]
+
+  migrate-atlas:
+    <<: *migration
+    command: ["atlas"]
+
+  migrate-reference:
+    <<: *migration
+    command: ["reference"]
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: api/Dockerfile
+      target: worker
+    environment:
+      APP_ENV: development
+      REFERENCE_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/reference?sslmode=disable
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+      OTEL_METRIC_EXPORT_INTERVAL: ${ATLAS_METRIC_INTERVAL_MS:-10000}
+      ATLAS_WORKER_CONCURRENCY: ${ATLAS_WORKER_CONCURRENCY:-1}
+      ATLAS_SOURCE_CHECK_INTERVAL_SECONDS: ${ATLAS_SOURCE_CHECK_INTERVAL_SECONDS:-}
+    depends_on:
+      migrate-reference:
+        condition: service_completed_successfully
+      alloy:
+        condition: service_started
+    stop_grace_period: 25s
+    volumes:
+      - artifacts:/var/lib/atlas-artifacts
+
+  postgis:
+    image: postgis/postgis:18-3.6
+    environment:
+      POSTGRES_USER: atlas_dev
+      POSTGRES_PASSWORD: atlas_dev_local
+      POSTGRES_DB: atlas
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          export PGPASSWORD="$$POSTGRES_PASSWORD";
+          for db in atlas reference; do
+            psql -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$db" -X -w -v ON_ERROR_STOP=1 -c 'SELECT 1' || exit 1;
+          done
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./init.sql:/docker-entrypoint-initdb.d/20-reference.sql:ro
+
+  alloy:
+    image: grafana/alloy:v1.12.2
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./observability/config.alloy:/etc/alloy/config.alloy:ro
+      - alloy:/var/lib/alloy
+    mem_limit: ${ATLAS_ALLOY_MEMORY:-512m}
+
+  loki:
+    image: grafana/loki:3.6.3
+    command: ["-config.file=/etc/loki/atlas.yaml", "-config.expand-env=true"]
+    environment:
+      ATLAS_LOG_RETENTION: ${ATLAS_LOG_RETENTION:-72h}
+    volumes:
+      - ./observability/loki.yaml:/etc/loki/atlas.yaml:ro
+      - loki:/loki
+    mem_limit: ${ATLAS_LOKI_MEMORY:-768m}
+
+  prometheus:
+    image: prom/prometheus:v3.8.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${ATLAS_METRIC_RETENTION:-7d}
+      - --web.enable-otlp-receiver
+    volumes:
+      - ./observability/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+    mem_limit: ${ATLAS_PROMETHEUS_MEMORY:-512m}
+
+  tempo:
+    image: grafana/tempo:2.9.0
+    command: ["-config.file=/etc/tempo/atlas.yaml", "-config.expand-env=true"]
+    environment:
+      ATLAS_TRACE_RETENTION: ${ATLAS_TRACE_RETENTION:-48h}
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo/atlas.yaml:ro
+      - tempo:/var/tempo
+    mem_limit: ${ATLAS_TEMPO_MEMORY:-768m}
+
+  grafana:
+    image: grafana/grafana:12.3.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${ATLAS_GRAFANA_PASSWORD:-atlas-dev-local}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:${ATLAS_GRAFANA_PORT:-13000}:3000"
+    volumes:
+      - ./observability/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/dashboards:/var/lib/atlas-dashboards:ro
+      - grafana:/var/lib/grafana
+    mem_limit: ${ATLAS_GRAFANA_MEMORY:-512m}
+
+volumes:
+  artifacts:
+  postgres:
+  alloy:
+  loki:
+  prometheus:
+  tempo:
+  grafana:

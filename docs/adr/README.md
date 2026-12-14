@@ -9,11 +9,11 @@ Dates in ADR headers record when the foundation documentation was written. The d
 | ADR | Title | Status | Decision date | Description |
 | --- | --- | --- | --- | --- |
 | 0001 | [Modular monorepo architecture](0001-modular-monorepo-architecture.md) | Accepted | — | Use a domain-oriented modular monolith in a single repository |
-| 0002 | [Go backend and Chi HTTP router](0002-go-backend-and-chi-http-router.md) | Proposed | — | Use Go and propose Chi for HTTP routing and middleware |
+| 0002 | [Go backend and Chi HTTP router](0002-go-backend-and-chi-http-router.md) | Accepted | — | Use Go and Chi for HTTP routing and middleware |
 | 0003 | [React and TypeScript frontend](0003-react-and-typescript-frontend.md) | Accepted | — | Retain the verified React stack and established mapping and viewer choices. |
 | 0004 | [PostgreSQL and PostGIS data architecture](0004-postgresql-and-postgis-data-architecture.md) | Accepted | — | Use PostgreSQL with PostGIS and retain the separate `atlas` and `reference` databases, pools and migration histories |
-| 0005 | [SQL-first database access and migrations](0005-sql-first-database-access-and-migrations.md) | Proposed | — | Propose pgx, sqlc and Goose for the SQL-first data layer. |
-| 0006 | [OpenAPI contracts and code generation](0006-openapi-contracts-and-code-generation.md) | Accepted | — | Version API paths and generate clients and interfaces from a checked-in contract. |
+| 0005 | [SQL-first database access and migrations](0005-sql-first-database-access-and-migrations.md) | Accepted | — | Use pgx, sqlc and Goose for the SQL-first data layer. |
+| 0006 | [OpenAPI contracts and code generation](0006-openapi-contracts-and-code-generation.md) | Accepted | — | Version API paths and generate Orval clients and oapi-codegen interfaces from a checked-in OpenAPI contract. |
 | 0007 | [Independent background processing](0007-independent-background-processing.md) | Accepted | — | Run durable PostgreSQL-backed River jobs in independent Go workers |
 | 0008 | [Docker and Docker Compose](0008-docker-and-docker-compose.md) | Accepted | — | Use Docker and Docker Compose for local infrastructure and initial deployments |
 | 0009 | [Doppler configuration and secrets management](0009-doppler-configuration-and-secrets-management.md) | Accepted | — | Use Doppler to supply environment-specific configuration and secrets at runtime |
@@ -51,8 +51,8 @@ These numbers refer to the original Project-Atlas checkout at `d3d4764`. The ori
 
 | Original ADRs | Go treatment |
 | --- | --- |
-| 0001 PostgreSQL/PostGIS, 0015 database conventions | 0004, 0005 and 0020 retain the database design and storage boundaries. SQL-first tooling replaces ORM and Alembic conventions if approved. |
-| 0002 FastAPI, 0014 backend core | 0002 proposes Go HTTP tooling and preserves domain separation and logging requirements. See the HTTP operational conventions proposal below. |
+| 0001 PostgreSQL/PostGIS, 0015 database conventions | 0004, 0005 and 0020 retain the database design and storage boundaries. SQL-first tooling replaces ORM and Alembic conventions. |
+| 0002 FastAPI, 0014 backend core | 0002 accepts Go and Chi and preserves domain separation and logging requirements. See the HTTP operational conventions proposal below. |
 | 0003 Vue, 0005 Potree, 0011 web maps, 0024 React | 0003 carries forward React, which already superseded Vue, plus map and viewer decisions. |
 | 0004 QGIS, 0023 shared styles | 0013 and 0019 preserve desktop editing, published layers and shared QGIS styles. |
 | 0006 modular architecture | 0001 preserves modularity and defines shared Go module and process boundaries. |
@@ -69,4 +69,4 @@ These numbers refer to the original Project-Atlas checkout at `d3d4764`. The ori
 - **HTTP operational conventions.** Carry forward request correlation with `X-Request-ID`, redacted JSON errors and structured logs. Specify the liveness/readiness split and reconcile `/api/ready` with the original versioning rule before adding a route. Follow ADR 0023 for accepted observability requirements. Original ADR 0014.
 - **Delegated reference database login administration.** Preserve Atlas Admin management of individual reader and maintainer accounts and the original initial-password, first-login rotation and self-service reset requirements. Decide how to grant limited role administration, verify passwords safely and audit lifecycle changes before implementing the portal. Original ADR 0022.
 
-Decision dates and deciders for the original Go foundation records were unavailable. The Go backend is established. Approval is outstanding for proposed Chi, pgx, sqlc, Goose and oapi-codegen adoption. See [open decisions](../open-decisions.md) for other open selections.
+The project owner confirmed prior acceptance of Go, Chi, pgx, sqlc, Goose, OpenAPI, oapi-codegen and Orval in the functional parity assignment. Original acceptance dates were not supplied. See [open decisions](../open-decisions.md) for delegated work and production prerequisites.

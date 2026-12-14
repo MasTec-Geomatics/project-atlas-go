@@ -1,0 +1,72 @@
+name: Build Atlas release images
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Immutable release version
+        required: true
+        type: string
+      publish:
+        description: Publish images to GitHub Container Registry
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            context: .
+            file: api/Dockerfile
+            target: api
+          - name: worker
+            context: .
+            file: api/Dockerfile
+            target: worker
+          - name: migrate
+            context: .
+            file: api/Dockerfile
+            target: migration
+          - name: web
+            context: web
+            file: web/Dockerfile
+            target: ""
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate image identity
+        id: image
+        env:
+          VERSION: ${{ inputs.version }}
+          OWNER: ${{ github.repository_owner }}
+          COMPONENT: ${{ matrix.name }}
+        run: |
+          if [[ ! "$VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            exit 1
+          fi
+          echo "tag=ghcr.io/${OWNER,,}/project-atlas-go-$COMPONENT:$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: ${{ inputs.publish }}
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          tags: ${{ steps.image.outputs.tag }}
+          push: ${{ inputs.publish }}
+          build-args: |
+            ATLAS_VERSION=${{ inputs.version }}
+            VITE_APP_VERSION=${{ inputs.version }}
+            VITE_CLERK_PUBLISHABLE_KEY=${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}

@@ -1,7 +1,8 @@
 # 0005 — SQL-first database access and migrations
 
-- **Status** — Proposed
+- **Status** — Accepted
 - **Date** — 2026-12-10 (recorded)
+- **Approval** — Project owner confirmed prior acceptance in the functional parity assignment. The original decision date was not supplied.
 
 ## Context
 
@@ -17,7 +18,7 @@ Handwritten queries alone avoid generation. sqlc adds static typing. An ORM obsc
 
 ## Decision
 
-Keep SQL-first access. Propose pgx for connectivity and dynamic SQL, sqlc for static queries and Goose for SQL migrations, replacing psycopg, SQLAlchemy, GeoAlchemy2 and Alembic for the Go implementation.
+Keep SQL-first access. Use pgx for connectivity and dynamic SQL, sqlc for static queries and Goose for SQL migrations, replacing psycopg, SQLAlchemy, GeoAlchemy2 and Alembic for the Go implementation.
 
 ## Positive Consequences
 

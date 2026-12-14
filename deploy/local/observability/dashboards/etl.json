@@ -1,0 +1,98 @@
+{
+  "uid": "atlas-etl",
+  "title": "Atlas ETL operations",
+  "schemaVersion": 39,
+  "timezone": "utc",
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Stage completions by outcome",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "atlas-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (stage, status) (rate(atlas_pipeline_stages_total[5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "atlas-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "95th percentile stage duration",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "atlas-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (stage, le) (rate(atlas_pipeline_stage_duration_seconds_bucket[5m])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "atlas-prometheus"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Failed pipeline stages",
+      "type": "logs",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 12
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "atlas-loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service_name=\"atlas-worker\"} | status=\"failed\"",
+          "datasource": {
+            "type": "loki",
+            "uid": "atlas-loki"
+          }
+        }
+      ]
+    }
+  ]
+}

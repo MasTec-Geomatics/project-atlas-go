@@ -1,0 +1,1233 @@
+{
+  "components": {
+    "schemas": {
+      "LayerRead": {
+        "description": "A layer, with the names the admin page shows.\n\nAttributes:\n    name: Layer name, such as ``hydro.wetlands``. The page sends this to load it.\n    title: The layer's table, such as ``wetlands``.\n    group: The layer's schema, such as ``hydro``.\n    has_federal_source: Whether the layer has an enabled federal source, so it can be\n        loaded for all states.",
+        "properties": {
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "has_federal_source": {
+            "title": "Has Federal Source",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "group",
+          "has_federal_source"
+        ],
+        "title": "LayerRead",
+        "type": "object"
+      },
+      "LoadRead": {
+        "description": "The last load of one layer and state.\n\nAttributes:\n    id: The load's run id, for canceling it.\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, such as ``TX``.\n    federal_only: Whether the load left out the state's own sources.\n    status: ``queued``, ``running``, ``reconciling``, ``succeeded``, ``failed``, or ``canceled``.\n    stage: While running: ``downloading``, ``unzipping``, ``copying``, or ``swapping``.\n    progress_done: How far along the stage is: bytes while downloading or unzipping,\n        percent while copying.\n    progress_total: The stage's total, in the same units. Empty while downloading\n        when the source doesn't say the file's size, and while swapping.\n    rows_loaded: Rows in the layer for the state after the load, once it succeeded.\n    source_version: Strong ETag for a successful load with a single comparable checkpoint, otherwise null.\n    error: Why the load failed.\n    started_at: When the load started, or when it was asked for while it's queued.\n    finished_at: When the load ended, or ``None`` while it's running.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "federal_only": {
+            "title": "Federal Only",
+            "type": "boolean"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "title": "Finished At",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "title": "Id",
+            "type": "integer"
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "progress_done": {
+            "format": "int64",
+            "title": "Progress Done",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "progress_total": {
+            "format": "int64",
+            "title": "Progress Total",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "rows_loaded": {
+            "format": "int64",
+            "title": "Rows Loaded",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source_version": {
+            "title": "Source Version",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stage": {
+            "title": "Stage",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string",
+            "description": "Reconciling loads are pending operator recovery and cannot be cancelled."
+          }
+        },
+        "required": [
+          "id",
+          "layer",
+          "state",
+          "federal_only",
+          "status",
+          "stage",
+          "progress_done",
+          "progress_total",
+          "rows_loaded",
+          "source_version",
+          "error",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "LoadRead",
+        "type": "object"
+      },
+      "LoadRequest": {
+        "description": "One layer and state to load, one checked box on the admin page.\n\nAttributes:\n    layer: Layer name, such as ``boundaries.places``.\n    state: Two-letter state code, such as ``TX``.\n    federal_only: Whether to load only from the layer's federal sources, even when the\n        state has its own. The page's **All states (Federal only)** row sets it.",
+        "properties": {
+          "expected_publication_id": {
+            "description": "For a refresh, require this installed publication and mode. A stale refresh rejects the whole batch with HTTP 422. Omit for an explicit manual load.",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "type": "string"
+          },
+          "federal_only": {
+            "default": false,
+            "title": "Federal Only",
+            "type": "boolean"
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "state": {
+            "pattern": "^[A-Z]{2}$",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "layer",
+          "state"
+        ],
+        "title": "LoadRequest",
+        "type": "object"
+      },
+      "LoadsStarted": {
+        "description": "Response when loads have been started.\n\nAttributes:\n    loads: The layer and state pairs being loaded.",
+        "properties": {
+          "loads": {
+            "items": {
+              "$ref": "#/components/schemas/LoadRequest"
+            },
+            "title": "Loads",
+            "type": "array"
+          }
+        },
+        "required": [
+          "loads"
+        ],
+        "title": "LoadsStarted",
+        "type": "object"
+      },
+      "SourceChecksRead": {
+        "description": "What the last change check found.\n\nAttributes:\n    checked_at: When the last check ran, or ``None`` before the first one. Layers may\n        have been loaded again since.\n    checked_count: How many loaded layers and states have a check that still applies.\n    unchecked_count: How many don't: never checked, changed since the check, or with no\n        file to check, such as a service or share.\n    updates: The loaded layers with a newer file or an error, by layer and state.",
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_count": {
+            "title": "Checked Count",
+            "type": "integer"
+          },
+          "unchecked_count": {
+            "title": "Unchecked Count",
+            "type": "integer"
+          },
+          "updates": {
+            "items": {
+              "$ref": "#/components/schemas/SourceUpdateRead"
+            },
+            "title": "Updates",
+            "type": "array"
+          },
+          "mode_history": {
+            "description": "Latest verified result for each layer, state and load mode. Historical publications do not affect current installed counts or updates.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceModeHistory"
+            }
+          }
+        },
+        "required": [
+          "checked_at",
+          "checked_count",
+          "unchecked_count",
+          "updates"
+        ],
+        "title": "SourceChecksRead",
+        "type": "object"
+      },
+      "SourceCreate": {
+        "description": "A new source, usually a state source from the **Add source** form.\n\nAttributes:\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, or ``None`` for a federal source.\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name, such as ``GPKG``.\n    source_layer: Layer name inside the dataset, or ``None`` for its only layer.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.\n    keep: Provider field to the values to keep, or ``None`` to keep every row.\n    clip_to_state: Whether to cut the data at the state line.\n    license: Source license.\n    attribution: Required attribution text.\n    is_enabled: Whether loads use this source.\n    is_heavy: Whether loads using this source count toward the heavy load limit.",
+        "properties": {
+          "access_type": {
+            "pattern": "^(file|service|share)$",
+            "title": "Access Type",
+            "type": "string"
+          },
+          "attribution": {
+            "title": "Attribution",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clip_to_state": {
+            "default": false,
+            "title": "Clip To State",
+            "type": "boolean"
+          },
+          "download_url": {
+            "pattern": "^https://",
+            "title": "Download Url",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "minLength": 1,
+            "title": "Format",
+            "type": "string"
+          },
+          "is_enabled": {
+            "default": true,
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "is_heavy": {
+            "default": false,
+            "title": "Is Heavy",
+            "type": "boolean"
+          },
+          "keep": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Keep",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "license": {
+            "title": "License",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_layer": {
+            "title": "Source Layer",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "pattern": "^[A-Z]{2}$",
+            "title": "State",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "layer",
+          "download_url",
+          "access_type",
+          "format"
+        ],
+        "title": "SourceCreate",
+        "type": "object"
+      },
+      "SourceRead": {
+        "description": "A ``public.sources`` row.\n\nAttributes:\n    id: Row id.\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, or ``None`` for a federal source.\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name.\n    source_layer: Layer name inside the dataset.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.\n    keep: Provider field to the values to keep.\n    clip_to_state: Whether the data is cut at the state line.\n    license: Source license.\n    attribution: Required attribution text.\n    is_enabled: Whether loads use this source.\n    is_heavy: Whether loads using this source count toward the heavy load limit.\n    updated_at: When the row was last changed.",
+        "properties": {
+          "access_type": {
+            "title": "Access Type",
+            "type": "string"
+          },
+          "attribution": {
+            "title": "Attribution",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clip_to_state": {
+            "title": "Clip To State",
+            "type": "boolean"
+          },
+          "download_url": {
+            "title": "Download Url",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "is_heavy": {
+            "title": "Is Heavy",
+            "type": "boolean"
+          },
+          "keep": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Keep",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "license": {
+            "title": "License",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision_id": {
+            "description": "Active revision when the source was read. Send this unchanged when saving edits.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "source_layer": {
+            "title": "Source Layer",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "title": "State",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "layer",
+          "state",
+          "download_url",
+          "access_type",
+          "format",
+          "source_layer",
+          "file_name",
+          "keep",
+          "clip_to_state",
+          "license",
+          "attribution",
+          "is_enabled",
+          "is_heavy",
+          "updated_at",
+          "revision_id"
+        ],
+        "title": "SourceRead",
+        "type": "object"
+      },
+      "SourceUpdate": {
+        "description": "Changes to a source from the **Edit source** form. Only the fields sent change.\n\nAttributes:\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name, such as ``GPKG``.\n    source_layer: Layer name inside the dataset, or ``None`` for its only layer.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.\n    keep: Provider field to the values to keep, or ``None`` to keep every row.\n    clip_to_state: Whether to cut the data at the state line.\n    license: Source license.\n    attribution: Required attribution text.\n    is_enabled: Whether loads use this source.\n    is_heavy: Whether loads using this source count toward the heavy load limit.",
+        "properties": {
+          "access_type": {
+            "pattern": "^(file|service|share)$",
+            "title": "Access Type",
+            "type": "string"
+          },
+          "attribution": {
+            "title": "Attribution",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type": "json.RawMessage",
+            "x-go-type-skip-optional-pointer": true,
+            "x-omitempty": true
+          },
+          "clip_to_state": {
+            "title": "Clip To State",
+            "type": "boolean"
+          },
+          "download_url": {
+            "pattern": "^https://",
+            "title": "Download Url",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type": "json.RawMessage",
+            "x-go-type-skip-optional-pointer": true,
+            "x-omitempty": true
+          },
+          "format": {
+            "minLength": 1,
+            "title": "Format",
+            "type": "string"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "is_heavy": {
+            "title": "Is Heavy",
+            "type": "boolean"
+          },
+          "keep": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Keep",
+            "type": [
+              "object",
+              "null"
+            ],
+            "x-go-type": "json.RawMessage",
+            "x-go-type-skip-optional-pointer": true,
+            "x-omitempty": true
+          },
+          "license": {
+            "title": "License",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type": "json.RawMessage",
+            "x-go-type-skip-optional-pointer": true,
+            "x-omitempty": true
+          },
+          "revision_id": {
+            "description": "Active revision when the source was read. Send this unchanged when saving edits.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "source_layer": {
+            "title": "Source Layer",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type": "json.RawMessage",
+            "x-go-type-skip-optional-pointer": true,
+            "x-omitempty": true
+          }
+        },
+        "title": "SourceUpdate",
+        "type": "object"
+      },
+      "SourceUpdateRead": {
+        "description": "A loaded layer whose last change check found a newer file or an error.\n\nAttributes:\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, such as ``TX``.\n    last_pulled: When the layer last loaded successfully for the state.\n    federal_only: Whether that load left out the state's own sources, and so did the\n        check. Loading the pair again the same way needs ``federal_only`` too.\n    error: Why the source couldn't be checked, or ``None`` when it has a newer file.",
+        "properties": {
+          "publication_id": {
+            "description": "Execution ID of the installed publication that was checked, represented as a decimal string.",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "federal_only": {
+            "title": "Federal Only",
+            "type": "boolean"
+          },
+          "last_pulled": {
+            "format": "date-time",
+            "title": "Last Pulled",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "layer",
+          "state",
+          "last_pulled",
+          "federal_only",
+          "error",
+          "publication_id"
+        ],
+        "title": "SourceUpdateRead",
+        "type": "object"
+      },
+      "SourcesCheckEvent": {
+        "description": "One line of a change check's streamed answer.\n\nThe lines come in order: ``checking`` before each loaded layer and state is checked,\nthen ``done`` with how many were checked, or ``failed`` with the reason.\n\nAttributes:\n    stage: ``checking``, ``done``, or ``failed``.\n    checked: How many layers and states are checked so far.\n    total: How many layers and states there are to check.\n    layer: The layer being checked, while checking.\n    state: The state being checked, while checking.\n    error: Why the check couldn't finish, when failed.",
+        "properties": {
+          "checked": {
+            "title": "Checked",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "title": "Error",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "layer": {
+            "title": "Layer",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stage": {
+            "enum": [
+              "checking",
+              "done",
+              "failed"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "title": "Total",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "stage"
+        ],
+        "title": "SourcesCheckEvent",
+        "type": "object"
+      },
+      "StateRead": {
+        "description": "A state, searchable by code or full name.\n\nAttributes:\n    code: Two-letter state code, such as ``NC``.\n    name: Full name, such as ``North Carolina``.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "StateRead",
+        "type": "object"
+      },
+      "LoadValidationError": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SourceValidationError": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "SourceModeHistory": {
+        "title": "SourceModeHistory",
+        "type": "object",
+        "properties": {
+          "layer": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "federal_only": {
+            "type": "boolean"
+          },
+          "version_state": {
+            "type": "string",
+            "enum": [
+              "changed",
+              "unchanged"
+            ]
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_pulled": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "layer",
+          "state",
+          "federal_only",
+          "version_state",
+          "checked_at",
+          "last_pulled"
+        ]
+      }
+    },
+    "securitySchemes": {
+      "ClerkSession": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "Project Atlas",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/health": {
+      "get": {
+        "operationId": "health-health_check",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Health-Health Check",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health Check",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/v1/reference/layers": {
+      "get": {
+        "description": "List every layer that has a source, by name.\n\nArgs:\n    engine: Engine for the reference database.\n\nReturns:\n    Each layer, with its table name as the title, its schema as the group, and whether\n    it has an enabled federal source.",
+        "operationId": "reference-list_layers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LayerRead"
+                  },
+                  "title": "Response Reference-List Layers",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "List Layers",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
+    "/api/v1/reference/loads": {
+      "get": {
+        "description": "List the last load of each layer and state, federal-only and not.\n\nThe admin page asks for this every few seconds while a load is running.\n\nArgs:\n    engine: Engine for the reference database.\n\nReturns:\n    The newest ``public.load_runs`` row for each layer and state, and for each\n    ``federal_only`` value it was loaded with, so a later load from a state's own source\n    doesn't hide how the federal-only one ended.",
+        "operationId": "reference-list_loads",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LoadRead"
+                  },
+                  "title": "Response Reference-List Loads",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "List Loads",
+        "tags": [
+          "reference"
+        ]
+      },
+      "post": {
+        "description": "Load a list of layer and state pairs. Returns right away; loads run in the background.\n\nPairs that share a link, such as several states from one national file, are loaded\nfrom a single download. Each pair is recorded in ``public.load_runs`` as ``queued``\nbefore this answers, one row per layer and state, and the row then records how the\nload went.\n\nA pair uses the state's own sources, or the layer's federal sources when the state has\nnone. A pair with ``federal_only`` set uses only the federal sources. Either way the\nload replaces all of the state's rows in the layer.\n\nArgs:\n    body: The layer and state pairs to load. Repeated pairs are loaded once.\n    background_tasks: FastAPI's background task list.\n    engine: Engine for the reference database.\n\nReturns:\n    The layer and state pairs being loaded.\n\nRaises:\n    HTTPException: 422 listing every pair that can't be loaded, including a pair that\n        already has a queued or running load, or is asked for both with and without\n        ``federal_only``. Nothing is started when any pair has a problem.",
+        "operationId": "reference-start_loads",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/LoadRequest"
+                },
+                "minItems": 1,
+                "title": "Body",
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoadsStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoadValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "Start Loads",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
+    "/api/v1/reference/loads/{run_id}/cancel": {
+      "post": {
+        "description": "Cancel a queued or running load, the **Cancel** button. Returns right away.\n\nA queued load is recorded as ``canceled`` at once and never starts. A running load\nstops at its next download piece or progress report, or at once while a GDAL tool\nruns, and is recorded as ``canceled``. Either way its layer's rows are unchanged. A\nload that has started swapping finishes instead.\n\nArgs:\n    run_id: The load's ``public.load_runs`` row.\n    engine: Engine for the reference database.\n\nRaises:\n    HTTPException: 404 when there's no such load, 409 when it isn't queued or running,\n        or has started swapping.",
+        "operationId": "reference-cancel_running_load",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "title": "Run Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Malformed path identifier",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "404": {
+            "description": "Load does not exist"
+          },
+          "409": {
+            "description": "Load can no longer be canceled"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "Cancel Running Load",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
+    "/api/v1/reference/sources": {
+      "get": {
+        "description": "List every source, by layer, federal first, then by state.\n\nArgs:\n    engine: Engine for the reference database.\n\nReturns:\n    All ``public.sources`` rows.",
+        "operationId": "reference-list_sources",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SourceRead"
+                  },
+                  "title": "Response Reference-List Sources",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "List Sources",
+        "tags": [
+          "reference"
+        ]
+      },
+      "post": {
+        "description": "Add a source. A layer can have several sources for one state, such as one per county.\n\nArgs:\n    body: The new source.\n    engine: Engine for the reference database.\n    request: Request carrying the maintainer credential for a heavy source.\n\nReturns:\n    The saved source.\n\nRaises:\n    HTTPException: 422 for an unknown layer or state code.",
+        "operationId": "reference-create_source",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas source maintainer role required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "Create Source",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
+    "/api/v1/reference/sources/checks": {
+      "get": {
+        "description": "Read what the last change check found.\n\nA check counts only while it fits the layer and state's newest load and the sources it\nwould load from now. Otherwise it's listed as one to check again, or left out.\n\nArgs:\n    engine: Engine for the reference database.\n\nReturns:\n    When the last check ran, how many loaded layers and states have a check that counts\n    and how many don't, and each one whose newest check found a newer file or an error,\n    with when it was last loaded.",
+        "operationId": "reference-list_source_checks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceChecksRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "List Source Checks",
+        "tags": [
+          "reference"
+        ]
+      },
+      "post": {
+        "description": "Check the installed sources for updates. Join an active batch or submit a durable job. Progress streams as NDJSON. A minute without progress ends the stream with a failed event and leaves the batch available to a worker.",
+        "operationId": "reference-run_source_checks",
+        "responses": {
+          "200": {
+            "description": "One SourcesCheckEvent per line, ending with done or failed.",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "Run Source Checks",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
+    "/api/v1/reference/sources/{source_id}": {
+      "patch": {
+        "description": "Change only the fields sent. Send revision_id from the original source to guard against stale edits. Legacy partial updates may omit it and cannot detect changes since the form was opened. If another edit has already changed the source, reload it and reconcile changes before retrying.",
+        "operationId": "reference-update_source",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "title": "Source Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Malformed path identifier",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas source maintainer role required"
+          },
+          "404": {
+            "description": "Source does not exist"
+          },
+          "409": {
+            "description": "Source changed concurrently"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "Update Source",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
+    "/api/v1/reference/states": {
+      "get": {
+        "description": "List every state's code and full name, by name.\n\nReturns:\n    The 50 states and the District of Columbia.",
+        "operationId": "reference-list_states",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StateRead"
+                  },
+                  "title": "Response Reference-List States",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List States",
+        "tags": [
+          "reference"
+        ]
+      }
+    }
+  }
+}

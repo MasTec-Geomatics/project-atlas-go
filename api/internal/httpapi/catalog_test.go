@@ -1,0 +1,430 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/acquisition"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry/registrydb"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/telemetry"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+)
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	writeDeadline  time.Time
+	boundedWrites  int
+	rejectDeadline bool
+}
+
+func (w *deadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	if w.rejectDeadline {
+		return http.ErrNotSupported
+	}
+	w.writeDeadline = deadline
+	return nil
+}
+
+func (w *deadlineRecorder) Write(data []byte) (int, error) {
+	if !w.writeDeadline.IsZero() {
+		w.boundedWrites++
+	}
+	return w.ResponseRecorder.Write(data)
+}
+
+func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	container, err := postgres.Run(ctx, "postgis/postgis:18-3.6",
+		postgres.WithDatabase("atlas"), postgres.BasicWaitStrategies())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := container.Terminate(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	atlasURL, err := container.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	atlas, err := pgxpool.New(ctx, atlasURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer atlas.Close()
+	if _, err := atlas.Exec(ctx, "CREATE DATABASE reference"); err != nil {
+		t.Fatal(err)
+	}
+	referenceURL, err := url.Parse(atlasURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	referenceURL.Path = "/reference"
+	for destination, dsn := range map[string]string{"atlas": atlasURL, "reference": referenceURL.String()} {
+		if err := migrations.Up(ctx, destination, dsn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reference, err := pgxpool.New(ctx, referenceURL.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reference.Close()
+	_, err = registry.NewStore(reference).ImportLegacy(ctx, "fixture", []registry.LegacySource{
+		{ID: 301, Layer: "boundaries.counties", URL: "https://data.example.org/counties", AccessType: "file", Format: "GPKG", Enabled: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const issuer = "https://atlas-fixture.clerk.accounts.dev"
+	const origin = "https://atlas.example.org"
+	if _, err := atlas.Exec(ctx, "INSERT INTO atlas_auth.reference_roles (issuer, subject, role, granted_by) VALUES ($1, 'viewer', 'viewer', 'fixture'), ($1, 'operator', 'operator', 'fixture'), ($1, 'maintainer', 'maintainer', 'fixture')", issuer); err != nil {
+		t.Fatal(err)
+	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyBytes, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier, err := identity.NewClerk(issuer, origin, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: keyBytes}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := func(actor string) string {
+		t.Helper()
+		token, err := jwt.Signed(signer).Claims(jwt.Claims{
+			Issuer: issuer, Subject: actor, Expiry: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+		}).Claims(map[string]any{"azp": origin, "sid": "fixture"}).Serialize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	auth := identity.NewAuthorizer(verifier, atlas)
+	checks, err := monitor.New(reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := registry.NewStore(reference)
+	queue, err := execution.New(reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instrument, err := telemetry.HTTP(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := New("test", nil, CatalogAccess{
+		Reader: registrydb.New(reference), Authorizer: auth,
+		Loads:   LoadAccess{Queries: executiondb.New(reference), Queue: queue},
+		Sources: SourceAccess{Index: registrydb.New(reference), Store: &store},
+		Checks:  checks,
+	}, instrument)
+	viewer := "Bearer " + token("viewer")
+	for _, tc := range []struct {
+		path, auth string
+		code       int
+	}{
+		{"/api/v1/reference/sources", "", 401},
+		{"/api/v1/reference/layers", "Bearer " + token("outside"), 403},
+		{"/api/v1/reference/layers", viewer, 200},
+		{"/api/v1/reference/sources", viewer, 200},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil).WithContext(ctx)
+		req.Header.Set("Authorization", tc.auth)
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, req)
+		if recorder.Code != tc.code {
+			t.Fatalf("%s: expected %d, got %d %s", tc.path, tc.code, recorder.Code, recorder.Body)
+		}
+		switch {
+		case tc.code == 401 && recorder.Header().Get("WWW-Authenticate") != "Bearer":
+			t.Fatal("unauthenticated response did not advertise bearer authentication")
+		case tc.code == 200 && strings.HasSuffix(tc.path, "/layers"):
+			var layers []LayerRead
+			err := json.Unmarshal(recorder.Body.Bytes(), &layers)
+			if err != nil || len(layers) != 1 || !layers[0].HasFederalSource || layers[0].Title != "counties" || layers[0].Group != "boundaries" {
+				t.Fatalf("unexpected layer response: %s %v", recorder.Body, err)
+			}
+		case tc.code == 200:
+			var sources []SourceRead
+			err := json.Unmarshal(recorder.Body.Bytes(), &sources)
+			if err != nil || len(sources) != 1 || sources[0].RevisionId < 1 || sources[0].Id != 301 || sources[0].State != nil ||
+				sources[0].AccessType != "file" || sources[0].Format != "GPKG" || !sources[0].IsEnabled {
+				t.Fatalf("unexpected source response: %s %v", recorder.Body, err)
+			}
+		}
+	}
+	if _, err := auth.Check(ctx, viewer, identity.OperateLoads); err != identity.ErrForbidden {
+		t.Fatalf("viewer acquired mutation privileges: %v", err)
+	}
+
+	batch := `[{"layer":"boundaries.counties","state":"TX"},{"layer":"boundaries.counties","state":"TX"}]`
+	request := func(method, path, bearer, body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(ctx)
+		req.Header.Set("Authorization", bearer)
+		response := httptest.NewRecorder()
+		recorder := &deadlineRecorder{ResponseRecorder: response}
+		handler.ServeHTTP(recorder, req)
+		if method == http.MethodPost && path == "/api/v1/reference/sources/checks" && (recorder.boundedWrites != 2 || !recorder.writeDeadline.IsZero()) {
+			t.Fatalf("expected deadlines for progress and completion, got %d", recorder.boundedWrites)
+		}
+		if response.Code != status {
+			t.Fatalf("%s %s: wanted %d, got %d %s", method, path, status, response.Code, response.Body)
+		}
+		return response
+	}
+	request(http.MethodPost, "/api/v1/reference/loads/bad/cancel", viewer, "", 400)
+	request(http.MethodPatch, "/api/v1/reference/sources/bad", viewer, "", 400)
+	operator := "Bearer " + token("operator")
+	request(http.MethodPost, "/api/v1/reference/loads", viewer, batch, 403)
+	started := request(http.MethodPost, "/api/v1/reference/loads", operator, batch, 202)
+	if body := strings.TrimSpace(started.Body.String()); body != `{"loads":[{"federal_only":false,"layer":"boundaries.counties","state":"TX"}]}` {
+		t.Fatalf("unexpected submitted batch: %s", body)
+	}
+	request(http.MethodPost, "/api/v1/reference/loads", operator, batch, 422)
+	recent := request(http.MethodGet, "/api/v1/reference/loads", viewer, "", 200)
+	var runs []LoadRead
+	if err := json.Unmarshal(recent.Body.Bytes(), &runs); err != nil || len(runs) != 1 || runs[0].Status != "queued" {
+		t.Fatalf("unexpected recent loads: %s %v", recent.Body, err)
+	}
+	canceled := request(http.MethodPost, fmt.Sprintf("/api/v1/reference/loads/%d/cancel", runs[0].Id), operator, "", 202)
+	if strings.TrimSpace(canceled.Body.String()) != "null" {
+		t.Fatalf("cancel response differs from baseline: %s", canceled.Body)
+	}
+
+	maintainer := "Bearer " + token("maintainer")
+	payload := `{"layer":"soils.fixture","state":"TX","download_url":"https://data.example.org/inventory","access_type":"file","format":"GPKG","license":"fixture","is_enabled":false}`
+	request(http.MethodPost, "/api/v1/reference/sources", operator, payload, 403)
+	added := request(http.MethodPost, "/api/v1/reference/sources", maintainer, payload, 201)
+	var created SourceRead
+	if err := json.Unmarshal(added.Body.Bytes(), &created); err != nil || created.RevisionId < 1 || created.Id == 301 ||
+		created.IsEnabled || created.License == nil || *created.License != "fixture" {
+		t.Fatalf("unexpected inserted source: %s %v", added.Body, err)
+	}
+	sourcePath := fmt.Sprintf("/api/v1/reference/sources/%d", created.Id)
+	for _, invalid := range []string{`{"revision_id":null}`, `{"revision_id":0}`, `{"revision_id":"1"}`} {
+		request(http.MethodPatch, sourcePath, maintainer, invalid, 422)
+	}
+	updated := request(http.MethodPatch, sourcePath, maintainer,
+		fmt.Sprintf(`{"revision_id":%d,"license":null,"is_enabled":true}`, created.RevisionId), 200)
+	var patched SourceRead
+	if err := json.Unmarshal(updated.Body.Bytes(), &patched); err != nil || patched.Id != created.Id ||
+		patched.RevisionId <= created.RevisionId || !patched.IsEnabled || patched.License != nil || patched.DownloadUrl != created.DownloadUrl {
+		t.Fatalf("unexpected source patch: %s %v", updated.Body, err)
+	}
+
+	request(http.MethodPatch, sourcePath, maintainer,
+		fmt.Sprintf(`{"revision_id":%d,"license":"fixture","is_enabled":false}`, created.RevisionId), 409)
+	list := request(http.MethodGet, "/api/v1/reference/sources", viewer, "", 200)
+	var sources []SourceRead
+	if err := json.Unmarshal(list.Body.Bytes(), &sources); err != nil || len(sources) != 2 ||
+		sources[1].Id != created.Id || sources[1].RevisionId != patched.RevisionId || !sources[1].IsEnabled || sources[1].License != nil {
+		t.Fatalf("stale patch changed source: %s %v", list.Body, err)
+	}
+
+	legacy := request(http.MethodPatch, sourcePath, maintainer, `{"license":"legacy"}`, 200)
+	var partial SourceRead
+	if err := json.Unmarshal(legacy.Body.Bytes(), &partial); err != nil || partial.License == nil ||
+		*partial.License != "legacy" || !partial.IsEnabled || partial.RevisionId <= patched.RevisionId {
+		t.Fatalf("legacy partial update failed: %s %v", legacy.Body, err)
+	}
+
+	// Simulate a second write before the first handler serializes its result.
+	recorder := httptest.NewRecorder()
+	active, err := registrydb.New(reference).ActiveSource(ctx, created.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := store.History(ctx, active.ID)
+	if err != nil || len(history) != 3 {
+		t.Fatalf("unexpected revisions: %v %v", history, err)
+	}
+	for _, revision := range history {
+		if revision.ID == created.RevisionId {
+			respondSource(recorder, created.Id, created.Layer, revision, http.StatusCreated)
+		}
+	}
+	var first SourceRead
+	if err := json.Unmarshal(recorder.Body.Bytes(), &first); err != nil || first.RevisionId != created.RevisionId || first.IsEnabled {
+		t.Fatalf("create response changed after a later save: %s", recorder.Body)
+	}
+
+	if _, err := reference.Exec(ctx, `
+		WITH installed AS (
+			INSERT INTO atlas_etl.executions (dataset_id,state,requested_by,configuration_snapshot,status,finished_at)
+			SELECT 1,'TX','fixture',configuration_snapshot,'succeeded',now()
+			FROM atlas_etl.executions WHERE id=$1 RETURNING id
+		)
+		INSERT INTO atlas_etl.publications (execution_id,dataset_id,state,row_count)
+		SELECT id,1,'TX',1 FROM installed
+	`, runs[0].Id); err != nil {
+		t.Fatal(err)
+	}
+	batchID, err := checks.Submit(ctx, "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued, err := checks.Status(ctx, batchID)
+	if err != nil || queued.Total != 1 || queued.Status != "queued" {
+		t.Fatalf("incorrect pinned total: %+v %v", queued, err)
+	}
+	waiting := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	streamChecks(waiting, httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx), checks, batchID, time.Millisecond)
+	if !strings.Contains(waiting.Body.String(), "queued") {
+		t.Fatalf("no queued notice: %s", waiting.Body)
+	}
+	if waiting.boundedWrites != 1 || !waiting.writeDeadline.IsZero() {
+		t.Fatal("queued notification needs its own write deadline")
+	}
+	blocked := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder(), rejectDeadline: true}
+	streamChecks(blocked, httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx), checks, batchID, time.Millisecond)
+	if blocked.Body.Len() != 0 {
+		t.Fatal("attempted an unbounded stream write")
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	permit := func(int64, time.Duration) acquisition.Permit {
+		return func(context.Context) (func(time.Duration) error, error) {
+			return func(time.Duration) error { return nil }, nil
+		}
+	}
+	worker, err := execution.NewWorker(reference, logger, time.Minute, 1,
+		func(context.Context, execution.Run) (execution.Publish, error) {
+			return func(context.Context, pgx.Tx) error { return nil }, nil
+		}, checks.Register(acquisition.Policy{}, permit, logger))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		stop, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := worker.Stop(stop); err != nil {
+			t.Error(err)
+		}
+	}()
+	events := request(http.MethodPost, "/api/v1/reference/sources/checks", operator, "", 200)
+	if contentType := events.Header().Get("Content-Type"); contentType != "application/x-ndjson" {
+		t.Fatalf("unexpected stream type %q", contentType)
+	}
+	lines := strings.Split(strings.TrimSpace(events.Body.String()), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], `"stage":"checking"`) || !strings.Contains(lines[1], `"stage":"done"`) {
+		t.Fatalf("expected check progress and completion: %s", events.Body)
+	}
+	summary := request(http.MethodGet, "/api/v1/reference/sources/checks", viewer, "", 200)
+	var observations SourceChecksRead
+	if err := json.Unmarshal(summary.Body.Bytes(), &observations); err != nil || observations.CheckedAt == nil ||
+		observations.UncheckedCount != 1 || observations.CheckedCount != 0 {
+		t.Fatalf("unknown version was counted as verified: %v %v", observations, err)
+	}
+	for _, tc := range []struct {
+		state              string
+		updates, unchecked int
+	}{
+		{"changed", 1, 0}, {"unknown", 1, 1}, {"unchanged", 0, 0}, {"unknown", 0, 1},
+	} {
+		_, err := reference.Exec(ctx, `WITH b AS (INSERT INTO atlas_etl.source_check_batches(requested_by,status,finished_at)
+	    VALUES ('fixture','succeeded',now()) RETURNING id)
+	    INSERT INTO atlas_etl.source_observations(batch_id,execution_id,availability,version_state)
+	    SELECT b.id,p.execution_id,'available',$1 FROM b CROSS JOIN atlas_etl.publications p`, tc.state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := checks.Summary(ctx)
+		if err != nil || len(got.Updates) != tc.updates || got.Unchecked != tc.unchecked {
+			t.Fatalf("after %s: %+v %v", tc.state, got, err)
+		}
+	}
+	var prior string
+	if err := reference.QueryRow(ctx, "SELECT execution_id::text FROM atlas_etl.publications").Scan(&prior); err != nil {
+		t.Fatal(err)
+	}
+	// Only the latest publication is installed. Superseded modes retain their
+	// last verified outcome even after a later inconclusive probe.
+	if _, err := reference.Exec(ctx, `
+		WITH federal AS (
+			INSERT INTO atlas_etl.executions (dataset_id,state,federal_only,requested_by,configuration_snapshot,status,finished_at)
+			SELECT 1,'TX',true,'fixture',configuration_snapshot,'succeeded',now()
+			FROM atlas_etl.executions WHERE id=$1 RETURNING id
+		), published AS (
+			INSERT INTO atlas_etl.publications (execution_id,dataset_id,state,row_count)
+			SELECT id,1,'TX',1 FROM federal RETURNING execution_id
+		), batch AS (
+			INSERT INTO atlas_etl.source_check_batches(requested_by,status,finished_at)
+			VALUES ('fixture','succeeded',now()) RETURNING id
+		)
+		INSERT INTO atlas_etl.source_observations(batch_id,execution_id,availability,version_state)
+		SELECT batch.id,published.execution_id,'available','changed' FROM batch CROSS JOIN published
+	`, runs[0].Id); err != nil {
+		t.Fatal(err)
+	}
+	latest := request(http.MethodGet, "/api/v1/reference/sources/checks", viewer, "", 200)
+	var modes SourceChecksRead
+	if err := json.Unmarshal(latest.Body.Bytes(), &modes); err != nil || modes.ModeHistory == nil || len(*modes.ModeHistory) != 2 {
+		t.Fatalf("per-mode check history missing: %s %v", latest.Body, err)
+	}
+	statePreferred, federal := (*modes.ModeHistory)[0], (*modes.ModeHistory)[1]
+	if statePreferred.FederalOnly || statePreferred.VersionState != Unchanged || statePreferred.CheckedAt.IsZero() ||
+		statePreferred.Layer != "boundaries.counties" || statePreferred.State != "TX" ||
+		!federal.FederalOnly || federal.VersionState != Changed || federal.LastPulled.IsZero() ||
+		modes.CheckedCount != 1 || modes.UncheckedCount != 0 || len(modes.Updates) != 1 || !modes.Updates[0].FederalOnly {
+		t.Fatalf("history contaminated installed summary: %s", latest.Body)
+	}
+	if err := checks.Schedule(ctx, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := checks.Schedule(ctx, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	var scheduled int
+	if err := reference.QueryRow(ctx, "SELECT count(*) FROM atlas_etl.source_check_batches WHERE requested_by='atlas:scheduled-source-check'").Scan(&scheduled); err != nil || scheduled != 1 {
+		t.Fatalf("scheduling was duplicated: %d %v", scheduled, err)
+	}
+
+	stale := fmt.Sprintf(`[{"layer":"boundaries.counties","state":"TX","expected_publication_id":"%s"}]`, prior)
+	result := request(http.MethodPost, "/api/v1/reference/loads", operator, stale, 422)
+	if !strings.Contains(result.Body.String(), "publication changed") {
+		t.Fatalf("wrong refresh error: %s", result.Body)
+	}
+
+	request(http.MethodPost, "/api/v1/reference/loads", operator, `[{"layer":"boundaries.counties","state":"TX","expected_publication_id":"0"}]`, 422)
+	request(http.MethodPost, "/api/v1/reference/loads", operator, fmt.Sprintf(`[{"layer":"boundaries.counties","state":"TX","federal_only":true,"expected_publication_id":"%s"}]`, modes.Updates[0].PublicationId), 202)
+
+}

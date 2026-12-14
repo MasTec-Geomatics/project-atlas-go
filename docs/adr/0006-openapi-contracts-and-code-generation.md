@@ -2,6 +2,7 @@
 
 - **Status** — Accepted
 - **Date** — 2026-12-10 (recorded)
+- **Approval** — Project owner confirmed prior acceptance in the functional parity assignment. The original decision date was not supplied.
 
 ## Context
 
@@ -17,7 +18,7 @@ Runtime schema export couples generation to a running server. Handwritten client
 
 ## Decision
 
-Use a version-controlled OpenAPI specification. Generate TypeScript clients and Query hooks with Orval and propose oapi-codegen for Go types and HTTP interfaces as part of the Go toolchain.
+Use a version-controlled OpenAPI specification. Generate TypeScript clients and Query hooks with Orval and use oapi-codegen for Go types and HTTP interfaces as part of the Go toolchain.
 
 ## Positive Consequences
 
