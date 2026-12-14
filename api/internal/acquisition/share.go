@@ -36,14 +36,14 @@ func (h *HTTP) AcquireShare(ctx context.Context, rawURL, filename string, store 
 	if filename == "" || strings.ContainsAny(filename, "/\\\x00") || store == nil {
 		return Result{}, &Failure{Kind: InvalidRequest}
 	}
-	result, attempts, err := retry(ctx, h.policy, func() (result Result, failure *Failure) {
+	result, attempts, err := retry(ctx, h.policy, func() (Result, *Failure) {
 		return h.acquireShareOnce(ctx, rawURL, filename, store)
 	})
 	result.Attempts = attempts
 	return result, err
 }
 
-func (h *HTTP) acquireShareOnce(ctx context.Context, rawURL, filename string, store *artifact.Store) (Result, *Failure) {
+func (h *HTTP) acquireShareOnce(ctx context.Context, rawURL, filename string, store *artifact.Store) (result Result, failure *Failure) {
 	initial, err := url.Parse(rawURL)
 	if err != nil {
 		return Result{}, &Failure{Kind: InvalidRequest}

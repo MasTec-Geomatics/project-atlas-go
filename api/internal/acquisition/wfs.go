@@ -3,6 +3,7 @@ package acquisition
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/xml"
 	"errors"
 	"io"
@@ -49,10 +50,8 @@ func (h *HTTP) AcquireWFS(ctx context.Context, endpoint string, params WFSReques
 	switch params.Version {
 	case "1.1.0":
 		query.Set("typeName", params.Layer)
-
 	case "2.0.0":
 		query.Set("typeNames", params.Layer)
-
 	default:
 		return artifact.Artifact{}, &Failure{Kind: InvalidRequest}
 	}
@@ -208,7 +207,8 @@ func verifyFeatureCollection(input io.Reader, expected int) error {
 	limited := &io.LimitedReader{R: input}
 	decoder := xml.NewDecoder(limited)
 	depth, features, memberDepth := 0, 0, 0
-	seen := make(map[string]bool)
+	// Never retain variable-length provider IDs for the lifetime of the collection.
+	seen := make(map[[sha256.Size]byte]bool)
 	rootClosed := false
 	for {
 		limited.N = tokenBudget
@@ -254,10 +254,11 @@ func verifyFeatureCollection(input io.Reader, expected int) error {
 						id = attr.Value
 					}
 				}
-				if id == "" || seen[id] || features > expected {
+				key := sha256.Sum256([]byte(id))
+				if id == "" || seen[key] || features > expected {
 					return &Failure{Kind: Incomplete}
 				}
-				seen[id] = true
+				seen[key] = true
 			}
 		case xml.EndElement:
 			if depth == 2 {

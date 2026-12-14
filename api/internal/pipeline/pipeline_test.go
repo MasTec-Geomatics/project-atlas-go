@@ -20,6 +20,7 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/pipeline/pipelinedb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
@@ -206,6 +207,15 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 	if err := second(0); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("discarding an unlocked session does not require another download", func(t *testing.T) {
+		conn, err := secondPool.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := secondWorker.releaseProvider(conn, 1)(0); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("failed cooldown write reaches caller", func(t *testing.T) {
 		release, err := secondWorker.ProviderPermit(1, 0)(ctx)
 		if err != nil {
@@ -245,7 +255,19 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 	cachedSource := source{revision: 1, config: registry.Config{Retrieval: registry.Retrieval{
 		Adapter: registry.DirectHTTP, Endpoint: "https://unreachable.invalid/data",
 	}}}
-	if err := pipeline.saveCheckpoint(ctx, execution.Run{ID: ids[0]}, cachedSource, acquired{Artifact: result, etag: `"installed"`}); err != nil {
+	// Simulate the interrupted first download before River takes over.
+	if _, err := pool.Exec(ctx, `UPDATE atlas_etl.executions SET status='running',started_at=now(),owner_attempt=1 WHERE id=$1`, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	expectFenced := func(attempt int32) {
+		t.Helper()
+		err := pipeline.saveCheckpoint(ctx, execution.Run{ID: ids[0], Attempt: attempt}, cachedSource, acquired{Artifact: result, etag: `"stale"`})
+		if !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("checkpoint accepted from inactive attempt %d: %v", attempt, err)
+		}
+	}
+	expectFenced(0)
+	if err := pipeline.saveCheckpoint(ctx, execution.Run{ID: ids[0], Attempt: 1}, cachedSource, acquired{Artifact: result, etag: `"installed"`}); err != nil {
 		t.Fatal(err)
 	}
 	for _, verdict := range []string{"unchanged", "changed"} {
@@ -323,6 +345,8 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 			break
 		}
 	}
+	expectFenced(1)
+	expectFenced(2)
 	recent, err := executiondb.New(pool).RecentExecutions(ctx)
 	if err != nil || len(recent) != 1 || recent[0].SourceVersion.String != "\"installed\"" {
 		t.Fatalf("missing source version %+v %v", recent, err)
