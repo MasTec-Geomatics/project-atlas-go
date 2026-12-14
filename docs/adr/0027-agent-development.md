@@ -1,8 +1,14 @@
 # 0027 — Local development and agent isolation
 
-Accepted by maintainer direction on 2026-12-14. This supersedes the mise
-exclusion and Go formatting guidance in [ADR 0010](0010-native-dependency-management-and-just.md).
-The component boundaries, package managers and lockfiles remain unchanged.
+- **Status** — Accepted
+- **Date** — 2026-12-14 (recorded)
+- **Decision date** — 2026-12-14
+- **Deciders** — Project owner through the Atlas agent development integration request
+- **Supersedes** — Only the mise exclusion and Go formatting guidance in [ADR 0010](0010-native-dependency-management-and-just.md)
+
+## Decision
+
+Each component retains its own dependencies, package manager and lockfiles.
 
 Use mise for developer and CI runtimes and tool versions. Keep dependency
 resolution in Go Modules and Bun with Socket Firewall for supported downloads.
@@ -10,8 +16,8 @@ Use golangci-lint with gofumpt and goimports in the Go module. Keep the
 existing Vite+ and Stylelint configuration in the web project.
 
 The maintainer chose a reusable environment with native agent functionality
-and no orchestration application. Separate long-lived agent clones drifted
-to different revisions and required manual setup.
+and no orchestration application. Separate long-lived agent clones can drift
+to different revisions and require manual setup.
 
 Use a single trusted checkout, one image and short-lived role containers.
 Run roles sequentially. Share the source revision while keeping provider

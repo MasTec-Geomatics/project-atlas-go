@@ -2,6 +2,7 @@
 
 - **Status** — Accepted
 - **Date** — 2026-12-10 (recorded)
+- **Amended** — 2026-12-14 by [ADR 0027](0027-agent-development.md) for runtime provisioning and formatting
 
 ## Context
 
@@ -33,7 +34,7 @@ Commit applicable manifests and lockfiles. Review dependencies for purpose and o
 
 ## Implementation Constraints
 
-Scope gofmt, goimports and golangci-lint to Go. Scope Vite+ and component CSS checks to the frontend. Use Git and GitHub CLI. Exclude Jujutsu, Podman, mise and root runtime or monorepo managers.
+Scope gofumpt, goimports and golangci-lint to Go. Scope Vite+ and component CSS checks to the frontend. Use Git and GitHub CLI. Use mise for runtime and tool provisioning under ADR 0027. Exclude Jujutsu, Podman and repository-wide dependency managers.
 
 ## References
 
