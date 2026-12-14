@@ -36,5 +36,5 @@ SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class WHERE oid = to_regclass(sqlc.ar
                  AND r.allow_view_expansion) AS expandable;
 
 -- name: RecordCreatedRelation :exec
-INSERT INTO atlas_etl.publication_relations (dataset_id, relation_name, relation_oid)
-VALUES ($1, $2, to_regclass(sqlc.arg(qualified)::text));
+INSERT INTO atlas_etl.publication_relations (dataset_id, relation_name, relation_oid, allow_view_expansion)
+VALUES ($1, $2, to_regclass(sqlc.arg(qualified)::text), true);
