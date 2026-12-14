@@ -104,10 +104,19 @@ git add tests/acceptance
 git commit -S -m 'test(export): cover the export contract' --trailer 'Co-authored-by: Claude <noreply@anthropic.com>'
 before=$(git rev-parse HEAD)
 just implement 'Implement docs/export.md. Include a Codex co-author trailer in each local commit. Delegate independent work and run applicable unit tests.'
-git log --show-signature --format=full "$before"..HEAD
+# If recovery stops with "Unverified task commit", inspect the printed draft tip.
+# Skip this block if the task was already signed and recovered.
+read -r -p 'Full draft commit ID from recovery: ' draft
+[[ "$draft" =~ ^[a-f0-9]{40}$ ]] || exit 1
+branch=$(git symbolic-ref --short HEAD)
+git log --show-signature --format=full -p "$before..$draft"
+# Only after approving every unpublished, linear commit, replay on a detached host HEAD.
+git rebase --force-rebase --gpg-sign "$before" "$draft"
+signed=$(git rev-parse HEAD)
+git switch "$branch"
+just recover '' "$signed"
+# End of optional replay.
 git diff "$before" HEAD
-# After inspecting the unpublished, linear task commits, sign them on the host.
-git rebase --force-rebase --gpg-sign "$before"
 git verify-commit $(git rev-list "$before"..HEAD)
 just verify
 just review main
@@ -227,7 +236,12 @@ just hooks build-dev && just recover "$marker" && just verify &&
 ```
 
 Both paths compare the saved base and policy snapshots, check the protected
-diff and each incoming commit message, and require fast-forward ancestry.
+diff and each incoming commit message and signature, and require fast-forward ancestry.
+If verification stops on unsigned drafts, use the signed replay above. For transfer,
+supply the absolute marker in place of the empty first argument. Recovery compares
+every replayed tree, author name, email and message in order before advancing.
+Configure Git signature verification on the trusted host, including an allowed
+signers file for SSH keys.
 Transfer leaves the original evidence intact. Compare the resulting tip and
 diff with the inspected task. After verification, use the trusted clone
 going forward and archive the original checkout with its entire state

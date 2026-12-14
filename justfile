@@ -209,7 +209,7 @@ implement task: _clean-checkout (check-volumes "codex")
     just recover
 
 # After inspecting an interrupted run, validate it against the original refs.
-recover record="":
+recover record="" signed="":
     #!/usr/bin/env bash
     set -euo pipefail
     marker="${1:-$CODEX_BASELINE}"
@@ -241,10 +241,29 @@ recover record="":
         git -C "$task" pack-objects --stdout --revs <<<"$before..$after" | git index-pack --stdin --strict >/dev/null
     fi
     git merge-base --is-ancestor "$before" "$after"
+    if [[ -n "$2" ]]; then
+        signed="$(git rev-parse --verify --end-of-options "$2^{commit}")"
+        git merge-base --is-ancestor "$before" "$signed"
+        # Allow a host-signed replay only if every draft tree, author and message survived.
+        manifest() {
+            [[ -z "$(git rev-list --merges "$before..$1")" ]] || return 1
+            git log --no-show-signature --format='%T%x00%an%x00%ae%x00%B' -z "$before..$1" | sha256sum
+        }
+        original="$(manifest "$after")"
+        replay="$(manifest "$signed")"
+        [[ "$original" == "$replay" ]] || { echo "Signed history differs from task"; exit 1; }
+        after="$signed"
+    fi
     git log --no-show-signature --format=%B -z "$before..$after" | while IFS= read -r -d '' message; do .githooks/commit-msg /dev/stdin <<<"$message"; done
     git -c core.fsmonitor=false diff --exit-code "$before" "$after" -- {{ protected }}
     just _clean-protected _clean-files
     [[ "$(git symbolic-ref --short HEAD)" == "$branch" ]]
+    git rev-list "$before..$after" | while read -r commit; do
+        git verify-commit "$commit" || {
+            echo "Unverified task commit $commit. Inspect draft tip $after and follow docs/agent-development.md before recovery." >&2
+            exit 1
+        }
+    done
     head="$(git rev-parse HEAD)"
     [[ "$head" == "$before" || "$head" == "$after" ]] || { echo "Host branch moved"; exit 1; }
     git merge --ff-only --no-overwrite-ignore --no-autostash --no-squash "$after"

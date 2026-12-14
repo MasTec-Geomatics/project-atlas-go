@@ -13,7 +13,13 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export PATH="$work:$PATH" XDG_RUNTIME_DIR="$work" XDG_STATE_HOME="$work"
-export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$work/gitconfig"
+# Disposable host trust store. No developer keys enter this test container.
+ssh-keygen -q -t ed25519 -N '' -f "$work/key"
+echo "fixture $(cat "$work/key.pub")" >"$work/allowed"
+git config --file "$work/gitconfig" gpg.format ssh
+git config --file "$work/gitconfig" user.signingkey "$work/key"
+git config --file "$work/gitconfig" gpg.ssh.allowedSignersFile "$work/allowed"
 cat >"$work/docker" <<'STUB'
 #!/usr/bin/env bash
 set -eu
@@ -111,7 +117,7 @@ case "$scenario" in
         mv "$host/.git" "$XDG_STATE_HOME/original-git"
         mv "$XDG_STATE_HOME/copied-git" "$host/.git"
         exit 42 ;;
-    success|interrupted|concurrent|collision|unfinished)
+    unsigned|success|interrupted|concurrent|collision|unfinished)
         git update-ref -d refs/heads/test/unrelated
         git update-ref -d refs/stash
         git tag task-only
@@ -122,7 +128,8 @@ case "$scenario" in
             echo change > implementation.txt
             git add implementation.txt
         fi
-        git commit --quiet --allow-empty -m 'test(workflow): simulate implementation' -m 'A separate body.'
+        if [[ $scenario == unsigned ]]; then git commit --quiet --allow-empty --no-gpg-sign -m 'test: unsigned parent'; fi
+        git commit -S --quiet --allow-empty -m 'test(workflow): simulate implementation' -m 'A separate body.'
         if [[ $scenario == interrupted ]]; then exit 42; fi ;;
 esac
 STUB
@@ -157,7 +164,7 @@ reject() {
 )
 
 export scenario
-for scenario in success unstaged assume-unchanged skip-worktree adr workflow hidden-adr hidden-workflow \
+for scenario in success unsigned unstaged assume-unchanged skip-worktree adr workflow hidden-adr hidden-workflow \
     staged-attributes committed-attributes origin-created origin-moved folded divergent nested gitlink staged-link \
     redirected replaced concurrent collision unfinished interrupted; do
     git init --quiet --initial-branch=test/workflow-fixture "$work/$scenario"
@@ -177,7 +184,7 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
             git switch -q test/workflow-fixture
             git config core.hooksPath .githooks
             ;;
-        success | interrupted)
+        unsigned | success | interrupted)
             git branch test/unrelated
             echo "private work" >local.txt
             git add local.txt
@@ -229,6 +236,18 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
             assume-unchanged | skip-worktree) grep -q 'Hidden index entries' "$work/log" ;;
             hidden-* | origin-* | gitlink | staged-link) grep -q 'Review base or policy changed' "$work/log" ;;
             *-attributes) grep -Fq "src/.gitattributes" "$work/log" ;;
+            unsigned)
+                grep -q 'Unverified task commit' "$work/log"
+                test "$(git rev-parse HEAD)" = "$start"
+                draft="$(git -C "$(dirname "$baseline")/$(sed -n '5p' "$baseline")" rev-parse HEAD)"
+                git rebase --force-rebase --gpg-sign "$start" "$draft"
+                signed="$(git rev-parse HEAD)"
+                git switch -q test/workflow-fixture
+                reject recover '' "$start"
+                just recover '' "$signed"
+                test "$(git rev-parse HEAD)" = "$signed"
+                test ! -e "$baseline"
+                ;;
             folded) grep -q "Invalid commit message" "$work/log" ;;
             nested) grep -q "Nested Git" "$work/log" ;;
             redirected)
