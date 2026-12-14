@@ -93,9 +93,17 @@ func run(logger *slog.Logger, apply bool, actor string) error {
 }
 
 func importFailure(err error) error {
+	category := "transaction"
+	var reason string
+	if errors.Is(err, registry.ErrSourceConfiguration) {
+		category = "configuration"
+		reason = "invalid_source_configuration"
+	} else {
+		reason = database.FailureKind(err)
+	}
 	var source *registry.ImportError
 	if errors.As(err, &source) {
-		return fmt.Errorf("catalog transaction failed for source %d: %s", source.SourceID, database.FailureKind(err))
+		return fmt.Errorf("catalog %s failed for source %d: %s", category, source.SourceID, reason)
 	}
-	return fmt.Errorf("catalog transaction failed: %s", database.FailureKind(err))
+	return fmt.Errorf("catalog %s failed: %s", category, reason)
 }

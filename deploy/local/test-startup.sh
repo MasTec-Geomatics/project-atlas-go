@@ -6,6 +6,7 @@ work="$(mktemp -d)"
 project="atlas-startup-${work##*.}"
 project="${project,,}"
 echo 'SELECT pg_sleep(6);' >"$work/delay.sql"
+chmod 0644 "$work/delay.sql"
 cat >"$work/override.yaml" <<YAML
 services:
   postgis:

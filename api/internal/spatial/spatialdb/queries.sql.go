@@ -92,6 +92,31 @@ func (q *Queries) LockStagingOwner(ctx context.Context, arg LockStagingOwnerPara
 	return id, err
 }
 
+const publicationRelation = `-- name: PublicationRelation :one
+SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class WHERE oid = to_regclass($3::text)) AS present,
+       EXISTS (SELECT 1 FROM atlas_etl.publication_relations
+               WHERE dataset_id = $1 AND relation_name = $2
+                 AND relation_oid = to_regclass($3::text)) AS approved
+`
+
+type PublicationRelationParams struct {
+	DatasetID    int64
+	RelationName string
+	Qualified    string
+}
+
+type PublicationRelationRow struct {
+	Present  bool
+	Approved bool
+}
+
+func (q *Queries) PublicationRelation(ctx context.Context, arg PublicationRelationParams) (PublicationRelationRow, error) {
+	row := q.db.QueryRow(ctx, publicationRelation, arg.DatasetID, arg.RelationName, arg.Qualified)
+	var i PublicationRelationRow
+	err := row.Scan(&i.Present, &i.Approved)
+	return i, err
+}
+
 const publicationTarget = `-- name: PublicationTarget :one
 SELECT d.id, d.publication_schema, d.publication_table, e.state
 FROM atlas_etl.executions e JOIN atlas_etl.datasets d ON d.id = e.dataset_id
@@ -120,4 +145,20 @@ func (q *Queries) PublicationTarget(ctx context.Context, arg PublicationTargetPa
 		&i.State,
 	)
 	return i, err
+}
+
+const recordCreatedRelation = `-- name: RecordCreatedRelation :exec
+INSERT INTO atlas_etl.publication_relations (dataset_id, relation_name, relation_oid)
+VALUES ($1, $2, to_regclass($3::text))
+`
+
+type RecordCreatedRelationParams struct {
+	DatasetID    int64
+	RelationName string
+	Qualified    string
+}
+
+func (q *Queries) RecordCreatedRelation(ctx context.Context, arg RecordCreatedRelationParams) error {
+	_, err := q.db.Exec(ctx, recordCreatedRelation, arg.DatasetID, arg.RelationName, arg.Qualified)
+	return err
 }

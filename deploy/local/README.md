@@ -14,7 +14,15 @@ The collector configuration follows Grafana's [Alloy OTLP pipeline](https://graf
 
 Use `docker compose -f deploy/local/compose.yaml run --build --rm migrate atlas` and then the same command with `reference`. Each database maintains its own Goose version history. The reference target also migrates River in `atlas_jobs`. The executable checks the connected database name before writing and applies only forward migrations. It is separate from the HTTP startup path.
 
-To exercise fresh-volume startup after building the migration image, run `deploy/local/test-startup.sh`. It delays initialization in a disposable Compose project, runs both migrations, checks the resulting tables over TCP and removes only that project’s volumes. Local migrations and the API use the same fixture account. When provisioning a separate API role, grant it `USAGE` on `atlas_auth` and `SELECT` on `atlas_auth.reference_roles` before enabling the catalog.
+To exercise fresh-volume startup after building the migration image, run `deploy/local/test-startup.sh`. It delays initialization in a disposable Compose project, runs both migrations, checks the resulting tables over TCP and removes only that project’s volumes. Local migrations and the API use the same fixture account. A separate API role needs `CONNECT` to both databases. In `atlas`, grant `USAGE` on `atlas_auth` and `SELECT` on `atlas_auth.reference_roles` for authorization.
+
+In `reference`, grant `USAGE` on `atlas_etl` and `SELECT` on its `datasets`, `sources` and `source_revisions` tables for catalog reads. Add only the privileges needed for enabled operations. Unqualified names below belong to `atlas_etl`.
+
+- For catalog edits, grant `SELECT` on `providers`, `INSERT` on `source_revisions` and `UPDATE (active_revision_id)` on `sources`. Creation also needs `INSERT` on `datasets` and `sources` and `USAGE` on the `api_source_ids` sequence.
+- For load history and progress, grant `SELECT` on `executions`, `execution_sources`, `publications`, `artifact_checkpoints` and `stage_runs`. Source-check summaries also read `providers`, `source_observations` and `source_check_batches`.
+- For load submission, grant `SELECT` on `providers`, `INSERT` on `executions` and `execution_sources` and `UPDATE (job_id)` on `executions`. Cancellation also updates execution and stage status and timestamps, records stage failures and needs `SELECT (execution_id)` and `DELETE` on `staged_features`.
+- For manual checks, grant `SELECT` and `INSERT` on `source_check_batches` and `source_check_targets` and `UPDATE (job_id, total, status, finished_at)` on `source_check_batches`.
+- Queue operations need `USAGE` on `atlas_jobs` and `SELECT` on `atlas_jobs.river_job`. Grant `INSERT` and sequence `USAGE` for enqueueing and `UPDATE` for cancellation. Keep migration and worker privileges separate.
 
 ## Rehearse source catalog adoption
 
@@ -44,7 +52,7 @@ A validation failure identifies legacy IDs and leaves the candidate catalog unch
 
 To enable sign-in, supply the Clerk development instance's public verification key as `CLERK_JWT_KEY`, its exact HTTPS issuer as `CLERK_ISSUER` and its browser publishable key as `VITE_CLERK_PUBLISHABLE_KEY`. Rebuild the web image and recreate the API with `just local-up`. Run both database migrations above. Grant the Clerk issuer and user ID a viewer role in the local `atlas_auth.reference_roles` table of the operational database for read access.
 
-Open `http://127.0.0.1:18000/admin/reference/sources` and sign in. Compose defaults `ATLAS_WEB_ORIGIN` to the loopback ingress origin, including any `ATLAS_WEB_PORT` override. If using localhost, set `ATLAS_WEB_ORIGIN=http://localhost:18000` and use that exact browser origin. The API compares the signed session's authorized party against that single origin. HTTP is allowed only in development for localhost, 127.0.0.1 or [::1]. All other origins and the Clerk issuer require HTTPS.
+Open `http://127.0.0.1:18000/admin/reference/sources` and sign in. Compose defaults `ATLAS_WEB_ORIGIN` to the loopback ingress origin, including any `ATLAS_WEB_PORT` override. For localhost, use the configured ingress port in both the origin and browser URL. For example, set `ATLAS_WEB_PORT=18001` and `ATLAS_WEB_ORIGIN=http://localhost:18001` before running `just local-up`, then open `http://localhost:18001/admin/reference/sources`. The API compares the signed session's authorized party against that single origin. HTTP is allowed only in development for localhost, 127.0.0.1 or [::1]. All other origins and the Clerk issuer require HTTPS.
 
 Atlas enforces its own permissions. Viewers may read the catalog. Ingestion and registry changes require higher roles. Production role assignments and key rotation need operator procedures.
 

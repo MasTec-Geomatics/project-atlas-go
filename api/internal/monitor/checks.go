@@ -223,16 +223,24 @@ func (c *Checks) current(ctx context.Context, dataset int64, state string, feder
 	if err != nil {
 		return nil, false, err
 	}
-	if len(current) != len(saved.Sources) {
-		return nil, false, nil
+	sources, compatible := checkSources(saved.Sources, current)
+	return sources, compatible, nil
+}
+
+func checkSources(installed []execution.RevisionSnapshot, current []executiondb.SelectRevisionsRow) ([]execution.RevisionSnapshot, bool) {
+	if len(current) != len(installed) {
+		return nil, false
 	}
 	for i, revision := range current {
-		if revision.SourceID != saved.Sources[i].SourceID || revision.ProviderID != saved.Sources[i].ProviderID ||
-			!bytes.Equal(revision.RetrievalFingerprint, saved.Sources[i].Fingerprint) {
-			return nil, false, nil
+		if revision.SourceID != installed[i].SourceID || revision.ProviderID != installed[i].ProviderID ||
+			!bytes.Equal(revision.RetrievalFingerprint, installed[i].Fingerprint) {
+			return nil, false
 		}
+		// The installed revision identifies the validator. A new probe must
+		// obey the current host allowlist and spacing, even for unchanged data.
+		installed[i].RequestPolicy = revision.RequestPolicy
 	}
-	return saved.Sources, true, nil
+	return installed, true
 }
 
 type PermitFactory func(int64, time.Duration) acquisition.Permit

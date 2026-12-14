@@ -27,6 +27,26 @@ HAVING count(*) > 1 OR COALESCE(legacy_source_id, id) NOT BETWEEN 1 AND 10995116
 
 Any result blocks that upgrade. Version 10 preserves legacy IDs and reserves the upper range for generated IDs. Keep the snapshot intact. Rehearse on a fresh restore of the Python baseline, run all migrations first, import the frozen catalog and reconcile any Go-only changes separately. Stop for owner review if history or references cannot be preserved. Never renumber source rows, edit applied migrations or mark a failed migration as successful.
 
+### Approve inherited publication targets
+
+Reference migration 00014 starts with an empty approval list. Run the migration before deploying the new worker. Stop older publishers first. A catalog entry alone cannot authorize changes to existing data. A new table or state view created by the worker is recorded in the same transaction as publication. For any existing relation, including prior Go outputs, an authorized database owner must first check its ownership, definition, grants, dependencies, current contents and rollback evidence against the approved inventory.
+
+During isolated rehearsal, verify each dataset and state view separately. For example, after approval of the table `hydro.streams` and its TX view, the owner can record those exact objects in the reference database with the following statement. Require two returned rows for this example. Run it in an explicit transaction. Check each returned identity against the inventory before committing. Roll back on any discrepancy.
+
+```sql
+INSERT INTO atlas_etl.publication_relations (dataset_id, relation_name, relation_oid)
+SELECT d.id, c.relname, c.oid
+FROM atlas_etl.datasets d
+JOIN pg_namespace n ON n.nspname = d.publication_schema
+JOIN pg_class c ON c.relnamespace = n.oid
+WHERE d.publication_schema = 'hydro' AND d.publication_table = 'streams'
+  AND ((c.relname = 'streams' AND c.relkind = 'r')
+    OR (c.relname = 'streams_tx' AND c.relkind = 'v'))
+RETURNING dataset_id, relation_name, relation_oid;
+```
+
+Repeat the approval check after the frozen import, before enabling workers. Never copy object identifiers between databases. After a logical restore or object replacement, keep workers stopped until the owner has reconciled stale entries against the newly approved identities. Grant no approval-table writes to API or catalog accounts. The worker needs only SELECT and INSERT on this table. Limit its schema creation rights to approved publication schemas and its ownership rights to approved outputs. Keep unrelated writable data outside that role. Rehearse rejection of an unapproved relation and verify the original data remains intact.
+
 ## Cutover
 
 1. Record the active Traefik frontend/API targets and a rollback route configuration. Stage the candidate on an approved preview hostname without publishing to live slices.

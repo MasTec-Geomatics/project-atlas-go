@@ -82,6 +82,22 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 				}
 			}
 		}
+		if !fixture.reject {
+			for _, relation := range []string{"streams", "streams_tx"} {
+				attempt, err := pool.Begin(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = PublishState(ctx, attempt, 1, 1)
+				_ = attempt.Rollback(ctx)
+				if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "unapproved") {
+					t.Fatalf("unapproved %s was not refused: %v", relation, err)
+				}
+				if _, err := pool.Exec(ctx, "INSERT INTO atlas_etl.publication_relations (dataset_id,relation_name,relation_oid) VALUES (1,$1,to_regclass('hydro.'||$1))", relation); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 		tx, err := pool.Begin(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -159,5 +175,18 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 	var typed bool
 	if err := pool.QueryRow(ctx, "SELECT pg_typeof(optional)='numeric'::regtype AND optional=12 FROM hydro.streams_ok").Scan(&typed); err != nil || !typed {
 		t.Fatalf("late numeric inference failed: %v", err)
+	}
+
+	replaced, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = replaced.Rollback(ctx) }()
+	if _, err := replaced.Exec(ctx, "DROP VIEW hydro.streams_ok; CREATE VIEW hydro.streams_ok AS SELECT * FROM hydro.streams"); err != nil {
+		t.Fatal(err)
+	}
+	err = ensureRelation(ctx, replaced, 1, "streams_ok", "hydro.streams_ok", "", "")
+	if !errors.Is(err, ErrValidation) {
+		t.Fatalf("approval survived a replacement: %v", err)
 	}
 }
