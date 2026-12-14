@@ -106,6 +106,8 @@ before=$(git rev-parse HEAD)
 just implement 'Implement docs/export.md. Include a Codex co-author trailer in each local commit. Delegate independent work and run applicable unit tests.'
 # If recovery stops with "Unverified task commit", inspect the printed draft tip.
 # Skip this block if the task was already signed and recovered.
+(
+set -e
 read -r -p 'Full draft commit ID from recovery: ' draft
 [[ "$draft" =~ ^[a-f0-9]{40}$ ]] || exit 1
 branch=$(git symbolic-ref --short HEAD)
@@ -115,6 +117,7 @@ git rebase --force-rebase --gpg-sign "$before" "$draft"
 signed=$(git rev-parse HEAD)
 git switch "$branch"
 just recover '' "$signed"
+)
 # End of optional replay.
 git diff "$before" HEAD
 git verify-commit $(git rev-list "$before"..HEAD)
