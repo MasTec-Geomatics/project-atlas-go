@@ -161,8 +161,8 @@ func (q *Queries) PublicationTarget(ctx context.Context, arg PublicationTargetPa
 }
 
 const recordCreatedRelation = `-- name: RecordCreatedRelation :exec
-INSERT INTO atlas_etl.publication_relations (dataset_id, relation_name, relation_oid)
-VALUES ($1, $2, to_regclass($3::text))
+INSERT INTO atlas_etl.publication_relations (dataset_id, relation_name, relation_oid, allow_view_expansion)
+VALUES ($1, $2, to_regclass($3::text), true)
 `
 
 type RecordCreatedRelationParams struct {

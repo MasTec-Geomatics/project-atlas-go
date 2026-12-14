@@ -158,12 +158,26 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 	`).Scan(&published); err != nil || !published {
 		t.Fatalf("publication did not preserve and replace the correct data: %v %v", published, err)
 	}
-	if _, err := pool.Exec(ctx, "CREATE VIEW hydro.streams_ok AS SELECT id,state,geom,label FROM hydro.streams WHERE state='OK'; INSERT INTO atlas_etl.publication_relations (dataset_id,relation_name,relation_oid) VALUES (1,'streams_ok','hydro.streams_ok'::regclass)"); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := Stage(ctx, pool, strings.NewReader(strings.Replace(valid, `"optional":null`, `"optional":12`, 1)), options); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("adopted view keeps its restricted projection", func(t *testing.T) {
+		restricted, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = restricted.Rollback(ctx) }()
+		if _, err := restricted.Exec(ctx, "CREATE VIEW hydro.streams_ok AS SELECT id,state,geom,label FROM hydro.streams WHERE state='OK'; INSERT INTO atlas_etl.publication_relations (dataset_id,relation_name,relation_oid) VALUES (1,'streams_ok','hydro.streams_ok'::regclass)"); err != nil {
+			t.Fatal(err)
+		}
+		if err := PublishState(ctx, restricted, 2, 1); err != nil {
+			t.Fatal(err)
+		}
+		var exposed bool
+		if err := restricted.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='hydro.streams_ok'::regclass AND attname='optional')").Scan(&exposed); err != nil || exposed {
+			t.Fatalf("restricted view gained a new field: %v", err)
+		}
+	})
 	tx, err = pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -176,14 +190,26 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 		t.Fatal(err)
 	}
 	var typed bool
-	if err := pool.QueryRow(ctx, "SELECT pg_typeof(optional)='numeric'::regtype AND optional=12 FROM hydro.streams WHERE state='OK'").Scan(&typed); err != nil || !typed {
+	if err := pool.QueryRow(ctx, "SELECT pg_typeof(optional)='numeric'::regtype AND optional=12 FROM hydro.streams_ok").Scan(&typed); err != nil || !typed {
 		t.Fatalf("late numeric inference failed: %v", err)
 	}
 
-	var exposed bool
-	if err := pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='hydro.streams_ok'::regclass AND attname='optional')").Scan(&exposed); err != nil || exposed {
-		t.Fatalf("restricted view gained a new field: %v", err)
-	}
+	t.Run("worker-created views follow new attributes", func(t *testing.T) {
+		expand, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = expand.Rollback(ctx) }()
+		if _, err := expand.Exec(ctx, "ALTER TABLE hydro.streams ADD COLUMN next_attribute text"); err != nil {
+			t.Fatal(err)
+		}
+		if err := ensureRelation(ctx, expand, 1, "streams_ok", "hydro.streams_ok", "", "CREATE OR REPLACE VIEW hydro.streams_ok AS SELECT * FROM hydro.streams WHERE state='OK'"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := expand.Exec(ctx, "SELECT next_attribute FROM hydro.streams_ok"); err != nil {
+			t.Fatal(err)
+		}
+	})
 	// Approval checks alone must not block QGIS reads of the shared table.
 	t.Run("approval permits reads and fences replacement", func(t *testing.T) {
 		check, err := pool.Begin(ctx)
