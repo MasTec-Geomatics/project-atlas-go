@@ -42,9 +42,16 @@ USER ${DEV_USER}
 ENV HOME=/home/${DEV_USER}
 ENV PATH="${HOME}/.local/bin:${HOME}/.local/share/mise/shims:${PATH}"
 
-RUN curl -fsSL https://mise.run -o /tmp/mise-install \
-    && MISE_VERSION="${MISE_VERSION}" sh /tmp/mise-install \
-    && rm /tmp/mise-install
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN case "$(dpkg --print-architecture)" in \
+        amd64) arch=x64; digest=c2857f0ac537563ddd883127d8f7f8278d9cce7bf3705559eb4bf19ff7116b1d ;; \
+        arm64) arch=arm64; digest=75b611916d658173af128abce62c8b9ed1614e1e902d65b036098db0366f6b8b ;; \
+        *) exit 1 ;; \
+    esac \
+    && curl -fsSL "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-${arch}" -o /tmp/mise \
+    && echo "$digest  /tmp/mise" | sha256sum -c - \
+    && install -Dm755 /tmp/mise "$HOME/.local/bin/mise" \
+    && rm /tmp/mise
 
 WORKDIR /workspace
 ENV MISE_TRUSTED_CONFIG_PATHS=/workspace
@@ -58,7 +65,9 @@ RUN mise use --global node@26.15.0 just@1.59.0 \
         @openai/codex@0.177.4 @anthropic-ai/claude-code@2.1.346 \
     && mise reshim
 
+# Authenticate the bootstrap before it verifies the signed CLI release.
 RUN curl -fsSL https://cli.coderabbit.ai/install.sh -o /tmp/cr-install \
+    && echo "84e1658cdcf5ec517a4f1ce4d752dea6a01981f33c6f015df8fda4ea641f1046  /tmp/cr-install" | sha256sum -c - \
     && CODERABBIT_VERSION=0.9.9 sh /tmp/cr-install </dev/null \
     && rm /tmp/cr-install \
     && coderabbit --version

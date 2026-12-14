@@ -31,7 +31,15 @@ author in the clone. If you already use mise and Socket Firewall, you can run
 `sfw npm install --global @devcontainers/cli` in your managed Node environment.
 Only `just dev` and `just shell` need that CLI.
 
+The image checks the mise binary and CodeRabbit installer against committed
+SHA-256 digests before execution. When updating, verify the upstream release
+and inspect any installer changes before updating the corresponding digest.
+
 Review the Dockerfile, project tool configuration, recipes and hooks first.
+Agent entry points reject `.env` and `.env.*` files anywhere in the working tree,
+including ignored files and examples. Supply settings through Doppler or keep
+environment files outside this checkout.
+
 Keep credentials, private keys, sensitive .env files and credential-bearing
 Git URLs out of the checkout, including ignored files. Several roles can read it.
 Use a separate clean clone for work that has local secrets or nested clones.

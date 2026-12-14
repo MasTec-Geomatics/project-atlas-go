@@ -412,6 +412,19 @@ reject test-acceptance
 grep -q 'Ignored acceptance' "$work/log"
 rm tests/acceptance/local.sh
 
+# Ignore rules must not expose local configuration to a reviewer or author.
+mkdir -p nested
+printf "%s\n" ".env" ".env.*" >>.git/info/exclude
+for file in .env .env.local nested/.env nested/.env.development; do
+    touch "$file"
+    review_blocked main
+    reject accept fixture
+    reject auth-status
+    grep -q "environment files" "$work/log"
+    rm "$file"
+done
+just _clean-checkout
+
 # An ignored tree can contain a nested Git checkout that git ls-files skips.
 mkdir -p .worktrees/task
 echo '.worktrees/' >>.git/info/exclude

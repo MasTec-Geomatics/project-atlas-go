@@ -59,8 +59,12 @@ validate:
         ' >/dev/null || { echo "Check role isolation in .devcontainer/compose.yaml (CODEX_ACCESS=$mode)" >&2; exit 1; }
     done
 
+# Read-only mounts still expose ignored files to agent search tools.
+_check-env:
+    @found="$(find . -path ./.git -prune -o \( -name .env -o -name '.env.*' \) -print -quit)"; [[ -z "$found" ]] || { echo "Move environment files outside the agent checkout" >&2; exit 1; }
+
 # Inspect metadata only. Docker initializes empty volumes on first use.
-check-volumes provider="all":
+check-volumes provider="all": _check-env
     #!/usr/bin/env bash
     set -euo pipefail
     case "$1" in
@@ -138,7 +142,7 @@ auth-status:
     check_login coderabbit coderabbit auth status
     exit "$failed"
 
-_check-memory:
+_check-memory: _check-env
     @[[ ! -L "${GIT_DIR:-.git}/shallow" && ( ! -e "${GIT_DIR:-.git}/shallow" || -f "${GIT_DIR:-.git}/shallow" ) ]] || { echo "Unexpected Git shallow file"; exit 1; }
     @[[ ! -e "${GIT_DIR:-.git}/commondir" && ! -L "${GIT_DIR:-.git}/commondir" ]] || { echo "Unexpected Git common directory"; exit 1; }
     @refs="$(git for-each-ref --format='%(refname)' refs/replace)" && { [[ -z "$refs" ]] || { echo "Use a clone without Git replacement refs"; exit 1; }; }
