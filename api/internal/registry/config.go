@@ -43,9 +43,11 @@ type Config struct {
 	Attribution  string              `json:"attribution,omitempty"`
 }
 
-var countyCode = regexp.MustCompile(`^[0-9]{3}$`)
-var fieldName = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]{0,62}$`)
-var hostname = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$`)
+var (
+	countyCode = regexp.MustCompile(`^[0-9]{3}$`)
+	fieldName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]{0,62}$`)
+	hostname   = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$`)
+)
 
 func (c Config) Validate() error {
 	switch c.Adapter {

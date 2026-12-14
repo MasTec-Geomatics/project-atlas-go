@@ -29,8 +29,10 @@ type LoadAccess struct {
 	Queue   *execution.Store
 }
 
-var validLayer = regexp.MustCompile(`^(boundaries|hydro|cultural|environment|energy|utilities|land|soils|transportation|storage)\.[a-z][a-z0-9_]{0,59}$`)
-var errUnsupportedLoad = errors.New("selected source is not supported by the configured worker")
+var (
+	validLayer         = regexp.MustCompile(`^(boundaries|hydro|cultural|environment|energy|utilities|land|soils|transportation|storage)\.[a-z][a-z0-9_]{0,59}$`)
+	errUnsupportedLoad = errors.New("selected source is not supported by the configured worker")
+)
 
 func (s server) ReferenceListLoads(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.authorize(w, r, identity.ViewReference); !ok {

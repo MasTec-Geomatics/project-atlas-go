@@ -96,5 +96,4 @@ func TestSourceRevisionRollbackAndAudit(t *testing.T) {
 	`).Scan(&enabled); err != nil || enabled {
 		t.Fatalf("import changed disabled state: %v, err = %v", enabled, err)
 	}
-
 }

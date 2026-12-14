@@ -267,5 +267,4 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	if err := reference.QueryRow(ctx, "SELECT count(*) FROM atlas_etl.source_check_batches WHERE requested_by='atlas:scheduled-source-check'").Scan(&scheduled); err != nil || scheduled != 1 {
 		t.Fatalf("scheduling was duplicated: %d %v", scheduled, err)
 	}
-
 }

@@ -15,8 +15,10 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-const viewState = "javax.faces.ViewState"
-const sharePageLimit = 4 << 20
+const (
+	viewState      = "javax.faces.ViewState"
+	sharePageLimit = 4 << 20
+)
 
 var shareClick = regexp.MustCompile(`'(fileTable:[0-9]+:[A-Za-z0-9_]+)'`)
 

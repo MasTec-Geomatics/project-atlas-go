@@ -31,8 +31,10 @@ type Run struct {
 
 // Prepare acquires, processes and validates inputs. Publish applies only transactional
 // database changes and runs while the execution row is locked.
-type Prepare func(context.Context, Run) (Publish, error)
-type Publish func(context.Context, pgx.Tx) error
+type (
+	Prepare func(context.Context, Run) (Publish, error)
+	Publish func(context.Context, pgx.Tx) error
+)
 
 func NewWorker(pool *pgxpool.Pool, logger *slog.Logger, timeout time.Duration, concurrency int, prepare Prepare, register ...func(*river.Workers) error) (*river.Client[pgx.Tx], error) {
 	if prepare == nil || timeout <= 0 || concurrency <= 0 {
