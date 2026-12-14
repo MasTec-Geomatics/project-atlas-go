@@ -260,6 +260,9 @@ func ensureRelation(ctx context.Context, tx pgx.Tx, datasetID int64, name, quali
 		return err
 	}
 	if !relation.Present {
+		if relation.Registered {
+			return fmt.Errorf("%w: missing approved publication relation requires reconciliation", ErrValidation)
+		}
 		if _, err := tx.Exec(ctx, create); err != nil {
 			return err
 		}

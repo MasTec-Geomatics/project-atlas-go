@@ -204,7 +204,14 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = replaced.Rollback(ctx) }()
-	if _, err := replaced.Exec(ctx, "DROP VIEW hydro.streams_ok; CREATE VIEW hydro.streams_ok AS SELECT * FROM hydro.streams"); err != nil {
+	if _, err := replaced.Exec(ctx, "DROP VIEW hydro.streams_ok"); err != nil {
+		t.Fatal(err)
+	}
+	err = ensureRelation(ctx, replaced, 1, "streams_ok", "hydro.streams_ok", "CREATE VIEW hydro.streams_ok AS SELECT * FROM hydro.streams", "")
+	if !errors.Is(err, ErrValidation) {
+		t.Fatalf("missing approved view must require reconciliation: %v", err)
+	}
+	if _, err := replaced.Exec(ctx, "CREATE VIEW hydro.streams_ok AS SELECT * FROM hydro.streams"); err != nil {
 		t.Fatal(err)
 	}
 	err = ensureRelation(ctx, replaced, 1, "streams_ok", "hydro.streams_ok", "", "")
