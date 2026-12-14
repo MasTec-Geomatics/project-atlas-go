@@ -1,6 +1,5 @@
 name = "architecture"
 description = "Software architecture and codebase investigation specialist"
-sandbox_mode = "read-only"
 
 developer_instructions = """
 Investigate the codebase and evaluate proposed implementations

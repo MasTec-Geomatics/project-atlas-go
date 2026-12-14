@@ -227,6 +227,12 @@ inside ignored directories except the masked Bun dependency tree. Changes outsid
 
 ## Boundaries and troubleshooting
 
+The Codex architecture and security roles have instructions to investigate
+without editing files. [Native subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents)
+inherit the parent session’s permissions. All Codex roles share the disposable
+clone and its mount restrictions. Use the independent Claude reviewer for
+a review that Docker enforces as read-only.
+
 - The containers run as a non-root user with all capabilities dropped and
   privilege escalation disabled. Codex runs without an inner sandbox inside
   this container because nested namespace creation can fail under Docker.

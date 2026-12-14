@@ -1,6 +1,5 @@
 name = "security"
 description = "Application security analysis specialist"
-sandbox_mode = "read-only"
 
 developer_instructions = """
 Evaluate implementations for application security defects.
