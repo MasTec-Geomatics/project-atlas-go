@@ -7,8 +7,8 @@ the container when it exits. No agent daemon or Docker socket is needed.
 
 ## Install
 
-The development image and CI use Go 1.27.5 and Node 26.15.0. The module
-minimum and production image definitions have separate lifecycles.
+The Go module, builder stage, development image and CI use Go 1.27.5.
+The web development and verification runtime is Node 26.15.0.
 
 Install mise, a C compiler and GDAL including `ogr2ogr` on the host. Read
 `mise.toml`, then run `mise trust` for this clone and `mise install`. Use
