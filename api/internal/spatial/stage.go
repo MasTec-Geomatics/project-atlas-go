@@ -37,6 +37,16 @@ func Stage(ctx context.Context, pool *pgxpool.Pool, transformed io.Reader, optio
 	if options.ExecutionID < 1 || options.Attempt < 1 || options.SourceOrdinal < 1 {
 		return 0, ErrStage
 	}
+
+	mapping := make(map[string]string, len(options.FieldMapping))
+	for key, value := range options.FieldMapping {
+		key = strings.ToLower(key)
+		if _, ok := mapping[key]; ok {
+			return 0, fmt.Errorf("%w: duplicate mapping key", ErrStage)
+		}
+		mapping[key] = strings.ToLower(value)
+	}
+	options.FieldMapping = mapping
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return 0, err
@@ -83,6 +93,11 @@ func Stage(ctx context.Context, pool *pgxpool.Pool, transformed io.Reader, optio
 		}
 		total += copied
 	}
+	// Fence immediately before commit. Do not block cancellation while GDAL
+	// output is being read. A superseded writer must roll all its rows back.
+	if _, err := q.LockStagingOwner(ctx, spatialdb.LockStagingOwnerParams{ID: options.ExecutionID, OwnerAttempt: options.Attempt}); err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, err
 	}
@@ -125,7 +140,7 @@ func stageFeature(data []byte, options StageOptions) (spatialdb.CopyStagedFeatur
 			continue
 		}
 		if mapped, exists := options.FieldMapping[name]; exists {
-			name = strings.ToLower(mapped)
+			name = mapped
 		}
 		switch name {
 		case "id", "state", "geom":

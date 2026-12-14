@@ -4,10 +4,12 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -31,7 +33,7 @@ func Transform(ctx context.Context, binary, dataset, driver, layer string, limit
 		return ErrTransform
 	}
 	if _, err := os.Stat(dataset); err != nil {
-		return ErrTransform
+		return fmt.Errorf("%w: stat dataset: %w", ErrTransform, err)
 	}
 	args := []string{
 		"-if", driver, "-f", "GeoJSONSeq", "-lco", "RS=NO", "-t_srs", "EPSG:4326",
@@ -49,20 +51,21 @@ func Transform(ctx context.Context, binary, dataset, driver, layer string, limit
 	if driver == "OSM" {
 		configuration, err := os.CreateTemp(command.Dir, ".atlas-osm-")
 		if err != nil {
-			return ErrTransform
+			return fmt.Errorf("%w: create OSM configuration: %w", ErrTransform, err)
 		}
 		defer func() { _ = os.Remove(configuration.Name()) }()
 		_, err = configuration.Write(osmConfig)
 		closeErr := configuration.Close()
 		if err != nil || closeErr != nil {
-			return ErrTransform
+			return fmt.Errorf("%w: write OSM configuration: %w", ErrTransform, errors.Join(err, closeErr))
 		}
 		command.Env = append(command.Env, "OSM_CONFIG_FILE="+configuration.Name())
 	}
 	command.WaitDelay = 2 * time.Second
 	bounded := &boundedWriter{output: output, remaining: limit}
 	command.Stdout = bounded
-	command.Stderr = io.Discard
+	var diagnostic gdalDiagnostic
+	command.Stderr = &diagnostic
 	err := command.Run()
 	switch {
 	case ctx.Err() != nil:
@@ -70,7 +73,7 @@ func Transform(ctx context.Context, binary, dataset, driver, layer string, limit
 	case bounded.overflow:
 		return ErrTransformSize
 	case err != nil:
-		return ErrTransform
+		return fmt.Errorf("%w: execute ogr2ogr%s: %w", ErrTransform, diagnostic.code(), err)
 	default:
 		return nil
 	}
@@ -90,4 +93,22 @@ func (w *boundedWriter) Write(data []byte) (int, error) {
 	n, err := w.output.Write(data)
 	w.remaining -= int64(n)
 	return n, err
+}
+
+// Only a GDAL numeric error code can leave stderr. Provider content, paths
+// and connection details in diagnostic messages are not safe to log.
+type gdalDiagnostic []byte
+
+func (d *gdalDiagnostic) Write(data []byte) (int, error) {
+	*d = append(*d, data[:min(len(data), 4096-len(*d))]...)
+	return len(data), nil
+}
+
+var gdalErrorCode = regexp.MustCompile("(?m)^ERROR [0-9]{1,6}:")
+
+func (d gdalDiagnostic) code() string {
+	if code := gdalErrorCode.Find(d); code != nil {
+		return " (" + string(code[:len(code)-1]) + ")"
+	}
+	return ""
 }
