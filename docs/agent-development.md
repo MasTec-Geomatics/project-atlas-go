@@ -101,8 +101,14 @@ git diff
 git -c core.fsmonitor=false status --ignore-submodules=all --short
 # Inspect the new tests and confirm expected failures before committing them.
 git add tests/acceptance
-git commit -m 'test(export): cover the export contract'
-just implement 'Implement docs/export.md and commit locally. Delegate independent work and run applicable unit tests.'
+git commit -S -m 'test(export): cover the export contract' --trailer 'Co-authored-by: Claude <noreply@anthropic.com>'
+before=$(git rev-parse HEAD)
+just implement 'Implement docs/export.md. Include a Codex co-author trailer in each local commit. Delegate independent work and run applicable unit tests.'
+git log --show-signature --format=full "$before"..HEAD
+git diff "$before" HEAD
+# After inspecting the unpublished, linear task commits, sign them on the host.
+git rebase --force-rebase --gpg-sign "$before"
+git verify-commit $(git rev-list "$before"..HEAD)
 just verify
 just review main
 just rabbit main
@@ -138,9 +144,14 @@ Run the local reviews on the final revision before requesting a push.
 An incomplete local review must be reported and retried before delivery.
 The maintainer must inspect the revision and authorize any push or merge.
 Automated verdicts can be influenced by the content being reviewed.
+Sign every commit, including merges, and credit each contributing AI with a
+`Co-authored-by` trailer. Keep signing keys and agent sockets on the host.
+The disposable clone cannot sign with your key. Treat its local commits as
+drafts until you review and sign them. Only rebase unpublished task commits.
+
 The hooks check branch names and commit subjects. Use conventional subjects
 for merge commits. Use `git revert --no-commit <ref>` followed by
-`git commit -m 'revert: describe the change'` for reverts.
+`git commit -S -m 'revert: describe the change'` for reverts.
 
 ### Optional Greptile review
 
