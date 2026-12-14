@@ -15,15 +15,17 @@ Production adoption requires owner approval and an approved maintenance window. 
 ## Cutover
 
 1. Record the active Traefik frontend/API targets and a rollback route configuration. Stage the candidate on an approved preview hostname without publishing to live slices.
-2. Quiesce Python publication and scheduling. Reject new submission, drain or explicitly cancel running work, verify its queue is empty, and record the last successful publication per scope.
-3. Apply approved migrations and import only after the candidate rehearsal has passed. Confirm expected source counts, applications' compatibility, and unchanged published views and grants.
-4. Verify candidate API readiness, Clerk roles, the isolated worker queue, stage telemetry and capacity. Bring up the Go workers after the Python publisher is confirmed quiescent.
-5. Switch the frontend and API together through Traefik. Smoke-test sign-in, layer browse, an approved load, stage monitoring, and QGIS read connectivity. Record telemetry and run IDs.
-6. Keep the prior Python images and configuration available during the rollback window. Review load outcomes, provider failures and reference grants before closing the window.
+2. Freeze Python source edits, including the separate administration interface and direct writes. Quiesce Python publication and scheduling. Reject new submission, drain or explicitly cancel running work, verify its queue is empty, and record the last successful publication per scope.
+3. After all writes stop, capture a fresh recovery backup and role inventory. Record the recovery point and checksum, verify a restore in isolation, and keep this backup separate from rehearsal data. Stop if verification fails.
+4. Export the frozen Python catalog again in a read-only transaction. Apply approved migrations and import this export only after rehearsal succeeds. Compare every source by ID, coverage, provider, retrieval settings, filters, enabled and heavy flags, licensing and attribution against the active Go revisions. Check publication views and grants. Resolve discrepancies before switching, including existing IDs skipped by the importer. Retain the verified export for rollback.
+5. Verify candidate API readiness, Clerk roles, the isolated worker queue, stage telemetry and capacity. Bring up the Go workers after the Python publisher is confirmed quiescent.
+6. Switch the frontend and API together through Traefik. Keep Python read-only and enable Go edits only after catalog verification. Smoke-test sign-in, layer browse, an approved load, stage monitoring, and QGIS read connectivity. Record telemetry and run IDs.
+7. Keep the prior Python images and configuration available during the rollback window. Review load outcomes, provider failures and reference grants before closing the window.
 
 ## Rollback
 
-1. Pause submission and scheduling. Quiesce Go workers and verify that no publication transaction is active. Preserve artifact, queue, execution and telemetry evidence.
-2. Switch both Traefik routes back to the recorded Python backend and frontend. Run Python health and QGIS read checks before re-enabling its publisher.
-3. Keep committed additive migrations. Reconcile completed Go publications using their execution and publication records, and confirm each is readable by Python and QGIS. For incompatible data changes, recover the affected state slices from the verified backup under a separately approved recovery procedure.
-4. Resume Python publication after the data checks. Record the restored version, state-slice exceptions and operator actions. Leave the Go candidate isolated for diagnosis and rehearse the next cutover against a fresh restore.
+1. Freeze Go and Python source edits. Pause submission and scheduling. Quiesce Go workers and verify that no publication transaction is active. Preserve artifact, queue, execution and telemetry evidence.
+2. Compare active Go source revisions and audit history against the frozen export. Reconcile additions, edits, retirements and disabled sources in Python through an approved procedure. Verify equivalent settings by ID and record the result. Keep both publishers and editors paused if any change cannot be represented safely.
+3. Switch both Traefik routes back to the recorded Python backend and frontend. Run Python health and QGIS read checks before re-enabling its publisher.
+4. Keep committed additive migrations. Reconcile completed Go publications using their execution and publication records, and confirm each is readable by Python and QGIS. For incompatible data changes, recover the affected state slices from the verified backup under a separately approved recovery procedure.
+5. Resume Python publication, scheduling and edits only after the catalog and data checks pass. Record the restored version, state-slice exceptions and operator actions. Leave the Go candidate isolated for diagnosis and rehearse the next cutover against a fresh restore.
