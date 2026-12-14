@@ -27,7 +27,9 @@ export function SourceChecksPanel() {
   const data = summary.data?.status === 200 ? summary.data.data : undefined;
   const updates = data?.updates ?? [];
   const history = data?.mode_history ?? [];
-  const eligible = updates.filter((update) => update.error === null);
+  const eligible = updates.filter(
+    (update) => update.error === null && Boolean(update.publication_id),
+  );
 
   async function check() {
     const controller = new AbortController();
@@ -60,12 +62,18 @@ export function SourceChecksPanel() {
     setError(false);
     try {
       await load.mutateAsync({
-        data: eligible.map(({ layer, state, federal_only }) => ({ layer, state, federal_only })),
+        data: eligible.map(({ layer, state, federal_only, publication_id }) => ({
+          layer,
+          state,
+          federal_only,
+          expected_publication_id: publication_id,
+        })),
       });
       setMessage("Updates queued in Reference Loaders.");
     } catch {
       setError(true);
-      setMessage("The updated sources could not be queued.");
+      setMessage("The updated sources could not be queued. Check for updates again.");
+      void query.invalidateQueries({ queryKey: getReferenceListSourceChecksQueryKey() });
     }
   }
 

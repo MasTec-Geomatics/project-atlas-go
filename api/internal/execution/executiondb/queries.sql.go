@@ -200,6 +200,30 @@ func (q *Queries) InspectExecution(ctx context.Context, id int64) (InspectExecut
 	return i, err
 }
 
+const installedPublication = `-- name: InstalledPublication :one
+SELECT p.execution_id, e.federal_only
+FROM atlas_etl.publications p JOIN atlas_etl.executions e ON e.id = p.execution_id
+WHERE p.dataset_id = $1 AND p.state = $2
+ORDER BY p.published_at DESC, p.execution_id DESC LIMIT 1
+`
+
+type InstalledPublicationParams struct {
+	DatasetID int64
+	State     string
+}
+
+type InstalledPublicationRow struct {
+	ExecutionID int64
+	FederalOnly bool
+}
+
+func (q *Queries) InstalledPublication(ctx context.Context, arg InstalledPublicationParams) (InstalledPublicationRow, error) {
+	row := q.db.QueryRow(ctx, installedPublication, arg.DatasetID, arg.State)
+	var i InstalledPublicationRow
+	err := row.Scan(&i.ExecutionID, &i.FederalOnly)
+	return i, err
+}
+
 const lockExecution = `-- name: LockExecution :one
 SELECT status, job_id FROM atlas_etl.executions WHERE id = $1 FOR NO KEY UPDATE
 `

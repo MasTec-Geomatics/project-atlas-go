@@ -128,3 +128,9 @@ DELETE FROM atlas_etl.staged_features WHERE execution_id = $1;
 
 -- name: HasPublication :one
 SELECT EXISTS (SELECT 1 FROM atlas_etl.publications WHERE execution_id = $1);
+
+-- name: InstalledPublication :one
+SELECT p.execution_id, e.federal_only
+FROM atlas_etl.publications p JOIN atlas_etl.executions e ON e.id = p.execution_id
+WHERE p.dataset_id = $1 AND p.state = $2
+ORDER BY p.published_at DESC, p.execution_id DESC LIMIT 1;
