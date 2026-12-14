@@ -24,7 +24,8 @@ func TestClerkRejectsUntrustedClaims(t *testing.T) {
 	}
 	const issuer = "https://atlas-fixture.clerk.accounts.dev"
 	const origin = "https://atlas.example.org"
-	verifier, err := NewClerk(issuer, origin, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}))
+	publicKey := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public})
+	verifier, err := NewClerk(issuer, "https://ATLAS.example.org:443", publicKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,5 +68,53 @@ func TestClerkRejectsUntrustedClaims(t *testing.T) {
 				t.Fatal("accepted untrusted session")
 			}
 		})
+	}
+}
+
+func TestDevelopmentOrigin(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicKey := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public})
+	const issuer = "https://atlas-fixture.clerk.accounts.dev"
+	const origin = "http://127.0.0.1:18000"
+	for _, env := range []string{"", "production", "demonstration"} {
+		t.Setenv("APP_ENV", env)
+		if _, err := NewClerk(issuer, origin, publicKey); err == nil {
+			t.Fatalf("accepted HTTP in %q", env)
+		}
+	}
+	t.Setenv("APP_ENV", "development")
+	for _, origin := range []string{"http://localhost.evil.test", "http://user@127.0.0.1", "http://127.0.0.1/path", "http://127.0.0.1:65536", "https://atlas.example.org?x=1", "https://atlas.example.org#x"} {
+		if _, err := NewClerk(issuer, origin, publicKey); err == nil {
+			t.Fatalf("accepted %q", origin)
+		}
+	}
+	if _, err := NewClerk(origin, origin, publicKey); err == nil {
+		t.Fatal("accepted HTTP issuer")
+	}
+	verifier, err := NewClerk(issuer, origin, publicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, party := range []string{origin, "http://localhost:18000", "http://127.0.0.1:18001", "https://127.0.0.1:18000"} {
+		token, err := jwt.Signed(signer).
+			Claims(jwt.Claims{Issuer: issuer, Subject: "user_fixture", Expiry: jwt.NewNumericDate(time.Now().Add(time.Minute))}).
+			Claims(map[string]any{"azp": party, "sid": "sess_fixture"}).Serialize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := verifier.Verify(t.Context(), token); (err == nil) != (party == origin) {
+			t.Fatalf("party %q: %v", party, err)
+		}
 	}
 }
