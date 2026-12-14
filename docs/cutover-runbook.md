@@ -2,6 +2,8 @@
 
 Production adoption requires owner approval and an approved maintenance window. The [release readiness record](release-readiness.md) lists the gaps in the current candidate. Local commands and fixture evidence are documented separately. [Local environment](../deploy/local/README.md)
 
+Do not cut over while the Python unsaved-link inspection workflow (SRC-02) remains required and unverified. The installed-source checks route does not inspect candidate links.
+
 ## Inventory and rehearse
 
 1. Use an authorized read-only PostgreSQL session to inventory database and extension versions, Alembic head, schemas and owners, layers and geometry types, state views and dependencies, spatial indexes, readers and maintainers, default privileges and layer styles. Record source IDs, source checks, load history and any legacy rows without source signatures. Preserve the inventory securely.
@@ -10,7 +12,20 @@ Production adoption requires owner approval and an approved maintenance window. 
 4. Build the API, web, worker and migration images from the verified release commit. Supply runtime secrets through approved Doppler projects. Pin the candidate to immutable image digests and configure the exact Clerk issuer, public verification key and authorized web origin. Record the operator, endpoints and deployment evidence.
 5. Apply forward migrations to the restored candidate. Review new schemas, migration history, job tables and privileges. Confirm the Python application's read paths and QGIS connections remain compatible with the additive schema.
 6. Export legacy sources through a read-only transaction and validate before importing. Match legacy IDs and attributes after import. Retain original history and provenance in place during adoption. Verify any history translation separately if the candidate intends to present legacy runs in its API.
-7. Load a representative state from a deterministic or approved representative provider. Verify successful insert, clipping, preservation of unrelated state slices, QGIS layer visibility and failure rollback. Rehearse cancellation, interrupted-job recovery, and restoration of the previous published layer after an operational issue.
+7. Load a representative state from a deterministic or approved representative provider. Verify successful insert, clipping, preservation of unrelated state slices, QGIS layer visibility and failure rollback. Rehearse cancellation, interrupted-job recovery, and restoration of the previous published layer after an operational issue. Use only the isolated restore to rehearse recovering an incompatible slice, then repeat the Python and QGIS reads before allowing traffic.
+
+### Source ID prerequisite
+
+The supported starting point is the Python database with no Go catalog. Apply the complete Goose history before importing any sources. Never stop at version 9 to seed the catalog. For an existing development snapshot through version 9, check the following on an isolated restore before applying version 10.
+
+```sql
+SELECT COALESCE(legacy_source_id, id) AS proposed_id, count(*)
+FROM atlas_etl.sources
+GROUP BY 1
+HAVING count(*) > 1 OR COALESCE(legacy_source_id, id) NOT BETWEEN 1 AND 1099511627775;
+```
+
+Any result blocks that upgrade. Version 10 preserves legacy IDs and reserves the upper range for generated IDs. Keep the snapshot intact. Rehearse on a fresh restore of the Python baseline, run all migrations first, import the frozen catalog and reconcile any Go-only changes separately. Stop for owner review if history or references cannot be preserved. Never renumber source rows, edit applied migrations or mark a failed migration as successful.
 
 ## Cutover
 
@@ -26,6 +41,6 @@ Production adoption requires owner approval and an approved maintenance window. 
 
 1. Freeze Go and Python source edits. Pause submission and scheduling. Quiesce Go workers and verify that no publication transaction is active. Preserve artifact, queue, execution and telemetry evidence.
 2. Compare active Go source revisions and audit history against the frozen export. Reconcile additions, edits, retirements and disabled sources in Python through an approved procedure. Verify equivalent settings by ID and record the result. Keep both publishers and editors paused if any change cannot be represented safely.
-3. Switch both Traefik routes back to the recorded Python backend and frontend. Run Python health and QGIS read checks before re-enabling its publisher.
-4. Keep committed additive migrations. Reconcile completed Go publications using their execution and publication records, and confirm each is readable by Python and QGIS. For incompatible data changes, recover the affected state slices from the verified backup under a separately approved recovery procedure.
+3. Keep both routes in maintenance mode and pause direct readers, including QGIS. Keep committed additive migrations. Reconcile completed Go publications using their execution and publication records, and confirm each is readable by Python and QGIS. For incompatible data changes, recover the affected state slices from the verified backup under a separately approved recovery procedure.
+4. Verify the recorded Python target through a private preview. Repeat health checks and representative Python and QGIS queries for every affected slice. Keep maintenance mode active on any discrepancy. Only after all checks pass, switch both Traefik routes back together, restore direct reads and repeat the smoke tests.
 5. Resume Python publication, scheduling and edits only after the catalog and data checks pass. Record the restored version, state-slice exceptions and operator actions. Leave the Go candidate isolated for diagnosis and rehearse the next cutover against a fresh restore.

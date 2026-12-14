@@ -83,7 +83,13 @@ func (c Config) Validate() error {
 	if strings.ContainsAny(c.ArchiveMember, "/\\:") || c.ArchiveMember == "." || c.ArchiveMember == ".." {
 		return errors.New("archive member must be a filename")
 	}
+	mapped := make(map[string]bool, len(c.FieldMapping))
 	for input, output := range c.FieldMapping {
+		key := strings.ToLower(input)
+		if mapped[key] {
+			return errors.New("duplicate field mapping after case normalization")
+		}
+		mapped[key] = true
 		if !fieldName.MatchString(input) || !fieldName.MatchString(output) {
 			return errors.New("field mappings require valid column names")
 		}
@@ -116,6 +122,35 @@ func ValidArcGISPath(path string) bool {
 	return strings.HasSuffix(strings.TrimRight(path, "/"), "/query")
 }
 
+// ArcGISQuery canonicalizes the supported source options before pagination.
+// Selection, geometry encoding and batching must not be silently overridden.
+func ArcGISQuery(raw string) (url.Values, error) {
+	query, err := url.ParseQuery(raw)
+	if err != nil {
+		return nil, errors.New("invalid ArcGIS query parameters")
+	}
+	result := make(url.Values, len(query))
+	for key, values := range query {
+		canonical := strings.ToLower(key)
+		switch canonical {
+		case "where", "f":
+		case "outfields":
+			canonical = "outFields"
+		case "resultrecordcount":
+			canonical = "resultRecordCount"
+		case "orderbyfields":
+			canonical = "orderByFields"
+		default:
+			return nil, errors.New("unsupported ArcGIS query parameter")
+		}
+		if len(values) != 1 || result.Has(canonical) {
+			return nil, errors.New("ambiguous ArcGIS query parameter")
+		}
+		result[canonical] = values
+	}
+	return result, nil
+}
+
 func (c Config) validateTemplates() error {
 	authority, _, _ := strings.Cut(strings.TrimPrefix(c.Endpoint, "https://"), "/")
 	authority, _, _ = strings.Cut(authority, "?")
@@ -140,6 +175,10 @@ func (c Config) validateTemplates() error {
 	}
 	if c.Adapter == ArcGIS && !ValidArcGISPath(u.Path) {
 		return errors.New("ArcGIS endpoint must end in /query")
+	}
+	if c.Adapter == ArcGIS {
+		_, err := ArcGISQuery(u.RawQuery)
+		return err
 	}
 	parameters, err := url.ParseQuery(u.RawQuery)
 	if err != nil {

@@ -121,4 +121,24 @@ func TestSourceRevisionRollbackAndAudit(t *testing.T) {
 	`).Scan(&enabled); err != nil || enabled {
 		t.Fatalf("import changed disabled state: %v, err = %v", enabled, err)
 	}
+
+	if _, err := store.CreateCompatible(ctx, "admin", catalog[0]); err != nil {
+		t.Errorf("unique provider became ambiguous after import: %v", err)
+	}
+	other := catalog[0]
+	other.ID = 82
+	other.URL = "https://new.example.org/file"
+	if _, err := store.ImportLegacy(ctx, "admin", []LegacySource{other}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateCompatible(ctx, "admin", other); err != nil {
+		t.Errorf("new host: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO atlas_etl.providers (slug,name,request_policy) VALUES ('second','Second','{"allowed_hosts":["NEW.example.org"]}')`); err != nil {
+		t.Fatal(err)
+	}
+	other.ID++
+	if _, err := store.ImportLegacy(ctx, "admin", []LegacySource{other}); !errors.Is(err, ErrSourceConfiguration) {
+		t.Errorf("ambiguous import: %v", err)
+	}
 }

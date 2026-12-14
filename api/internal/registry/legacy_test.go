@@ -79,3 +79,18 @@ func TestLegacyIDAndStateViewReservations(t *testing.T) {
 		}
 	}
 }
+
+func TestArcGISQueryParametersAreCaseInsensitive(t *testing.T) {
+	base := "https://data.example.org/FeatureServer/0/query?"
+	source := LegacySource{ID: 1, Layer: "hydro.parcels", URL: base + "resultrecordcount=50&orderbyfields=OBJECTID", Format: "ESRIJSON", AccessType: "service"}
+	c, err := FromCompatible(source)
+	if err != nil || c.PageSize != 50 || c.SortField != "OBJECTID" {
+		t.Errorf("pagination: %+v %v", c, err)
+	}
+	for _, query := range []string{"objectIds=10,20", "quantizationParameters=bad", "where=x&WHERE=y"} {
+		source.URL = base + query
+		if _, err := FromCompatible(source); err == nil {
+			t.Errorf("accepted %s", query)
+		}
+	}
+}

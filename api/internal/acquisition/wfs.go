@@ -239,6 +239,23 @@ func verifyFeatureCollection(input io.Reader, expected int) error {
 			if depth == 1 && !wfsCollection(item) {
 				return &Failure{Kind: InvalidResponse}
 			}
+			if item.Name.Space == "http://www.opengis.net/wfs/2.0" && item.Name.Local == "truncatedResponse" {
+				return &Failure{Kind: Incomplete}
+			}
+			if depth == 1 {
+				for _, attr := range item.Attr {
+					if attr.Name.Space != "" {
+						continue
+					}
+					switch attr.Name.Local {
+					case "numberMatched", "numberReturned", "numberOfFeatures":
+						n, err := strconv.Atoi(attr.Value)
+						if err != nil || n != expected {
+							return &Failure{Kind: Incomplete}
+						}
+					}
+				}
+			}
 			if depth == 2 && (item.Name.Local == "member" || item.Name.Local == "featureMember" || item.Name.Local == "featureMembers") {
 				memberDepth = depth + 1
 			}

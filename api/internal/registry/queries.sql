@@ -80,7 +80,11 @@ JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
 WHERE s.api_source_id = $1 AND s.retired_at IS NULL;
 
 -- name: ProvidersForHost :many
-SELECT id FROM atlas_etl.providers WHERE request_policy->'allowed_hosts' ? sqlc.arg(host)::text ORDER BY id LIMIT 2;
+SELECT id FROM atlas_etl.providers
+WHERE EXISTS (
+    SELECT 1 FROM jsonb_array_elements_text(request_policy->'allowed_hosts') AS names(hostname)
+    WHERE lower(names.hostname) = lower(sqlc.arg(host)::text)
+) ORDER BY id LIMIT 2;
 
 -- name: DatasetNames :many
 SELECT publication_table FROM atlas_etl.datasets WHERE publication_schema = $1;

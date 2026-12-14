@@ -14,6 +14,8 @@ The collector configuration follows Grafana's [Alloy OTLP pipeline](https://graf
 
 Use `docker compose -f deploy/local/compose.yaml run --build --rm migrate atlas` and then the same command with `reference`. Each database maintains its own Goose version history. The reference target also migrates River in `atlas_jobs`. The executable checks the connected database name before writing and applies only forward migrations. It is separate from the HTTP startup path.
 
+To exercise fresh-volume startup after building the migration image, run `deploy/local/test-startup.sh`. It delays initialization in a disposable Compose project, runs both migrations, checks the resulting tables over TCP and removes only that project’s volumes. Local migrations and the API use the same fixture account. When provisioning a separate API role, grant it `USAGE` on `atlas_auth` and `SELECT` on `atlas_auth.reference_roles` before enabling the catalog.
+
 ## Rehearse source catalog adoption
 
 On an isolated Python reference database or an approved read-only connection, export the rows under a read-only transaction. The following SQL returns a single JSON array. Keep that export in approved local storage because source URLs can contain sensitive material.

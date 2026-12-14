@@ -135,12 +135,14 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer secondPool.Close()
+
 	first, err := pipeline.ProviderPermit(1, 0)(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondWorker := &Pipeline{providerPool: secondPool, logger: logger}
+	cooldownCtx, stopCooldown := context.WithCancel(context.Background())
+	secondWorker := &Pipeline{providerPool: secondPool, logger: logger, cooldownCtx: cooldownCtx, stopCooldown: stopCooldown}
+	defer secondWorker.Close()
 	defer func() { _ = first(0) }()
 	if _, err := pool.Exec(ctx, "INSERT INTO atlas_etl.providers(slug,name) VALUES ('other','Other')"); err != nil {
 		t.Fatal(err)
@@ -228,6 +230,20 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 		var failure *acquisition.Failure
 		if err := release(time.Hour); !errors.As(err, &failure) || failure.Kind != acquisition.ProviderBudget {
 			t.Fatalf("cooldown error: %v", err)
+		}
+		probe, stop := context.WithTimeout(ctx, 150*time.Millisecond)
+		defer stop()
+		if granted, err := pipeline.ProviderPermit(1, 0)(probe); err == nil {
+			_ = granted(0)
+			t.Error("cooldown released early")
+		} else if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("error instead of shared wait: %v", err)
+		}
+		secondWorker.stopCooldown()
+		drain, stopDrain := context.WithTimeout(ctx, 2*time.Second)
+		defer stopDrain()
+		if err := secondPool.Ping(drain); err != nil {
+			t.Fatalf("stopped cooldown did not release session: %v", err)
 		}
 		if _, err := pool.Exec(ctx, "ALTER TABLE atlas_etl.provider_budgets DROP CONSTRAINT fail_cooldown"); err != nil {
 			t.Fatal(err)

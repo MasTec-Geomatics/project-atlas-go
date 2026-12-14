@@ -40,6 +40,7 @@ type arcGISSchema struct {
 }
 
 type arcGISPage struct {
+	Transform json.RawMessage `json:"transform"`
 	arcGISSchema
 	Features              []json.RawMessage `json:"features"`
 	ExceededTransferLimit bool              `json:"exceededTransferLimit"`
@@ -57,13 +58,12 @@ func (h *HTTP) AcquireArcGIS(ctx context.Context, rawURL string, policy ArcGISPo
 	if err != nil || !registry.ValidArcGISPath(endpoint.Path) {
 		return ArcGISResult{}, &Failure{Kind: InvalidRequest}
 	}
-	base, err := url.ParseQuery(endpoint.RawQuery)
+	base, err := registry.ArcGISQuery(endpoint.RawQuery)
 	if err != nil {
 		return ArcGISResult{}, &Failure{Kind: InvalidRequest}
 	}
-	for _, key := range []string{"resultOffset", "resultRecordCount", "orderByFields", "returnIdsOnly", "returnCountOnly", "objectIds"} {
-		base.Del(key)
-	}
+	base.Del("resultRecordCount")
+	base.Del("orderByFields")
 	base.Set("f", "json")
 	if base.Get("where") == "" {
 		base.Set("where", "1=1")
@@ -173,6 +173,10 @@ func (h *HTTP) writeArcGIS(ctx context.Context, endpoint *url.URL, query url.Val
 }
 
 func verifyArcGISPage(page arcGISPage, idField string, batch []int64) error {
+	// Do not emit quantized coordinates without their decoding transform.
+	if len(page.Transform) != 0 && !bytes.Equal(page.Transform, []byte("null")) {
+		return &Failure{Kind: InvalidResponse}
+	}
 	if page.ExceededTransferLimit || len(page.Features) != len(batch) {
 		return &Failure{Kind: Incomplete}
 	}

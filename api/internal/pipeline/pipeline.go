@@ -44,6 +44,8 @@ type Limits struct {
 type Pipeline struct {
 	pool         *pgxpool.Pool
 	providerPool *pgxpool.Pool
+	cooldownCtx  context.Context
+	stopCooldown context.CancelFunc
 	store        *artifact.Store
 	logger       *slog.Logger
 	limits       Limits
@@ -76,7 +78,9 @@ func New(ctx context.Context, pool *pgxpool.Pool, store *artifact.Store, logger 
 	if err != nil {
 		return nil, err
 	}
+	cooldownCtx, stopCooldown := context.WithCancel(context.Background())
 	return &Pipeline{
+		cooldownCtx: cooldownCtx, stopCooldown: stopCooldown,
 		pool: pool, providerPool: providerPool, store: store, logger: logger,
 		limits: limits, stages: count, duration: duration,
 	}, nil
@@ -84,6 +88,7 @@ func New(ctx context.Context, pool *pgxpool.Pool, store *artifact.Store, logger 
 
 // Close releases provider sessions after workers drain. The caller owns the worker pool.
 func (p *Pipeline) Close() {
+	p.stopCooldown()
 	p.providerPool.Close()
 }
 
