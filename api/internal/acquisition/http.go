@@ -24,6 +24,7 @@ import (
 type FailureKind string
 
 const (
+	UnsupportedProbe     FailureKind = "unsupported_probe"
 	ForbiddenDestination FailureKind = "forbidden_destination"
 	DNS                  FailureKind = "dns_failure"
 	ConnectionTimeout    FailureKind = "connection_timeout"
@@ -174,7 +175,7 @@ func retry[T any](ctx context.Context, policy Policy, attempt func() (T, *Failur
 	}
 }
 
-func (h *HTTP) acquireOnce(ctx context.Context, rawURL string, store *artifact.Store) (Result, *Failure) {
+func (h *HTTP) acquireOnce(ctx context.Context, rawURL string, store *artifact.Store) (result Result, failure *Failure) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return Result{}, &Failure{Kind: InvalidRequest}
@@ -183,7 +184,7 @@ func (h *HTTP) acquireOnce(ctx context.Context, rawURL string, store *artifact.S
 	if err != nil {
 		return Result{}, classify(ctx, err)
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer closeResponse(resp.Body, &failure)
 	if resp.StatusCode != http.StatusOK {
 		return Result{}, classifyStatus(resp.StatusCode, resp.Header.Get("Retry-After"))
 	}
@@ -197,11 +198,7 @@ func (h *HTTP) acquireOnce(ctx context.Context, rawURL string, store *artifact.S
 	if err != nil {
 		return Result{}, classify(ctx, err)
 	}
-	etag := resp.Header.Get("ETag")
-	if !strongValidator(etag) {
-		etag = ""
-	}
-	return Result{Artifact: file, ETag: etag, LastModified: resp.Header.Get("Last-Modified")}, nil
+	return Result{Artifact: file, ETag: resourceETag(resp), LastModified: resp.Header.Get("Last-Modified")}, nil
 }
 
 // nonEmptyReader lets the artifact store reject a zero-byte response with unknown length.
@@ -250,7 +247,7 @@ func retryAfter(value string, now time.Time) time.Duration {
 		return time.Duration(min(seconds, int64((48*time.Hour)/time.Second))) * time.Second
 	}
 	if deadline, err := http.ParseTime(value); err == nil && deadline.After(now) {
-		return deadline.Sub(now)
+		return min(deadline.Sub(now), 48*time.Hour)
 	}
 	return 0
 }

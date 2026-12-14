@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
 )
@@ -60,7 +62,7 @@ func TestArcGISVerifiesAllObjectIDs(t *testing.T) {
 				provider.URL+"/query?where=STATE%3D%27TX%27", ArcGISPolicy{PageSize: 2, MaxFeatures: 10, MaxPageBytes: 4096}, store)
 			if outcome != "complete" {
 				var failure *Failure
-				if !errors.As(err, &failure) || (failure.Kind != Incomplete && failure.Kind != ProviderFailure) {
+				if !errors.As(err, &failure) || (outcome == "omitted" && failure.Kind != Incomplete) || (outcome == "late-error" && (failure.Kind != ProviderFailure || failure.ProviderCode != 503)) {
 					t.Fatalf("unexpected failure: %v", err)
 				}
 				files, err := filepath.Glob(filepath.Join(root, "*"))
@@ -84,5 +86,47 @@ func TestArcGISVerifiesAllObjectIDs(t *testing.T) {
 				t.Fatalf("unexpected artifact content: %v %v", features, err)
 			}
 		})
+	}
+}
+
+func TestProviderCooldownUnderClientTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		status   int
+		envelope bool
+		reject   bool
+	}{
+		{500, false, false}, {429, false, false}, {200, true, false}, {503, false, true}, {200, true, true},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", "20")
+			w.WriteHeader(tc.status)
+			if tc.envelope {
+				_, _ = fmt.Fprint(w, `{"error":{"code":503}}`)
+			}
+		}))
+		client := server.Client()
+		client.Timeout = time.Second
+		var saved []time.Duration
+		h := (&HTTP{client: client}).WithPermit(func(context.Context) (func(time.Duration) error, error) {
+			return func(d time.Duration) error {
+				saved = append(saved, d)
+				if tc.reject {
+					return &Failure{Kind: ProviderBudget}
+				}
+				return nil
+			}, nil
+		})
+		endpoint, _ := url.Parse(server.URL)
+		failure := h.arcGISRequestOnce(t.Context(), endpoint, nil, 1024, &struct{}{})
+		server.Close()
+		if len(saved) != 1 || saved[0] != 20*time.Second || failure == nil {
+			t.Fatalf("status %d: saved %v, failure %v", tc.status, saved, failure)
+		}
+		if tc.reject && failure.Kind != ProviderBudget {
+			t.Errorf("missed cooldown persistence failure: %v", failure)
+		}
+		if failure.RetryAfter != saved[0] {
+			t.Errorf("local %s, shared %s", failure.RetryAfter, saved[0])
+		}
 	}
 }

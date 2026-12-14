@@ -27,6 +27,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type Limits struct {
@@ -108,11 +109,6 @@ type acquired struct {
 
 func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Publish, error) {
 	q := pipelinedb.New(p.pool)
-	if err := q.FailInterruptedStages(ctx, pipelinedb.FailInterruptedStagesParams{
-		ExecutionID: run.ID, Attempt: run.Attempt,
-	}); err != nil {
-		return nil, err
-	}
 	planned, err := stage(ctx, p, q, run, source{}, "plan", func(ctx context.Context) ([]source, metadata, error) {
 		sources, err := p.plan(ctx, run)
 		return sources, metadata{"sources": len(sources)}, err
@@ -125,9 +121,15 @@ func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Pu
 			return nil, err
 		}
 	}
+	// Commit the running stage before the publication transaction acquires
+	// layer locks. Success commits with the slice. Failure recovery closes
+	// the still-visible stage after rollback.
+	id, err := startStage(ctx, q, run, source{}, "publish")
+	if err != nil {
+		return nil, err
+	}
 	return func(ctx context.Context, tx pgx.Tx) error {
-		q := pipelinedb.New(tx)
-		_, err := stage(ctx, p, q, run, source{}, "publish", func(ctx context.Context) (struct{}, metadata, error) {
+		_, err := runStage(ctx, p, pipelinedb.New(tx), run, source{}, "publish", id, func(ctx context.Context) (struct{}, metadata, error) {
 			return struct{}{}, nil, spatial.PublishState(ctx, tx, run.ID, run.Attempt)
 		})
 		return err
@@ -151,7 +153,7 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 			return nil, errors.New("source adapter is not enabled for worker processing")
 		}
 		parts := []string{""}
-		if config.Adapter == registry.GoAnywhere && strings.Contains(config.ArchiveMember+config.Layer+config.Endpoint, "{county}") {
+		if config.Adapter == registry.GoAnywhere && config.RequiresCounty() {
 			var err error
 			parts, err = p.counties(ctx, run.State)
 			if err != nil {
@@ -233,6 +235,11 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 		return err
 	}
 	defer func() { _ = transformed.Close() }()
+	if item.config.Adapter == registry.GoAnywhere {
+		if err := p.saveCheckpoint(ctx, run, item, download); err != nil {
+			return err
+		}
+	}
 	_, err = stage(ctx, p, q, run, item, "stage", func(ctx context.Context) (int64, metadata, error) {
 		var partitionScope int64
 		if item.bounds != nil {
@@ -252,12 +259,13 @@ func (p *Pipeline) extract(ctx context.Context, q *pipelinedb.Queries, run execu
 	if err == nil {
 		result := artifact.Artifact{Digest: [32]byte(checkpoint.Digest), Size: checkpoint.SizeBytes}
 		file, err := p.store.OpenVerified(ctx, result)
-		if err != nil {
+		if err == nil {
+			return acquired{Artifact: result, etag: checkpoint.StrongEtag.String}, true, file.Close()
+		}
+		if !errors.Is(err, os.ErrNotExist) {
 			return acquired{}, false, err
 		}
-		return acquired{Artifact: result, etag: checkpoint.StrongEtag.String}, true, file.Close()
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return acquired{}, false, err
 	}
 
@@ -318,6 +326,11 @@ func (p *Pipeline) persist(ctx context.Context, run execution.Run, item source, 
 	file, err := p.store.OpenVerified(ctx, result.Artifact)
 	if err != nil {
 		return nil, err
+	}
+	// A share can return a login page or an unrelated payload with HTTP 200.
+	// Do not make it resumable until GDAL has read the selected dataset.
+	if item.config.Adapter == registry.GoAnywhere {
+		return file, nil
 	}
 	if err := p.saveCheckpoint(ctx, run, item, result); err != nil {
 		_ = file.Close()
@@ -421,20 +434,29 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 
 func stage[T any](ctx context.Context, p *Pipeline, q *pipelinedb.Queries, run execution.Run, item source, name string, work func(context.Context) (T, metadata, error)) (T, error) {
 	var zero T
-	ctx, span := otel.Tracer("atlas/pipeline").Start(ctx, "reference."+name)
-	defer span.End()
-	traceID := span.SpanContext().TraceID()
+	id, err := startStage(ctx, q, run, item, name)
+	if err != nil {
+		return zero, err
+	}
+	return runStage(ctx, p, q, run, item, name, id, work)
+}
+
+func startStage(ctx context.Context, q *pipelinedb.Queries, run execution.Run, item source, name string) (int64, error) {
+	traceID := trace.SpanContextFromContext(ctx).TraceID()
 	trace := pgtype.Text{String: traceID.String(), Valid: traceID.IsValid()}
 	input, err := json.Marshal(metadata{"dataset_id": run.DatasetID, "state": run.State, "source_revision_id": item.revision, "source_part": item.part})
 	if err != nil {
-		return zero, err
+		return 0, err
 	}
-	id, err := q.StartStage(ctx, pipelinedb.StartStageParams{
+	return q.StartStage(ctx, pipelinedb.StartStageParams{
 		ExecutionID: run.ID, Stage: name, Attempt: run.Attempt, Input: input, TraceID: trace, SourceOrdinal: item.ordinal,
 	})
-	if err != nil {
-		return zero, err
-	}
+}
+
+func runStage[T any](ctx context.Context, p *Pipeline, q *pipelinedb.Queries, run execution.Run, item source, name string, id int64, work func(context.Context) (T, metadata, error)) (T, error) {
+	var zero T
+	ctx, span := otel.Tracer("atlas/pipeline").Start(ctx, "reference."+name)
+	defer span.End()
 	start := time.Now()
 	value, output, err := work(ctx)
 	status, category := stageStatus(ctx, name, err)
@@ -449,7 +471,7 @@ func stage[T any](ctx context.Context, p *Pipeline, q *pipelinedb.Queries, run e
 	p.logger.Log(ctx, level, "reference_stage_finished", "stage", name, "status", status, "failure_category", category.String,
 		"run_id", run.ID, "dataset_id", run.DatasetID, "state", run.State, "attempt", run.Attempt,
 		"provider_id", item.provider, "source_id", item.id, "source_revision_id", item.revision, "source_part", item.part, "adapter", item.config.Adapter,
-		"duration_ms", time.Since(start).Milliseconds(), "trace_id", trace.String, "result", output)
+		"duration_ms", time.Since(start).Milliseconds(), "trace_id", span.SpanContext().TraceID().String(), "result", output)
 
 	var encoded []byte
 	if output != nil {

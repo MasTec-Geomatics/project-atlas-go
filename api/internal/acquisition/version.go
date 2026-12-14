@@ -25,7 +25,7 @@ func (h *HTTP) CheckVersion(ctx context.Context, rawURL, installedETag string) (
 	return version, err
 }
 
-func (h *HTTP) checkVersionOnce(ctx context.Context, rawURL, installedETag string) (HTTPVersion, *Failure) {
+func (h *HTTP) checkVersionOnce(ctx context.Context, rawURL, installedETag string) (version HTTPVersion, failure *Failure) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodHead, rawURL, nil)
 	if err != nil {
 		return HTTPVersion{}, &Failure{Kind: InvalidRequest}
@@ -35,22 +35,21 @@ func (h *HTTP) checkVersionOnce(ctx context.Context, rawURL, installedETag strin
 	if err != nil {
 		return HTTPVersion{}, classify(ctx, err)
 	}
-	defer func() { _ = response.Body.Close() }()
+	defer closeResponse(response.Body, &failure)
+	if response.StatusCode == http.StatusMethodNotAllowed || response.StatusCode == http.StatusNotImplemented {
+		return HTTPVersion{}, &Failure{Kind: UnsupportedProbe, Status: response.StatusCode}
+	}
 	if response.StatusCode != http.StatusOK {
 		return HTTPVersion{}, classifyStatus(response.StatusCode, response.Header.Get("Retry-After"))
 	}
-	etag := response.Header.Get("ETag")
+	etag := resourceETag(response)
 	modified, _ := http.ParseTime(response.Header.Get("Last-Modified"))
 	difference := "unknown"
-	if strongValidator(etag) {
-		if haveInstalled {
-			difference = "changed"
-			if etag == installedETag {
-				difference = "unchanged"
-			}
+	if etag != "" && haveInstalled {
+		difference = "changed"
+		if etag == installedETag {
+			difference = "unchanged"
 		}
-	} else {
-		etag = ""
 	}
 	return HTTPVersion{ETag: etag, LastModified: modified, Change: difference}, nil
 }
@@ -62,4 +61,17 @@ func strongValidator(value string) bool {
 	return strings.IndexFunc(value[1:len(value)-1], func(char rune) bool {
 		return char <= ' ' || char == 0x7f || char == '"'
 	}) == -1
+}
+
+// An ETag identifies a version of a particular resource. The cache is
+// keyed by the configured URL and cannot validate a redirect target.
+func resourceETag(response *http.Response) string {
+	if response.Request == nil || response.Request.Response != nil {
+		return ""
+	}
+	tag := response.Header.Get("ETag")
+	if !strongValidator(tag) {
+		return ""
+	}
+	return tag
 }

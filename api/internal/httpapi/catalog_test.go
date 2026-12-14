@@ -244,7 +244,9 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	permit := func(int64, time.Duration) acquisition.Permit {
-		return func(context.Context) (func(time.Duration), error) { return func(time.Duration) {}, nil }
+		return func(context.Context) (func(time.Duration) error, error) {
+			return func(time.Duration) error { return nil }, nil
+		}
 	}
 	worker, err := execution.NewWorker(reference, logger, time.Minute, 1,
 		func(context.Context, execution.Run) (execution.Publish, error) {

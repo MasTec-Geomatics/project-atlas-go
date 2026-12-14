@@ -1,6 +1,7 @@
 package acquisition
 
 import (
+	"bufio"
 	"context"
 	"encoding/xml"
 	"io"
@@ -33,7 +34,7 @@ func (h *HTTP) AcquireShare(ctx context.Context, rawURL, filename string, store 
 	if filename == "" || strings.ContainsAny(filename, "/\\\x00") || store == nil {
 		return Result{}, &Failure{Kind: InvalidRequest}
 	}
-	result, attempts, err := retry(ctx, h.policy, func() (Result, *Failure) {
+	result, attempts, err := retry(ctx, h.policy, func() (result Result, failure *Failure) {
 		return h.acquireShareOnce(ctx, rawURL, filename, store)
 	})
 	result.Attempts = attempts
@@ -107,14 +108,26 @@ func (h *HTTP) acquireShareOnce(ctx context.Context, rawURL, filename string, st
 	if err != nil {
 		return Result{}, classify(ctx, err)
 	}
-	defer func() { _ = response.Body.Close() }()
+	defer closeResponse(response.Body, &failure)
 	if response.StatusCode != http.StatusOK {
 		return Result{}, classifyStatus(response.StatusCode, response.Header.Get("Retry-After"))
 	}
-	if response.Header.Get("Content-Range") != "" || strings.HasPrefix(response.Header.Get("Content-Type"), "text/html") {
+	if response.Header.Get("Content-Range") != "" {
 		return Result{}, &Failure{Kind: InvalidResponse}
 	}
-	file, err := store.Persist(ctx, &nonEmptyReader{reader: response.Body})
+	// A session failure can be returned with status 200. Inspect the body
+	// regardless of provider MIME labels, leaving full validation to GDAL.
+	body := bufio.NewReader(response.Body)
+	prefix, err := body.Peek(512)
+	if err != nil && err != io.EOF {
+		return Result{}, classify(ctx, err)
+	}
+	contentType := http.DetectContentType(prefix)
+	if strings.HasPrefix(contentType, "text/html") ||
+		(strings.HasSuffix(strings.ToLower(filename), ".zip") && contentType != "application/zip") {
+		return Result{}, &Failure{Kind: InvalidResponse}
+	}
+	file, err := store.Persist(ctx, &nonEmptyReader{reader: body})
 	if err != nil {
 		return Result{}, classify(ctx, err)
 	}
@@ -130,12 +143,12 @@ func sharePOST(ctx context.Context, endpoint string, form url.Values) (*http.Req
 	return request, nil
 }
 
-func readSharePage(ctx context.Context, client *http.Client, request *http.Request) ([]byte, *url.URL, *Failure) {
+func readSharePage(ctx context.Context, client *http.Client, request *http.Request) (data []byte, final *url.URL, failure *Failure) {
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, nil, classify(ctx, err)
 	}
-	defer func() { _ = response.Body.Close() }()
+	defer closeResponse(response.Body, &failure)
 	if response.StatusCode != http.StatusOK {
 		return nil, nil, classifyStatus(response.StatusCode, response.Header.Get("Retry-After"))
 	}
@@ -237,5 +250,11 @@ func parseShareHTML(page string) (shareListing, error) {
 }
 
 func sameOrigin(left, right *url.URL) bool {
-	return left.Scheme == right.Scheme && strings.EqualFold(left.Host, right.Host)
+	port := func(u *url.URL) string {
+		if u.Scheme == "https" && u.Port() == "" {
+			return "443"
+		}
+		return u.Port()
+	}
+	return left.Scheme == right.Scheme && strings.EqualFold(left.Hostname(), right.Hostname()) && port(left) == port(right)
 }

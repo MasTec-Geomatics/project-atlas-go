@@ -28,22 +28,6 @@ func (q *Queries) ExtendProviderCooldown(ctx context.Context, arg ExtendProvider
 	return err
 }
 
-const failInterruptedStages = `-- name: FailInterruptedStages :exec
-UPDATE atlas_etl.stage_runs
-SET status = 'failed', finished_at = now(), failure_category = 'interrupted_execution'
-WHERE execution_id = $1 AND attempt < $2 AND status = 'running'
-`
-
-type FailInterruptedStagesParams struct {
-	ExecutionID int64
-	Attempt     int32
-}
-
-func (q *Queries) FailInterruptedStages(ctx context.Context, arg FailInterruptedStagesParams) error {
-	_, err := q.db.Exec(ctx, failInterruptedStages, arg.ExecutionID, arg.Attempt)
-	return err
-}
-
 const finishStage = `-- name: FinishStage :exec
 UPDATE atlas_etl.stage_runs
 SET status = $2, finished_at = now(), output = $3, failure_category = $4
@@ -90,15 +74,6 @@ func (q *Queries) GetCheckpoint(ctx context.Context, arg GetCheckpointParams) (G
 	var i GetCheckpointRow
 	err := row.Scan(&i.Digest, &i.SizeBytes, &i.StrongEtag)
 	return i, err
-}
-
-const lockProvider = `-- name: LockProvider :exec
-SELECT pg_advisory_lock(hashtextextended('atlas-provider-' || $1::bigint::text, 0))
-`
-
-func (q *Queries) LockProvider(ctx context.Context, providerID int64) error {
-	_, err := q.db.Exec(ctx, lockProvider, providerID)
-	return err
 }
 
 const providerDelayMillis = `-- name: ProviderDelayMillis :one
@@ -182,31 +157,46 @@ func (q *Queries) SaveCheckpoint(ctx context.Context, arg SaveCheckpointParams) 
 
 const startStage = `-- name: StartStage :one
 INSERT INTO atlas_etl.stage_runs (execution_id, stage, attempt, status, input, trace_id, source_ordinal)
-VALUES ($1, $2, $3, 'running', $4, $5, $6)
+SELECT e.id, $1::text, e.owner_attempt, 'running', $2::jsonb, $3::text, $4::integer
+FROM atlas_etl.executions e
+WHERE e.id = $5 AND e.owner_attempt = $6
+  AND e.status = 'running' AND e.cancel_requested_at IS NULL
+FOR SHARE
 RETURNING id
 `
 
 type StartStageParams struct {
-	ExecutionID   int64
 	Stage         string
-	Attempt       int32
 	Input         []byte
 	TraceID       pgtype.Text
 	SourceOrdinal int32
+	ExecutionID   int64
+	Attempt       int32
 }
 
 func (q *Queries) StartStage(ctx context.Context, arg StartStageParams) (int64, error) {
 	row := q.db.QueryRow(ctx, startStage,
-		arg.ExecutionID,
 		arg.Stage,
-		arg.Attempt,
 		arg.Input,
 		arg.TraceID,
 		arg.SourceOrdinal,
+		arg.ExecutionID,
+		arg.Attempt,
 	)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const tryLockProvider = `-- name: TryLockProvider :one
+SELECT pg_try_advisory_lock(hashtextextended('atlas-provider-' || $1::bigint::text, 0))::boolean
+`
+
+func (q *Queries) TryLockProvider(ctx context.Context, providerID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, tryLockProvider, providerID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const unlockProvider = `-- name: UnlockProvider :one
