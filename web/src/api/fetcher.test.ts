@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ApiError, customFetch, setSessionTokenProvider } from "@/api/fetcher";
+import { referenceRunSourceChecks, referenceStartLoads } from "@/api/generated";
+import { runSourceChecks } from "@/api/sourceChecks";
+
 const providerTestUrl = "https://provider.example.test";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -121,4 +124,56 @@ describe("customFetch", () => {
       clear();
     }
   });
+});
+
+it("preserves repeated caller headers and caller precedence on JSON mutations", async () => {
+  const fetch = fixture(Response.json([]));
+  await referenceStartLoads([], {
+    headers: [
+      ["Accept", "application/json"],
+      ["Accept", "text/plain"],
+      ["content-type", "application/x-json"],
+    ],
+  });
+  const headers = new Headers((fetch.mock.calls[0][1] as RequestInit).headers);
+  expect(headers.get("accept")).toBe("application/json, text/plain");
+  expect(headers.get("content-type")).toBe("application/x-json");
+});
+
+it("leaves streaming responses readable by the caller", async () => {
+  const response = new Response('{"stage":"checking"}\n{"stage":"done"}\n', {
+    headers: { "content-type": "application/x-ndjson" },
+  });
+  fixture(response);
+  expect(await referenceRunSourceChecks()).toMatchObject({ stream: response });
+  expect(response.bodyUsed).toBe(false);
+});
+
+it("retains response status when reading a body fails", async () => {
+  const response = new Response(null, { status: 409 });
+  const cause = new Error("stream interrupted");
+  vi.spyOn(response, "text").mockRejectedValue(cause);
+  fixture(response);
+  const error = await catchError(customFetch("/api/v1/reference/sources/1", {}));
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error).toMatchObject({ status: 409, cause, body: null });
+});
+
+it("rethrows aborted body reads unchanged", async () => {
+  const response = new Response(null, { status: 409 });
+  const cause = new DOMException("aborted", "AbortError");
+  vi.spyOn(response, "text").mockRejectedValue(cause);
+  fixture(response);
+  expect(await catchError(customFetch("/api/v1/reference/sources/1", {}))).toBe(cause);
+});
+
+it("delivers source-check progress and completion as separate events", async () => {
+  fixture(
+    new Response('{"stage":"checking"}\n{"stage":"done"}\n', {
+      headers: { "content-type": "application/x-ndjson; charset=utf-8" },
+    }),
+  );
+  const progress = vi.fn();
+  await runSourceChecks(new AbortController().signal, progress);
+  expect(progress.mock.calls).toEqual([[{ stage: "checking" }], [{ stage: "done" }]]);
 });

@@ -11,6 +11,13 @@ export default defineConfig({
       httpClient: "fetch",
       baseUrl: "",
       override: {
+        // Add the JSON default in customFetch so Orval does not flatten repeated header tuples.
+        transformer: (operation) => {
+          if (operation.body.contentType === "application/json") {
+            operation.body.contentType = "";
+          }
+          return operation;
+        },
         mutator: {
           path: "src/api/fetcher.ts",
           name: "customFetch",

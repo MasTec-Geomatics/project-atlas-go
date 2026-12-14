@@ -93,6 +93,26 @@ func TestPublishedContractOperationIDs(t *testing.T) {
 			if legacy.OperationID != current.OperationID {
 				t.Errorf("%s %s changed operation ID %q to %q", method, path, legacy.OperationID, current.OperationID)
 			}
+			// FastAPI advertised a JSON document for a stream and a validation
+			// response for path parsing. Check the actual Chi contracts explicitly.
+			switch current.OperationID {
+			case "reference-run_source_checks":
+				content := current.Responses["200"].Content
+				if len(content) != 1 || content["application/x-ndjson"] == nil {
+					t.Fatalf("source checks must return NDJSON only: %v", content)
+				}
+				delete(legacy.Responses["200"].Content, "application/json")
+			case "reference-cancel_running_load", "reference-update_source":
+				if current.Responses["400"].Content["text/plain"] == nil {
+					t.Errorf("%s missing malformed path response", path)
+				}
+				if current.OperationID == "reference-cancel_running_load" {
+					if _, present := current.Responses["422"]; present {
+						t.Error("cancel does not accept a request body")
+					}
+					delete(legacy.Responses, "422")
+				}
+			}
 			for status, response := range legacy.Responses {
 				for media := range response.Content {
 					if _, present := current.Responses[status].Content[media]; !present {

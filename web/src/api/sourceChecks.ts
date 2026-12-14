@@ -1,16 +1,14 @@
-import { atlasFetch } from "@/api/fetcher";
-import { getReferenceRunSourceChecksUrl, type SourcesCheckEvent } from "@/api/generated";
+import { referenceRunSourceChecks, type SourcesCheckEvent } from "@/api/generated";
 
 export async function runSourceChecks(
   signal: AbortSignal,
   progress: (event: SourcesCheckEvent) => void,
 ): Promise<void> {
-  const response = await atlasFetch(getReferenceRunSourceChecksUrl(), { method: "POST", signal });
-  if (!response.ok) throw new Error(`Source check failed with status ${response.status}.`);
-  if (!response.body || !response.headers.get("content-type")?.includes("application/x-ndjson")) {
+  const response = await referenceRunSourceChecks({ signal });
+  if (response.status !== 200 || !response.stream?.body) {
     throw new Error("The source check did not return a progress stream.");
   }
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  const reader = response.stream.body.pipeThrough(new TextDecoderStream()).getReader();
   let rest = "";
   try {
     while (!signal.aborted) {

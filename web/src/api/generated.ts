@@ -22,18 +22,9 @@ import type {
 
 import { customFetch } from "./fetcher";
 import type { ErrorType } from "./fetcher";
-export type ValidationErrorCtx = { [key: string]: unknown };
 
-export interface ValidationError {
-  ctx?: ValidationErrorCtx;
-  input?: unknown;
-  loc: (string | number)[];
-  msg: string;
-  type: string;
-}
-
-export interface HTTPValidationError {
-  detail?: ValidationError[];
+interface TypedResponse<T> extends Response {
+  json(): Promise<T>;
 }
 
 /**
@@ -61,14 +52,14 @@ export interface LayerRead {
  *     layer: Layer name, such as ``hydro.wetlands``.
  *     state: Two-letter state code, such as ``TX``.
  *     federal_only: Whether the load left out the state's own sources.
- *     status: ``queued``, ``running``, ``succeeded``, ``failed``, or ``canceled``.
+ *     status: ``queued``, ``running``, ``reconciling``, ``succeeded``, ``failed``, or ``canceled``.
  *     stage: While running: ``downloading``, ``unzipping``, ``copying``, or ``swapping``.
  *     progress_done: How far along the stage is: bytes while downloading or unzipping,
  *         percent while copying.
  *     progress_total: The stage's total, in the same units. Empty while downloading
  *         when the source doesn't say the file's size, and while swapping.
  *     rows_loaded: Rows in the layer for the state after the load, once it succeeded.
- *     source_version: The source's version or last-updated date, once it succeeded.
+ *     source_version: Strong ETag for a successful load with a single comparable checkpoint, otherwise null.
  *     error: Why the load failed.
  *     started_at: When the load started, or when it was asked for while it's queued.
  *     finished_at: When the load ended, or ``None`` while it's running.
@@ -93,6 +84,7 @@ export interface LoadRead {
   stage: string | null;
   started_at: string;
   state: string;
+  /** Reconciling loads are pending operator recovery and cannot be cancelled. */
   status: string;
 }
 
@@ -191,7 +183,7 @@ export interface SourceCreate {
   /** @nullable */
   attribution?: string | null;
   clip_to_state?: boolean;
-  /** @pattern ^https?:// */
+  /** @pattern ^https:// */
   download_url: string;
   /** @nullable */
   file_name?: string | null;
@@ -289,29 +281,18 @@ export type SourceUpdateKeep = { [key: string]: string[] } | null;
  *     is_heavy: Whether loads using this source count toward the heavy load limit.
  */
 export interface SourceUpdate {
-  /**
-   * @nullable
-   * @pattern ^(file|service|share)$
-   */
-  access_type?: string | null;
+  /** @pattern ^(file|service|share)$ */
+  access_type?: string;
   /** @nullable */
   attribution?: string | null;
-  /** @nullable */
-  clip_to_state?: boolean | null;
-  /**
-   * @nullable
-   * @pattern ^https?://
-   */
-  download_url?: string | null;
+  clip_to_state?: boolean;
+  /** @pattern ^https:// */
+  download_url?: string;
   /** @nullable */
   file_name?: string | null;
-  /**
-   * @minLength 1
-   * @nullable
-   */
-  format?: string | null;
-  /** @nullable */
-  is_enabled?: boolean | null;
+  /** @minLength 1 */
+  format?: string;
+  is_enabled?: boolean;
   is_heavy?: boolean;
   /** @nullable */
   keep?: SourceUpdateKeep;
@@ -375,38 +356,17 @@ export interface StateRead {
   name: string;
 }
 
+export interface LoadValidationError {
+  detail: string[];
+}
+
+export interface SourceValidationError {
+  detail: string;
+}
+
 export type HealthHealthCheck200 = { [key: string]: string };
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
-
-const getHeaders = (
-  ...sources: (RequestInit["headers"] | Record<string, string | undefined>)[]
-) => {
-  const seen = new Set<string>();
-  const layers: [string, string | readonly string[]][][] = [];
-  for (const source of sources.reverse()) {
-    if (!source) continue;
-    const entries =
-      source instanceof Headers
-        ? source.entries()
-        : Symbol.iterator in source
-          ? Array.from(
-              source as Iterable<Iterable<string>>,
-              (entry) => Array.from(entry) as [string, string],
-            )
-          : Object.entries<string | readonly string[] | undefined>(source);
-    const layer: [string, string | readonly string[]][] = [];
-    for (const [name, value] of entries) {
-      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, value]);
-    }
-    for (const [name] of layer) seen.add(name.toLowerCase());
-    layers.push(layer);
-  }
-  return Object.fromEntries(layers.reverse().flat()) as Extract<
-    RequestInit["headers"],
-    Record<string, unknown>
-  >;
-};
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
   const result = { queryKey } as T & { queryKey: K };
@@ -986,7 +946,7 @@ export type referenceStartLoadsResponse403 = {
 };
 
 export type referenceStartLoadsResponse422 = {
-  data: HTTPValidationError;
+  data: LoadValidationError;
   status: 422;
 };
 
@@ -1048,7 +1008,6 @@ export const referenceStartLoads = async (
   return customFetch<referenceStartLoadsResponse>(getReferenceStartLoadsUrl(), {
     ...options,
     method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(loadRequest),
   });
 };
@@ -1056,7 +1015,7 @@ export const referenceStartLoads = async (
 export const getReferenceStartLoadsMutationKey = () => ["referenceStartLoads"] as const;
 
 export const getReferenceStartLoadsMutationOptions = <
-  TError = ErrorType<void | HTTPValidationError>,
+  TError = ErrorType<void | LoadValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -1095,7 +1054,7 @@ export type ReferenceStartLoadsMutationResult = NonNullable<
   Awaited<ReturnType<typeof referenceStartLoads>>
 >;
 export type ReferenceStartLoadsMutationBody = LoadRequest[];
-export type ReferenceStartLoadsMutationError = ErrorType<void | HTTPValidationError>;
+export type ReferenceStartLoadsMutationError = ErrorType<void | LoadValidationError>;
 export type ReferenceStartLoadsMutationVariables = { data: LoadRequest[] };
 
 /**
@@ -1125,7 +1084,7 @@ export type ReferenceStartLoadsMutationVariables = { data: LoadRequest[] };
  * @summary Start Loads
  */
 export const useReferenceStartLoads = <
-  TError = ErrorType<void | HTTPValidationError>,
+  TError = ErrorType<void | LoadValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -1152,6 +1111,11 @@ export type referenceCancelRunningLoadResponse202 = {
   status: 202;
 };
 
+export type referenceCancelRunningLoadResponse400 = {
+  data: string;
+  status: 400;
+};
+
 export type referenceCancelRunningLoadResponse401 = {
   data: void;
   status: 401;
@@ -1172,11 +1136,6 @@ export type referenceCancelRunningLoadResponse409 = {
   status: 409;
 };
 
-export type referenceCancelRunningLoadResponse422 = {
-  data: HTTPValidationError;
-  status: 422;
-};
-
 export type referenceCancelRunningLoadResponse503 = {
   data: void;
   status: 503;
@@ -1186,11 +1145,11 @@ export type referenceCancelRunningLoadResponseSuccess = referenceCancelRunningLo
   headers: Headers;
 };
 export type referenceCancelRunningLoadResponseError = (
+  | referenceCancelRunningLoadResponse400
   | referenceCancelRunningLoadResponse401
   | referenceCancelRunningLoadResponse403
   | referenceCancelRunningLoadResponse404
   | referenceCancelRunningLoadResponse409
-  | referenceCancelRunningLoadResponse422
   | referenceCancelRunningLoadResponse503
 ) & {
   headers: Headers;
@@ -1235,7 +1194,7 @@ export const getReferenceCancelRunningLoadMutationKey = () =>
   ["referenceCancelRunningLoad"] as const;
 
 export const getReferenceCancelRunningLoadMutationOptions = <
-  TError = ErrorType<void | HTTPValidationError>,
+  TError = ErrorType<string | void>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -1274,7 +1233,7 @@ export type ReferenceCancelRunningLoadMutationResult = NonNullable<
   Awaited<ReturnType<typeof referenceCancelRunningLoad>>
 >;
 
-export type ReferenceCancelRunningLoadMutationError = ErrorType<void | HTTPValidationError>;
+export type ReferenceCancelRunningLoadMutationError = ErrorType<string | void>;
 export type ReferenceCancelRunningLoadMutationVariables = { runId: number };
 
 /**
@@ -1295,7 +1254,7 @@ export type ReferenceCancelRunningLoadMutationVariables = { runId: number };
  * @summary Cancel Running Load
  */
 export const useReferenceCancelRunningLoad = <
-  TError = ErrorType<void | HTTPValidationError>,
+  TError = ErrorType<string | void>,
   TContext = unknown,
 >(
   options?: {
@@ -1534,7 +1493,7 @@ export type referenceCreateSourceResponse403 = {
 };
 
 export type referenceCreateSourceResponse422 = {
-  data: HTTPValidationError;
+  data: SourceValidationError;
   status: 422;
 };
 
@@ -1585,7 +1544,6 @@ export const referenceCreateSource = async (
   return customFetch<referenceCreateSourceResponse>(getReferenceCreateSourceUrl(), {
     ...options,
     method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(sourceCreate),
   });
 };
@@ -1593,7 +1551,7 @@ export const referenceCreateSource = async (
 export const getReferenceCreateSourceMutationKey = () => ["referenceCreateSource"] as const;
 
 export const getReferenceCreateSourceMutationOptions = <
-  TError = ErrorType<void | HTTPValidationError>,
+  TError = ErrorType<void | SourceValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -1632,7 +1590,7 @@ export type ReferenceCreateSourceMutationResult = NonNullable<
   Awaited<ReturnType<typeof referenceCreateSource>>
 >;
 export type ReferenceCreateSourceMutationBody = SourceCreate;
-export type ReferenceCreateSourceMutationError = ErrorType<void | HTTPValidationError>;
+export type ReferenceCreateSourceMutationError = ErrorType<void | SourceValidationError>;
 export type ReferenceCreateSourceMutationVariables = { data: SourceCreate };
 
 /**
@@ -1651,7 +1609,7 @@ export type ReferenceCreateSourceMutationVariables = { data: SourceCreate };
  * @summary Create Source
  */
 export const useReferenceCreateSource = <
-  TError = ErrorType<void | HTTPValidationError>,
+  TError = ErrorType<void | SourceValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -1903,7 +1861,7 @@ export function useReferenceListSourceChecks<
 }
 
 export type referenceRunSourceChecksResponse200 = {
-  data: SourcesCheckEvent;
+  stream: TypedResponse<string>;
   status: 200;
 };
 
@@ -1942,18 +1900,7 @@ export const getReferenceRunSourceChecksUrl = () => {
 };
 
 /**
- * Check every loaded layer's source for a newer file, without downloading it.
- *
- * The admin page's **Check for updates** button and the weekly scheduled job call this.
- * Each answer is recorded in ``public.source_checks``. The answer streams back one JSON
- * line at a time: each layer and state as it's checked, then how many were checked, or
- * why the check couldn't finish.
- *
- * Args:
- *     engine: Engine for the reference database.
- *
- * Returns:
- *     The streamed answer, as JSON lines (``application/x-ndjson``).
+ * Check the installed sources for updates. Join an active batch or submit a durable job. Progress streams as NDJSON. A minute without progress ends the stream with a failed event and leaves the batch available to a worker.
  * @summary Run Source Checks
  */
 export const referenceRunSourceChecks = async (
@@ -2008,18 +1955,7 @@ export type ReferenceRunSourceChecksMutationResult = NonNullable<
 export type ReferenceRunSourceChecksMutationError = ErrorType<void>;
 
 /**
- * Check every loaded layer's source for a newer file, without downloading it.
- *
- * The admin page's **Check for updates** button and the weekly scheduled job call this.
- * Each answer is recorded in ``public.source_checks``. The answer streams back one JSON
- * line at a time: each layer and state as it's checked, then how many were checked, or
- * why the check couldn't finish.
- *
- * Args:
- *     engine: Engine for the reference database.
- *
- * Returns:
- *     The streamed answer, as JSON lines (``application/x-ndjson``).
+ * Check the installed sources for updates. Join an active batch or submit a durable job. Progress streams as NDJSON. A minute without progress ends the stream with a failed event and leaves the batch available to a worker.
  * @summary Run Source Checks
  */
 export const useReferenceRunSourceChecks = <TError = ErrorType<void>, TContext = unknown>(
@@ -2047,6 +1983,11 @@ export type referenceUpdateSourceResponse200 = {
   status: 200;
 };
 
+export type referenceUpdateSourceResponse400 = {
+  data: string;
+  status: 400;
+};
+
 export type referenceUpdateSourceResponse401 = {
   data: void;
   status: 401;
@@ -2068,7 +2009,7 @@ export type referenceUpdateSourceResponse409 = {
 };
 
 export type referenceUpdateSourceResponse422 = {
-  data: HTTPValidationError;
+  data: SourceValidationError;
   status: 422;
 };
 
@@ -2081,6 +2022,7 @@ export type referenceUpdateSourceResponseSuccess = referenceUpdateSourceResponse
   headers: Headers;
 };
 export type referenceUpdateSourceResponseError = (
+  | referenceUpdateSourceResponse400
   | referenceUpdateSourceResponse401
   | referenceUpdateSourceResponse403
   | referenceUpdateSourceResponse404
@@ -2111,7 +2053,6 @@ export const referenceUpdateSource = async (
   return customFetch<referenceUpdateSourceResponse>(getReferenceUpdateSourceUrl(sourceId), {
     ...options,
     method: "PATCH",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(sourceUpdate),
   });
 };
@@ -2119,7 +2060,7 @@ export const referenceUpdateSource = async (
 export const getReferenceUpdateSourceMutationKey = () => ["referenceUpdateSource"] as const;
 
 export const getReferenceUpdateSourceMutationOptions = <
-  TError = ErrorType<void | HTTPValidationError>,
+  TError = ErrorType<string | void | SourceValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -2158,7 +2099,7 @@ export type ReferenceUpdateSourceMutationResult = NonNullable<
   Awaited<ReturnType<typeof referenceUpdateSource>>
 >;
 export type ReferenceUpdateSourceMutationBody = SourceUpdate;
-export type ReferenceUpdateSourceMutationError = ErrorType<void | HTTPValidationError>;
+export type ReferenceUpdateSourceMutationError = ErrorType<string | void | SourceValidationError>;
 export type ReferenceUpdateSourceMutationVariables = { sourceId: number; data: SourceUpdate };
 
 /**
@@ -2166,7 +2107,7 @@ export type ReferenceUpdateSourceMutationVariables = { sourceId: number; data: S
  * @summary Update Source
  */
 export const useReferenceUpdateSource = <
-  TError = ErrorType<void | HTTPValidationError>,
+  TError = ErrorType<string | void | SourceValidationError>,
   TContext = unknown,
 >(
   options?: {
