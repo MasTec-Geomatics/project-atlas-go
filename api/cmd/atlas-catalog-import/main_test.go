@@ -18,3 +18,18 @@ func TestImportFailureIsSafe(t *testing.T) {
 		t.Fatal("raw error disclosed")
 	}
 }
+
+func TestImportConfigurationFailureIsSafe(t *testing.T) {
+	cause := errors.Join(registry.ErrSourceConfiguration, errors.New("private provider detail"))
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{cause, "catalog configuration failed: invalid_source_configuration"},
+		{&registry.ImportError{SourceID: 42, Err: cause}, "catalog configuration failed for source 42: invalid_source_configuration"},
+	} {
+		if got := importFailure(tc.err).Error(); got != tc.want {
+			t.Errorf("unexpected classification: %q", got)
+		}
+	}
+}
