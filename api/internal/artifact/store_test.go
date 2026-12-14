@@ -88,3 +88,29 @@ func TestIncompleteWritesLeaveNoArtifact(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCannotPublishWithoutDirectorySyncHandle(t *testing.T) {
+	root := t.TempDir()
+	store, err := New(root, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	if err := os.Chmod(root, 0300); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(root, 0700) }()
+	if dir, err := store.root.Open("."); err == nil {
+		_ = dir.Close()
+		t.Skip("filesystem allows directory reads despite mode")
+	}
+	if _, err := store.Persist(t.Context(), strings.NewReader("payload")); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+		t.Fatalf("unexpected artifact: %v %v", entries, err)
+	}
+}

@@ -79,6 +79,11 @@ func (s *Store) Persist(ctx context.Context, source io.Reader) (Artifact, error)
 		return Artifact{}, fmt.Errorf("close artifact: %w", err)
 	}
 
+	directory, err := s.root.Open(".")
+	if err != nil {
+		return Artifact{}, fmt.Errorf("open artifact directory: %w", err)
+	}
+	defer func() { _ = directory.Close() }()
 	var artifact Artifact
 	copy(artifact.Digest[:], hash.Sum(nil))
 	artifact.Size = size
@@ -94,11 +99,6 @@ func (s *Store) Persist(ctx context.Context, source io.Reader) (Artifact, error)
 			return Artifact{}, fmt.Errorf("close reused artifact: %w", err)
 		}
 	}
-	directory, err := s.root.Open(".")
-	if err != nil {
-		return Artifact{}, fmt.Errorf("open artifact directory: %w", err)
-	}
-	defer func() { _ = directory.Close() }()
 	if err := directory.Sync(); err != nil {
 		return Artifact{}, fmt.Errorf("sync artifact directory: %w", err)
 	}
