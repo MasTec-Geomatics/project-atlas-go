@@ -25,6 +25,7 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry/registrydb"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/telemetry"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/jackc/pgx/v5"
@@ -143,12 +144,16 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	instrument, err := telemetry.HTTP(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	handler := New("test", nil, CatalogAccess{
 		Reader: registrydb.New(reference), Authorizer: auth,
 		Loads:   LoadAccess{Queries: executiondb.New(reference), Queue: queue},
 		Sources: SourceAccess{Index: registrydb.New(reference), Store: &store},
 		Checks:  checks,
-	})
+	}, instrument)
 	viewer := "Bearer " + token("viewer")
 	for _, tc := range []struct {
 		path, auth string

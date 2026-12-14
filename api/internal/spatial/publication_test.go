@@ -177,6 +177,28 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 		t.Fatalf("late numeric inference failed: %v", err)
 	}
 
+	// Approval checks alone must not block QGIS reads of the shared table.
+	t.Run("approval permits reads and fences replacement", func(t *testing.T) {
+		check, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = check.Rollback(ctx) }()
+		if err := ensureRelation(ctx, check, 1, "streams", "hydro.streams", "", ""); err != nil {
+			t.Fatal(err)
+		}
+		reader, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = reader.Rollback(ctx) }()
+		if _, err := reader.Exec(ctx, "LOCK TABLE hydro.streams IN ACCESS SHARE MODE NOWAIT"); err != nil {
+			t.Fatalf("approval blocked readers: %v", err)
+		}
+		if _, err := reader.Exec(ctx, "LOCK TABLE hydro.streams IN ACCESS EXCLUSIVE MODE NOWAIT"); err == nil {
+			t.Fatal("approval allowed replacement")
+		}
+	})
 	replaced, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)

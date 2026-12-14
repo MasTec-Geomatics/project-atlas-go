@@ -268,7 +268,7 @@ func ensureRelation(ctx context.Context, tx pgx.Tx, datasetID int64, name, quali
 	if !relation.Approved {
 		return fmt.Errorf("%w: unapproved publication relation", ErrValidation)
 	}
-	if _, err := tx.Exec(ctx, "LOCK TABLE "+qualified+" IN ACCESS EXCLUSIVE MODE"); err != nil {
+	if _, err := tx.Exec(ctx, "LOCK TABLE "+qualified+" IN ACCESS SHARE MODE"); err != nil {
 		return err
 	}
 	locked, err := q.PublicationRelation(ctx, params)
