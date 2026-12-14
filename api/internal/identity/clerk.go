@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,20 +31,49 @@ type Clerk struct {
 }
 
 func NewClerk(issuer, origin string, keyPEM []byte) (*Clerk, error) {
-	if !httpsURL(issuer, false) || !httpsURL(origin, true) {
-		return nil, errors.New("Clerk issuer and application origin must be configured HTTPS URLs")
+	issuerURL, err := url.Parse(issuer)
+	if err != nil || issuerURL.Scheme != "https" || issuerURL.Hostname() == "" || issuerURL.User != nil ||
+		strings.ContainsAny(issuer, "?#") {
+		return nil, errors.New("Clerk issuer must be an HTTPS URL")
+	}
+	canonical, err := applicationOrigin(origin, os.Getenv("APP_ENV") == "development")
+	if err != nil {
+		return nil, err
 	}
 	key, err := clerk.JSONWebKeyFromPEM(string(keyPEM))
 	if err != nil || key == nil {
 		return nil, errors.New("invalid Clerk session verification key")
 	}
-	return &Clerk{issuer: issuer, origin: origin, key: key}, nil
+	return &Clerk{issuer: issuer, origin: canonical, key: key}, nil
 }
 
-func httpsURL(raw string, origin bool) bool {
+// Match Clerk's azp to one browser origin. Only development on loopback
+// may use the HTTP listener exposed by the local Traefik stack.
+func applicationOrigin(raw string, development bool) (string, error) {
 	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil &&
-		u.RawQuery == "" && u.Fragment == "" && (!origin || u.Path == "")
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" || strings.ContainsAny(raw, "?#") || strings.HasSuffix(u.Host, ":") {
+		return "", errors.New("ATLAS_WEB_ORIGIN must be an origin without a path, credentials, query or fragment")
+	}
+	host := strings.ToLower(u.Hostname())
+	loopback := host == "localhost" || host == "127.0.0.1" || host == "::1"
+	localHTTP := development && loopback && u.Scheme == "http"
+	if u.Scheme != "https" && !localHTTP {
+		return "", errors.New("ATLAS_WEB_ORIGIN requires HTTPS outside loopback development")
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return "", errors.New("invalid ATLAS_WEB_ORIGIN port")
+		}
+		defaultPort := u.Scheme == "https" && n == 443 || u.Scheme == "http" && n == 80
+		if !defaultPort {
+			host += ":" + strconv.FormatUint(n, 10)
+		}
+	}
+	return u.Scheme + "://" + host, nil
 }
 
 func (c *Clerk) Verify(ctx context.Context, token string) (Subject, error) {

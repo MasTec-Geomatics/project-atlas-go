@@ -14,7 +14,11 @@ SET artifact_digest = EXCLUDED.artifact_digest, strong_etag = EXCLUDED.strong_et
 
 -- name: StartStage :one
 INSERT INTO atlas_etl.stage_runs (execution_id, stage, attempt, status, input, trace_id, source_ordinal)
-VALUES ($1, $2, $3, 'running', $4, $5, $6)
+SELECT e.id, sqlc.arg(stage)::text, e.owner_attempt, 'running', sqlc.arg(input)::jsonb, sqlc.narg(trace_id)::text, sqlc.arg(source_ordinal)::integer
+FROM atlas_etl.executions e
+WHERE e.id = sqlc.arg(execution_id) AND e.owner_attempt = sqlc.arg(attempt)
+  AND e.status = 'running' AND e.cancel_requested_at IS NULL
+FOR SHARE
 RETURNING id;
 
 -- name: FinishStage :exec
@@ -22,13 +26,8 @@ UPDATE atlas_etl.stage_runs
 SET status = $2, finished_at = now(), output = $3, failure_category = $4
 WHERE id = $1 AND status = 'running';
 
--- name: FailInterruptedStages :exec
-UPDATE atlas_etl.stage_runs
-SET status = 'failed', finished_at = now(), failure_category = 'interrupted_execution'
-WHERE execution_id = $1 AND attempt < $2 AND status = 'running';
-
--- name: LockProvider :exec
-SELECT pg_advisory_lock(hashtextextended('atlas-provider-' || sqlc.arg(provider_id)::bigint::text, 0));
+-- name: TryLockProvider :one
+SELECT pg_try_advisory_lock(hashtextextended('atlas-provider-' || sqlc.arg(provider_id)::bigint::text, 0))::boolean;
 
 -- name: UnlockProvider :one
 SELECT pg_advisory_unlock(hashtextextended('atlas-provider-' || sqlc.arg(provider_id)::bigint::text, 0));

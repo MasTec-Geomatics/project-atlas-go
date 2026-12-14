@@ -34,6 +34,10 @@ func TestOGRTransformsKnownCRS(t *testing.T) {
 	if err := Transform(ctx, bin, input, "GeoJSON", "", 4096, &output); err != nil {
 		t.Fatal(err)
 	}
+
+	if err := Transform(ctx, bin, input+".missing", "GeoJSON", "", 4096, &output); !errors.Is(err, os.ErrNotExist) || !errors.Is(err, ErrTransform) {
+		t.Errorf("lost filesystem cause: %v", err)
+	}
 	var feature struct {
 		Geometry struct {
 			Coordinates []float64
@@ -73,5 +77,14 @@ func TestOGRKeepsWFSIdentity(t *testing.T) {
 	row, keep, err := stageFeature(bytes.TrimSpace(output.Bytes()), StageOptions{PartitionScope: 1})
 	if err != nil || !keep || !row.SourceFeatureID.Valid || row.SourceFeatureID.String != "places.42" {
 		t.Fatalf("GDAL did not preserve the feature identity: %s %v", output.Bytes(), err)
+	}
+}
+
+func TestTransformDiagnosticIsBoundedAndRedacted(t *testing.T) {
+	var diagnostic gdalDiagnostic
+	data := append([]byte("ERROR 4: provider details must not escape\n"), bytes.Repeat([]byte("x"), 8192)...)
+	n, err := diagnostic.Write(data)
+	if err != nil || n != len(data) || len(diagnostic) > 4096 || diagnostic.code() != " (ERROR 4)" {
+		t.Fatalf("unsafe or incomplete diagnostic: %d bytes copied, %d retained, code %q, %v", n, len(diagnostic), diagnostic.code(), err)
 	}
 }

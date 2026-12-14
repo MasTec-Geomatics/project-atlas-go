@@ -20,3 +20,11 @@ Python main at `f9ecbeffbfdd7888c0f72036a7f2966cd1cf532b` was verified against G
 | PLAN-01 | Python README and ADRs, frontend dependencies | No supporting project/task/map route or operational migration | Project dashboard, tasks, map workflow and delegated QGIS account portal are documented or planned at this revision. | No inherited workflow to migrate. Accepted Go architecture and explicitly requested capabilities remain tracked independently. |
 
 The Python loader remediation documents historical provider failures, including USDA WFS request area limits, ArcGIS pagination errors, incorrect 3DHP internal layer names and missing OSM attributes. The 3DHP migration and OSM configuration changes provide correction evidence. Provider verification and completeness tests remain separate from application contract verification.
+
+## Reference workflow constraints
+
+- Imported source IDs must be positive and below 2^40. Higher IDs belong to the generated Go namespace. Check both publication tables and derived state views for name collisions before import.
+- HTTP retries and shared provider cooldowns cap Retry-After at 48 hours. Redirected requests cannot reuse a strong ETag from a different resource. HEAD responses of 405 or 501 leave version and availability unknown.
+- WFS hits responses must be complete and fit within 1 MiB. Feature responses stream with an 8 MiB XML token read budget. A truncated count response cannot establish empty coverage.
+- The source-check stream closes after a minute without progress. Reconnect to join the durable batch. An inconclusive observation leaves the last verified change visible for the same installation. A verified unchanged result clears that update.
+- A source edit returns the exact revision written, even if another maintainer saves before the response is delivered. Load lists prefer active work. A reconciling load is not cancelable.

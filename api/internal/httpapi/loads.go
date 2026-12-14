@@ -50,8 +50,8 @@ func (s server) ReferenceListLoads(w http.ResponseWriter, r *http.Request) {
 			FederalOnly: run.FederalOnly, Status: run.Status, StartedAt: run.StartedAt.Time,
 			RowsLoaded: int8Value(run.RowCount), ProgressDone: int8Value(run.ProgressDone), ProgressTotal: int8Value(run.ProgressTotal),
 		}
-		if run.Status == "reconciling" {
-			item.Status = "running"
+		if run.SourceVersion.Valid {
+			item.SourceVersion = &run.SourceVersion.String
 		}
 		if run.FinishedAt.Valid {
 			item.FinishedAt = &run.FinishedAt.Time

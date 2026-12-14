@@ -27,15 +27,14 @@ func (q *Queries) AttachJob(ctx context.Context, arg AttachJobParams) error {
 
 const claimExecution = `-- name: ClaimExecution :one
 UPDATE atlas_etl.executions
-SET started_at = COALESCE(started_at, now()), status = 'running', owner_attempt = $1
-WHERE id = $2 AND job_id = $3
-  AND status IN ('queued', 'running') AND owner_attempt < $1
+SET started_at = COALESCE(started_at, now()), status = 'running', owner_attempt = owner_attempt + 1
+WHERE id = $1 AND job_id = $2
+  AND status IN ('queued', 'running')
   AND cancel_requested_at IS NULL
-RETURNING dataset_id, state, federal_only, configuration_snapshot
+RETURNING dataset_id, state, federal_only, configuration_snapshot, owner_attempt
 `
 
 type ClaimExecutionParams struct {
-	Attempt     int32
 	ExecutionID int64
 	JobID       pgtype.Int8
 }
@@ -45,18 +44,29 @@ type ClaimExecutionRow struct {
 	State                 string
 	FederalOnly           bool
 	ConfigurationSnapshot []byte
+	OwnerAttempt          int32
 }
 
 func (q *Queries) ClaimExecution(ctx context.Context, arg ClaimExecutionParams) (ClaimExecutionRow, error) {
-	row := q.db.QueryRow(ctx, claimExecution, arg.Attempt, arg.ExecutionID, arg.JobID)
+	row := q.db.QueryRow(ctx, claimExecution, arg.ExecutionID, arg.JobID)
 	var i ClaimExecutionRow
 	err := row.Scan(
 		&i.DatasetID,
 		&i.State,
 		&i.FederalOnly,
 		&i.ConfigurationSnapshot,
+		&i.OwnerAttempt,
 	)
 	return i, err
+}
+
+const clearStagedFeatures = `-- name: ClearStagedFeatures :exec
+DELETE FROM atlas_etl.staged_features WHERE execution_id = $1
+`
+
+func (q *Queries) ClearStagedFeatures(ctx context.Context, executionID int64) error {
+	_, err := q.db.Exec(ctx, clearStagedFeatures, executionID)
+	return err
 }
 
 const datasetByName = `-- name: DatasetByName :one
@@ -73,6 +83,23 @@ func (q *Queries) DatasetByName(ctx context.Context, arg DatasetByNameParams) (i
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const finishOpenStages = `-- name: FinishOpenStages :exec
+UPDATE atlas_etl.stage_runs
+SET status = $2, failure_category = $3, finished_at = now()
+WHERE execution_id = $1 AND status = 'running'
+`
+
+type FinishOpenStagesParams struct {
+	ExecutionID     int64
+	Status          string
+	FailureCategory pgtype.Text
+}
+
+func (q *Queries) FinishOpenStages(ctx context.Context, arg FinishOpenStagesParams) error {
+	_, err := q.db.Exec(ctx, finishOpenStages, arg.ExecutionID, arg.Status, arg.FailureCategory)
+	return err
 }
 
 const finishOwnedExecution = `-- name: FinishOwnedExecution :exec
@@ -101,21 +128,15 @@ func (q *Queries) FinishOwnedExecution(ctx context.Context, arg FinishOwnedExecu
 	return err
 }
 
-const finishReconciledStages = `-- name: FinishReconciledStages :exec
-UPDATE atlas_etl.stage_runs
-SET status = $2, failure_category = $3, finished_at = now()
-WHERE execution_id = $1 AND status = 'running'
+const hasPublication = `-- name: HasPublication :one
+SELECT EXISTS (SELECT 1 FROM atlas_etl.publications WHERE execution_id = $1)
 `
 
-type FinishReconciledStagesParams struct {
-	ExecutionID     int64
-	Status          string
-	FailureCategory pgtype.Text
-}
-
-func (q *Queries) FinishReconciledStages(ctx context.Context, arg FinishReconciledStagesParams) error {
-	_, err := q.db.Exec(ctx, finishReconciledStages, arg.ExecutionID, arg.Status, arg.FailureCategory)
-	return err
+func (q *Queries) HasPublication(ctx context.Context, executionID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPublication, executionID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const insertExecution = `-- name: InsertExecution :one
@@ -180,7 +201,7 @@ func (q *Queries) InspectExecution(ctx context.Context, id int64) (InspectExecut
 }
 
 const lockExecution = `-- name: LockExecution :one
-SELECT status, job_id FROM atlas_etl.executions WHERE id = $1 FOR UPDATE
+SELECT status, job_id FROM atlas_etl.executions WHERE id = $1 FOR NO KEY UPDATE
 `
 
 type LockExecutionRow struct {
@@ -200,7 +221,7 @@ SELECT (cancel_requested_at IS NOT NULL)::boolean AS cancellation_requested
 FROM atlas_etl.executions
 WHERE id = $1 AND job_id = $2
   AND status = 'running' AND owner_attempt = $3
-FOR UPDATE
+FOR NO KEY UPDATE
 `
 
 type LockOwnedExecutionParams struct {
@@ -228,23 +249,25 @@ func (q *Queries) MarkCanceled(ctx context.Context, id int64) error {
 	return err
 }
 
-const markUnclaimedCanceled = `-- name: MarkUnclaimedCanceled :exec
+const markUnclaimedCanceled = `-- name: MarkUnclaimedCanceled :execrows
 UPDATE atlas_etl.executions
 SET status = 'canceled', finished_at = now()
 WHERE id = $1 AND job_id = $2
-  AND status IN ('queued','running') AND owner_attempt < $3
+  AND status IN ('queued','running')
   AND cancel_requested_at IS NOT NULL
 `
 
 type MarkUnclaimedCanceledParams struct {
 	ExecutionID int64
 	JobID       pgtype.Int8
-	Attempt     int32
 }
 
-func (q *Queries) MarkUnclaimedCanceled(ctx context.Context, arg MarkUnclaimedCanceledParams) error {
-	_, err := q.db.Exec(ctx, markUnclaimedCanceled, arg.ExecutionID, arg.JobID, arg.Attempt)
-	return err
+func (q *Queries) MarkUnclaimedCanceled(ctx context.Context, arg MarkUnclaimedCanceledParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markUnclaimedCanceled, arg.ExecutionID, arg.JobID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const recentExecutions = `-- name: RecentExecutions :many
@@ -253,16 +276,21 @@ SELECT DISTINCT ON (d.publication_schema, d.publication_table, e.state, e.federa
        COALESCE(s.stage, '')::text AS current_stage,
        s.progress_done, s.progress_total, p.row_count, e.failure_category,
        COALESCE(e.started_at, e.created_at)::timestamptz AS started_at,
-       e.finished_at
+       e.finished_at, c.strong_etag AS source_version
 FROM atlas_etl.executions e
 JOIN atlas_etl.datasets d ON d.id=e.dataset_id
 LEFT JOIN atlas_etl.publications p ON p.execution_id=e.id
+LEFT JOIN atlas_etl.artifact_checkpoints c ON c.execution_id=p.execution_id
+    AND e.status='succeeded' AND c.source_part=''
+    AND (SELECT count(*) FROM atlas_etl.execution_sources es WHERE es.execution_id=e.id)=1
+    AND (SELECT count(*) FROM atlas_etl.artifact_checkpoints ac WHERE ac.execution_id=e.id)=1
 LEFT JOIN LATERAL (
     SELECT stage, progress_done, progress_total FROM atlas_etl.stage_runs
     WHERE execution_id=e.id AND attempt=e.owner_attempt AND status='running'
     ORDER BY id DESC LIMIT 1
 ) s ON e.status='running'
-ORDER BY d.publication_schema, d.publication_table, e.state, e.federal_only, e.created_at DESC, e.id DESC
+ORDER BY d.publication_schema, d.publication_table, e.state, e.federal_only,
+         (e.status IN ('queued','running','reconciling')) DESC, e.id DESC
 `
 
 type RecentExecutionsRow struct {
@@ -279,6 +307,7 @@ type RecentExecutionsRow struct {
 	FailureCategory   pgtype.Text
 	StartedAt         pgtype.Timestamptz
 	FinishedAt        pgtype.Timestamptz
+	SourceVersion     pgtype.Text
 }
 
 func (q *Queries) RecentExecutions(ctx context.Context) ([]RecentExecutionsRow, error) {
@@ -304,6 +333,7 @@ func (q *Queries) RecentExecutions(ctx context.Context) ([]RecentExecutionsRow, 
 			&i.FailureCategory,
 			&i.StartedAt,
 			&i.FinishedAt,
+			&i.SourceVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -318,7 +348,7 @@ func (q *Queries) RecentExecutions(ctx context.Context) ([]RecentExecutionsRow, 
 const reconcileExecution = `-- name: ReconcileExecution :execrows
 UPDATE atlas_etl.executions
 SET status = $3, failure_category = $4,
-    finished_at = CASE WHEN $3 IN ('failed','canceled') THEN now() ELSE NULL END
+    finished_at = now()
 WHERE id = $1 AND job_id = $2 AND status IN ('queued','running','reconciling')
 `
 

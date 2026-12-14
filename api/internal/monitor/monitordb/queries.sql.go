@@ -37,16 +37,18 @@ func (q *Queries) AdvanceCheckSchedule(ctx context.Context, intervalSeconds int6
 }
 
 const attachBatchJob = `-- name: AttachBatchJob :exec
-UPDATE atlas_etl.source_check_batches SET job_id=$2 WHERE id=$1
+UPDATE atlas_etl.source_check_batches SET job_id=$2,
+    total=(SELECT count(*)::integer FROM atlas_etl.source_check_targets WHERE batch_id=$1)
+WHERE id=$1
 `
 
 type AttachBatchJobParams struct {
-	ID    int64
-	JobID pgtype.Int8
+	BatchID int64
+	JobID   pgtype.Int8
 }
 
 func (q *Queries) AttachBatchJob(ctx context.Context, arg AttachBatchJobParams) error {
-	_, err := q.db.Exec(ctx, attachBatchJob, arg.ID, arg.JobID)
+	_, err := q.db.Exec(ctx, attachBatchJob, arg.BatchID, arg.JobID)
 	return err
 }
 
@@ -230,7 +232,10 @@ func (q *Queries) LastCompletedCheck(ctx context.Context) (pgtype.Timestamptz, e
 }
 
 const latestObservation = `-- name: LatestObservation :one
-SELECT checked_at,availability,version_state,failure_category
+SELECT checked_at,availability,version_state,failure_category,
+       (COALESCE((SELECT v.version_state FROM atlas_etl.source_observations v
+                  WHERE v.execution_id=$1 AND v.version_state <> 'unknown'
+                  ORDER BY v.id DESC LIMIT 1), 'unknown') = 'changed')::boolean AS update_available
 FROM atlas_etl.source_observations WHERE execution_id=$1 ORDER BY id DESC LIMIT 1
 `
 
@@ -239,6 +244,7 @@ type LatestObservationRow struct {
 	Availability    string
 	VersionState    string
 	FailureCategory pgtype.Text
+	UpdateAvailable bool
 }
 
 func (q *Queries) LatestObservation(ctx context.Context, executionID int64) (LatestObservationRow, error) {
@@ -249,6 +255,7 @@ func (q *Queries) LatestObservation(ctx context.Context, executionID int64) (Lat
 		&i.Availability,
 		&i.VersionState,
 		&i.FailureCategory,
+		&i.UpdateAvailable,
 	)
 	return i, err
 }

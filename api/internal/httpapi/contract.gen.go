@@ -20,32 +20,6 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// Defines values for SourcesCheckEventStage.
-const (
-	Checking SourcesCheckEventStage = "checking"
-	Done     SourcesCheckEventStage = "done"
-	Failed   SourcesCheckEventStage = "failed"
-)
-
-// Valid indicates whether the value is a known member of the SourcesCheckEventStage enum.
-func (e SourcesCheckEventStage) Valid() bool {
-	switch e {
-	case Checking:
-		return true
-	case Done:
-		return true
-	case Failed:
-		return true
-	default:
-		return false
-	}
-}
-
-// HTTPValidationError defines model for HTTPValidationError.
-type HTTPValidationError struct {
-	Detail *[]ValidationError `json:"detail,omitempty"`
-}
-
 // LayerRead A layer, with the names the admin page shows.
 //
 // Attributes:
@@ -70,14 +44,14 @@ type LayerRead struct {
 //	layer: Layer name, such as ``hydro.wetlands``.
 //	state: Two-letter state code, such as ``TX``.
 //	federal_only: Whether the load left out the state's own sources.
-//	status: ``queued``, ``running``, ``succeeded``, ``failed``, or ``canceled``.
+//	status: ``queued``, ``running``, ``reconciling``, ``succeeded``, ``failed``, or ``canceled``.
 //	stage: While running: ``downloading``, ``unzipping``, ``copying``, or ``swapping``.
 //	progress_done: How far along the stage is: bytes while downloading or unzipping,
 //	    percent while copying.
 //	progress_total: The stage's total, in the same units. Empty while downloading
 //	    when the source doesn't say the file's size, and while swapping.
 //	rows_loaded: Rows in the layer for the state after the load, once it succeeded.
-//	source_version: The source's version or last-updated date, once it succeeded.
+//	source_version: Strong ETag for a successful load with a single comparable checkpoint, otherwise null.
 //	error: Why the load failed.
 //	started_at: When the load started, or when it was asked for while it's queued.
 //	finished_at: When the load ended, or ``None`` while it's running.
@@ -94,7 +68,9 @@ type LoadRead struct {
 	Stage         *string    `json:"stage"`
 	StartedAt     time.Time  `json:"started_at"`
 	State         string     `json:"state"`
-	Status        string     `json:"status"`
+
+	// Status Reconciling loads are pending operator recovery and cannot be cancelled.
+	Status string `json:"status"`
 }
 
 // LoadRequest One layer and state to load, one checked box on the admin page.
@@ -109,6 +85,11 @@ type LoadRequest struct {
 	FederalOnly *bool  `json:"federal_only,omitempty"`
 	Layer       string `json:"layer"`
 	State       string `json:"state"`
+}
+
+// LoadValidationError defines model for LoadValidationError.
+type LoadValidationError struct {
+	Detail []string `json:"detail"`
 }
 
 // LoadsStarted Response when loads have been started.
@@ -226,20 +207,20 @@ type SourceRead struct {
 //	is_enabled: Whether loads use this source.
 //	is_heavy: Whether loads using this source count toward the heavy load limit.
 type SourceUpdate struct {
-	AccessType  *string              `json:"access_type"`
-	Attribution *string              `json:"attribution"`
-	ClipToState *bool                `json:"clip_to_state"`
-	DownloadUrl *string              `json:"download_url"`
-	FileName    *string              `json:"file_name"`
-	Format      *string              `json:"format"`
-	IsEnabled   *bool                `json:"is_enabled"`
-	IsHeavy     *bool                `json:"is_heavy,omitempty"`
-	Keep        *map[string][]string `json:"keep"`
-	License     *string              `json:"license"`
+	AccessType  *string         `json:"access_type,omitempty"`
+	Attribution json.RawMessage `json:"attribution,omitempty"`
+	ClipToState *bool           `json:"clip_to_state,omitempty"`
+	DownloadUrl *string         `json:"download_url,omitempty"`
+	FileName    json.RawMessage `json:"file_name,omitempty"`
+	Format      *string         `json:"format,omitempty"`
+	IsEnabled   *bool           `json:"is_enabled,omitempty"`
+	IsHeavy     *bool           `json:"is_heavy,omitempty"`
+	Keep        json.RawMessage `json:"keep,omitempty"`
+	License     json.RawMessage `json:"license,omitempty"`
 
 	// RevisionId Active revision when the source was read. Send this unchanged when saving edits.
-	RevisionId  *int64  `json:"revision_id,omitempty"`
-	SourceLayer *string `json:"source_layer"`
+	RevisionId  *int64          `json:"revision_id,omitempty"`
+	SourceLayer json.RawMessage `json:"source_layer,omitempty"`
 }
 
 // SourceUpdateRead A loaded layer whose last change check found a newer file or an error.
@@ -260,30 +241,10 @@ type SourceUpdateRead struct {
 	State       string     `json:"state"`
 }
 
-// SourcesCheckEvent One line of a change check's streamed answer.
-//
-// The lines come in order: “checking“ before each loaded layer and state is checked,
-// then “done“ with how many were checked, or “failed“ with the reason.
-//
-// Attributes:
-//
-//	stage: ``checking``, ``done``, or ``failed``.
-//	checked: How many layers and states are checked so far.
-//	total: How many layers and states there are to check.
-//	layer: The layer being checked, while checking.
-//	state: The state being checked, while checking.
-//	error: Why the check couldn't finish, when failed.
-type SourcesCheckEvent struct {
-	Checked *int                   `json:"checked"`
-	Error   *string                `json:"error"`
-	Layer   *string                `json:"layer"`
-	Stage   SourcesCheckEventStage `json:"stage"`
-	State   *string                `json:"state"`
-	Total   *int                   `json:"total"`
+// SourceValidationError defines model for SourceValidationError.
+type SourceValidationError struct {
+	Detail string `json:"detail"`
 }
-
-// SourcesCheckEventStage defines model for SourcesCheckEvent.Stage.
-type SourcesCheckEventStage string
 
 // StateRead A state, searchable by code or full name.
 //
@@ -294,26 +255,6 @@ type SourcesCheckEventStage string
 type StateRead struct {
 	Code string `json:"code"`
 	Name string `json:"name"`
-}
-
-// ValidationError defines model for ValidationError.
-type ValidationError struct {
-	Ctx   *map[string]any            `json:"ctx,omitempty"`
-	Input any                        `json:"input,omitempty"`
-	Loc   []ValidationError_Loc_Item `json:"loc"`
-	Msg   string                     `json:"msg"`
-	Type  string                     `json:"type"`
-}
-
-// ValidationErrorLoc0 defines model for ValidationError.Loc.0.
-type ValidationErrorLoc0 = string
-
-// ValidationErrorLoc1 defines model for ValidationError.Loc.1.
-type ValidationErrorLoc1 = int
-
-// ValidationError_Loc_Item defines model for ValidationError.loc.Item.
-type ValidationError_Loc_Item struct {
-	union json.RawMessage
 }
 
 // ReferenceStartLoadsJSONBody defines body for ReferenceStartLoads for application/json ContentType.
@@ -327,96 +268,6 @@ type ReferenceCreateSourceJSONRequestBody = SourceCreate
 
 // ReferenceUpdateSourceJSONRequestBody defines body for ReferenceUpdateSource for application/json ContentType.
 type ReferenceUpdateSourceJSONRequestBody = SourceUpdate
-
-// AsValidationErrorLoc0 returns the union data inside the ValidationError_Loc_Item as a ValidationErrorLoc0
-func (t ValidationError_Loc_Item) AsValidationErrorLoc0() (ValidationErrorLoc0, error) {
-	var body ValidationErrorLoc0
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromValidationErrorLoc0 overwrites any union data inside the ValidationError_Loc_Item as the provided ValidationErrorLoc0
-func (t *ValidationError_Loc_Item) FromValidationErrorLoc0(v ValidationErrorLoc0) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeValidationErrorLoc0 performs a merge with any union data inside the ValidationError_Loc_Item, using the provided ValidationErrorLoc0
-func (t *ValidationError_Loc_Item) MergeValidationErrorLoc0(v ValidationErrorLoc0) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsValidationErrorLoc1 returns the union data inside the ValidationError_Loc_Item as a ValidationErrorLoc1
-func (t ValidationError_Loc_Item) AsValidationErrorLoc1() (ValidationErrorLoc1, error) {
-	var body ValidationErrorLoc1
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromValidationErrorLoc1 overwrites any union data inside the ValidationError_Loc_Item as the provided ValidationErrorLoc1
-func (t *ValidationError_Loc_Item) FromValidationErrorLoc1(v ValidationErrorLoc1) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeValidationErrorLoc1 performs a merge with any union data inside the ValidationError_Loc_Item, using the provided ValidationErrorLoc1
-func (t *ValidationError_Loc_Item) MergeValidationErrorLoc1(v ValidationErrorLoc1) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// UnmarshalText sets the union from the text of a path, query, header or cookie
-// parameter, which carries no JSON type.
-// Text that is exactly a JSON integer, with nothing around it, is taken as one; anything else is a string.
-func (t *ValidationError_Loc_Item) UnmarshalText(text []byte) error {
-	var value any
-	decoder := json.NewDecoder(bytes.NewReader(text))
-	decoder.UseNumber()
-	if len(bytes.TrimSpace(text)) == len(text) && json.Valid(text) && decoder.Decode(&value) == nil {
-		if number, ok := value.(json.Number); ok {
-			if _, err := number.Int64(); err == nil {
-				t.union = json.RawMessage(number.String())
-				return nil
-			}
-		}
-	}
-	b, err := runtime.JSONMarshal(string(text))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
-}
-
-// Bind implements runtime.Binder, which binds exploded query parameters; see UnmarshalText.
-func (t *ValidationError_Loc_Item) Bind(src string) error {
-	return t.UnmarshalText([]byte(src))
-}
-
-func (t ValidationError_Loc_Item) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *ValidationError_Loc_Item) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -867,90 +718,87 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

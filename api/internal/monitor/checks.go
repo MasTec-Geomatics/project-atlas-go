@@ -88,7 +88,7 @@ func (c *Checks) submitTx(ctx context.Context, tx pgx.Tx, actor string) (int64, 
 	if err != nil {
 		return 0, err
 	}
-	if err := q.AttachBatchJob(ctx, monitordb.AttachBatchJobParams{ID: id, JobID: pgtype.Int8{Int64: job.Job.ID, Valid: true}}); err != nil {
+	if err := q.AttachBatchJob(ctx, monitordb.AttachBatchJobParams{BatchID: id, JobID: pgtype.Int8{Int64: job.Job.ID, Valid: true}}); err != nil {
 		return 0, err
 	}
 	return id, nil
@@ -187,12 +187,16 @@ func (c *Checks) Summary(ctx context.Context) (Summary, error) {
 		if err != nil {
 			return Summary{}, err
 		}
-		if !compatible || measurement.VersionState == "unknown" && !measurement.FailureCategory.Valid {
+		if !compatible {
 			summary.Unchecked++
 			continue
 		}
-		summary.Checked++
-		if measurement.VersionState == "changed" || measurement.FailureCategory.Valid {
+		if measurement.VersionState == "unknown" && !measurement.FailureCategory.Valid {
+			summary.Unchecked++
+		} else {
+			summary.Checked++
+		}
+		if measurement.UpdateAvailable || measurement.FailureCategory.Valid {
 			update := Update{
 				Layer: target.PublicationSchema + "." + target.PublicationTable,
 				State: target.State, FederalOnly: target.FederalOnly, PublishedAt: target.PublishedAt.Time,
@@ -247,7 +251,13 @@ type worker struct {
 	logger  *slog.Logger
 }
 
-func (w *worker) Work(ctx context.Context, job *river.Job[checkJob]) error {
+func (w *worker) Work(ctx context.Context, job *river.Job[checkJob]) (result error) {
+	// River distinguishes shutdown cancellation from a failed attempt.
+	defer func() {
+		if result != nil && errors.Is(ctx.Err(), context.Canceled) {
+			result = context.Canceled
+		}
+	}()
 	ctx, span := otel.Tracer("atlas/monitor").Start(ctx, "reference.check_sources")
 	defer span.End()
 	batchID := job.Args.BatchID
@@ -367,6 +377,9 @@ func (w *worker) probe(ctx context.Context, target monitordb.PendingTargetsRow, 
 		var failure *acquisition.Failure
 		category := "provider_check_failed"
 		if errors.As(err, &failure) {
+			if failure.Kind == acquisition.UnsupportedProbe {
+				return monitordb.RecordObservationParams{}, false, nil
+			}
 			category = string(failure.Kind)
 		}
 		return monitordb.RecordObservationParams{

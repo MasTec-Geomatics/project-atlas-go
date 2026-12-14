@@ -96,13 +96,37 @@ func (c Config) Validate() error {
 	return c.validateTemplates()
 }
 
+func (c Config) RequiresCounty() bool {
+	for _, value := range []string{c.Endpoint, c.ArchiveMember, c.Layer} {
+		if strings.Contains(value, "{county}") {
+			return true
+		}
+	}
+	for _, values := range c.Keep {
+		for _, value := range values {
+			if strings.Contains(value, "{county}") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func ValidArcGISPath(path string) bool {
+	return strings.HasSuffix(strings.TrimRight(path, "/"), "/query")
+}
+
 func (c Config) validateTemplates() error {
 	authority, _, _ := strings.Cut(strings.TrimPrefix(c.Endpoint, "https://"), "/")
 	authority, _, _ = strings.Cut(authority, "?")
 	if strings.ContainsAny(authority, "{}") {
 		return errors.New("endpoint templates must not appear in the hostname")
 	}
-	fixture, err := c.resolve("TX", "48", "201")
+	county := ""
+	if c.Adapter == GoAnywhere {
+		county = "201"
+	}
+	fixture, err := c.resolve("TX", "48", county)
 	if err != nil {
 		return err
 	}
@@ -113,6 +137,9 @@ func (c Config) validateTemplates() error {
 	}
 	if _, err := netip.ParseAddr(u.Hostname()); err == nil {
 		return errors.New("endpoint must use a provider hostname")
+	}
+	if c.Adapter == ArcGIS && !ValidArcGISPath(u.Path) {
+		return errors.New("ArcGIS endpoint must end in /query")
 	}
 	parameters, err := url.ParseQuery(u.RawQuery)
 	if err != nil {

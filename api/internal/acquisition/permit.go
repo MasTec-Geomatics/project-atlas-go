@@ -2,6 +2,7 @@ package acquisition
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"sync"
@@ -10,7 +11,7 @@ import (
 
 // Permit holds a provider slot until the response body is closed. Cooldown is
 // shared with other processes when the provider requests a delayed retry.
-type Permit func(context.Context) (release func(time.Duration), err error)
+type Permit func(context.Context) (release func(time.Duration) error, err error)
 
 func (h *HTTP) WithPermit(permit Permit) *HTTP {
 	client := *h.client
@@ -30,14 +31,18 @@ func (t permittedTransport) RoundTrip(request *http.Request) (*http.Response, er
 	}
 	response, err := t.next.RoundTrip(request)
 	if err != nil {
-		release(0)
-		return nil, err
+		return nil, errors.Join(release(0), err)
 	}
-	var cooldown time.Duration
-	if response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusServiceUnavailable {
-		cooldown = retryAfter(response.Header.Get("Retry-After"), time.Now())
-	}
-	response.Body = &permittedBody{ReadCloser: response.Body, release: release, cooldown: cooldown}
+	cooldown := classifyStatus(response.StatusCode, response.Header.Get("Retry-After")).RetryAfter
+	// ArcGIS may encode a provider failure in a successful HTTP response.
+	// Client timeouts wrap the body, so carry its cooldown via the request.
+	extra, _ := request.Context().Value(providerDelayKey{}).(*time.Duration)
+	response.Body = &permittedBody{ReadCloser: response.Body, release: func() error {
+		if extra != nil {
+			cooldown = max(cooldown, *extra)
+		}
+		return release(cooldown)
+	}}
 	return response, nil
 }
 
@@ -47,18 +52,36 @@ func (t permittedTransport) CloseIdleConnections() {
 	}
 }
 
+type providerDelayKey struct{}
+
 type permittedBody struct {
 	io.ReadCloser
-	once     sync.Once
-	release  func(time.Duration)
-	cooldown time.Duration
+	once    sync.Once
+	release func() error
 }
 
 func (b *permittedBody) Close() error {
 	var err error
 	b.once.Do(func() {
-		err = b.ReadCloser.Close()
-		b.release(b.cooldown)
+		err = errors.Join(b.ReadCloser.Close(), b.release())
 	})
 	return err
+}
+
+func closeResponse(body io.Closer, failure **Failure) {
+	err := body.Close()
+	if err == nil {
+		return
+	}
+	var provider *Failure
+	if errors.As(err, &provider) {
+		// A failed shared write must not shorten this caller's backoff.
+		result := *provider
+		if prior := *failure; prior != nil {
+			result.RetryAfter = max(result.RetryAfter, prior.RetryAfter)
+		}
+		*failure = &result
+	} else if *failure == nil {
+		*failure = &Failure{Kind: NetworkFailure, Retryable: true}
+	}
 }

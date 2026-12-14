@@ -37,8 +37,17 @@ function parse(raw: string | null): DateSettings {
     const saved: unknown = JSON.parse(raw);
     if (typeof saved !== "object" || saved === null) return DEFAULT_DATE_SETTINGS;
     const { timeZone, style } = saved as Partial<Record<keyof DateSettings, unknown>>;
+    let zone = DEFAULT_DATE_SETTINGS.timeZone;
+    if (typeof timeZone === "string" && timeZone !== "local") {
+      try {
+        new Intl.DateTimeFormat(undefined, { timeZone });
+        zone = timeZone;
+      } catch {
+        // Retain the valid style even if this browser cannot use the saved zone.
+      }
+    }
     return {
-      timeZone: typeof timeZone === "string" ? timeZone : DEFAULT_DATE_SETTINGS.timeZone,
+      timeZone: zone,
       style: style === "relative" || style === "full" ? style : DEFAULT_DATE_SETTINGS.style,
     };
   } catch {
@@ -62,7 +71,9 @@ function subscribe(listener: () => void): () => void {
  */
 export function saveDateSettings(settings: DateSettings): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    const raw = JSON.stringify(settings);
+    localStorage.setItem(STORAGE_KEY, raw);
+    cached = { raw, settings };
   } catch {
     // Storage can be off, such as in a private window; the setting then lasts until reload.
     cached = { raw: readRaw(), settings };

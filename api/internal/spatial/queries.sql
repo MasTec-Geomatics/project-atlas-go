@@ -17,3 +17,8 @@ VALUES ($1, $2, $3, $4);
 
 -- name: ClearStagedExecution :exec
 DELETE FROM atlas_etl.staged_features WHERE execution_id = $1 AND attempt = $2;
+
+-- name: LockStagingOwner :one
+SELECT id FROM atlas_etl.executions
+WHERE id = $1 AND owner_attempt = $2 AND status='running' AND cancel_requested_at IS NULL
+FOR SHARE;

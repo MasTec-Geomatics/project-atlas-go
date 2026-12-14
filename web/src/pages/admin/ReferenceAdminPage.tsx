@@ -55,11 +55,13 @@ type BoxState = LoadRead | "waiting" | undefined;
 /** Called with the run ids of the loads to cancel, to ask before canceling them. */
 type AskToCancel = (runIds: number[]) => void;
 
-/**
- * Whether a load is still queued or running, so it can be canceled.
- */
-function isActive(load: LoadRead | undefined): load is LoadRead {
+function canCancel(load: LoadRead | undefined): load is LoadRead {
   return load?.status === "queued" || load?.status === "running";
+}
+
+// Keep polling while the worker reconciles a load, even though cancellation is closed.
+function isActive(load: LoadRead | undefined): load is LoadRead {
+  return load?.status === "reconciling" || canCancel(load);
 }
 
 /**
@@ -193,6 +195,8 @@ function LoadStatus({ load, label, name, askToCancel }: LoadStatusProps) {
     );
   }
 
+  if (load.status === "reconciling") return <Text size="sm">Reconciling</Text>;
+
   if (load.status === "running") {
     const percent = percentDone(load.progress_done, load.progress_total);
     const text = stageText(load.stage, load.progress_done, load.progress_total);
@@ -261,7 +265,9 @@ function AllStatesStatus({ boxes, label, name, askToCancel }: AllStatesStatusPro
 
   const done = shown.filter(([, box]) => box !== "waiting" && !isActive(box));
   if (done.length < shown.length) {
-    const active = shown.flatMap(([, box]) => (box !== "waiting" && isActive(box) ? [box.id] : []));
+    const active = shown.flatMap(([, box]) =>
+      box !== "waiting" && canCancel(box) ? [box.id] : [],
+    );
     return (
       <Stack gap={4}>
         <Progress
@@ -542,11 +548,12 @@ export function ReferenceAdminPage() {
     startLoads.mutate(
       { data },
       {
-        onSuccess: async () => {
+        onSuccess: () => {
           setFollowed((current) => new Map([...current, ...before]));
           setSelected(new Set());
-          await queryClient.invalidateQueries({ queryKey: getReferenceListLoadsQueryKey() });
         },
+        onSettled: () =>
+          queryClient.invalidateQueries({ queryKey: getReferenceListLoadsQueryKey() }),
       },
     );
   }
@@ -556,7 +563,7 @@ export function ReferenceAdminPage() {
   }
 
   // Every load on the page that's still waiting or running, for Cancel all.
-  const activeIds = runningLoads.map((load) => load.id);
+  const activeIds = runningLoads.filter(canCancel).map((load) => load.id);
 
   /**
    * Cancel the loads the dialog asked about, then close it and show their new status.
@@ -673,7 +680,7 @@ export function ReferenceAdminPage() {
           )}
 
           {startLoads.isError && (
-            <Alert color="var(--color-rust)" title="The loads didn't start">
+            <Alert color="var(--color-rust)" title="Could not confirm that the loads started">
               <List>
                 {errorMessages(startLoads.error).map((message) => (
                   <List.Item key={message}>{message}</List.Item>

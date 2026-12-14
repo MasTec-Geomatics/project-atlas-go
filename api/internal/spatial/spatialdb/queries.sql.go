@@ -74,6 +74,24 @@ func (q *Queries) InsertPublication(ctx context.Context, arg InsertPublicationPa
 	return err
 }
 
+const lockStagingOwner = `-- name: LockStagingOwner :one
+SELECT id FROM atlas_etl.executions
+WHERE id = $1 AND owner_attempt = $2 AND status='running' AND cancel_requested_at IS NULL
+FOR SHARE
+`
+
+type LockStagingOwnerParams struct {
+	ID           int64
+	OwnerAttempt int32
+}
+
+func (q *Queries) LockStagingOwner(ctx context.Context, arg LockStagingOwnerParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockStagingOwner, arg.ID, arg.OwnerAttempt)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const publicationTarget = `-- name: PublicationTarget :one
 SELECT d.id, d.publication_schema, d.publication_table, e.state
 FROM atlas_etl.executions e JOIN atlas_etl.datasets d ON d.id = e.dataset_id

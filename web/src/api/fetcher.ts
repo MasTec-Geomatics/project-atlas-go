@@ -10,7 +10,7 @@ interface ApiErrorDetails {
   status: number;
   /** Response body: parsed JSON, plain text, or `null` when there was none. */
   body: unknown;
-  /** The original error, when no response arrived. */
+  /** The original error when the request or body read failed. */
   cause?: unknown;
 }
 
@@ -90,7 +90,7 @@ export async function atlasFetch(url: string, options: RequestInit): Promise<Res
 /**
  * Fetch function used by every generated API call.
  *
- * Returns the same `{ data, status, headers }` shape Orval generates. Throws an
+ * Returns Orval’s response shape, including the unconsumed stream for NDJSON. Throws an
  * `ApiError` when the response is not 2xx or no response arrives, so TanStack
  * Query puts the query or mutation into its error state. A cancelled request's
  * abort error is rethrown unchanged, so TanStack Query handles it as a cancel.
@@ -100,7 +100,13 @@ export const customFetch = async <T>(url: string, options: RequestInit): Promise
 
   let response: Response;
   try {
-    response = await atlasFetch(url, options);
+    // Orval serializes JSON bodies. Apply the default after constructing
+    // Headers to retain repeated tuples and case-insensitive overrides.
+    const headers = new Headers(options.headers);
+    if (typeof options.body === "string" && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+    response = await atlasFetch(url, { ...options, headers });
   } catch (error) {
     if (options.signal?.aborted) {
       throw error;
@@ -108,7 +114,21 @@ export const customFetch = async <T>(url: string, options: RequestInit): Promise
     throw new ApiError({ method, url, status: 0, body: null, cause: error });
   }
 
-  const text = [204, 205, 304].includes(response.status) ? "" : await response.text();
+  if (
+    response.ok &&
+    response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ===
+      "application/x-ndjson"
+  ) {
+    return { stream: response, status: response.status, headers: response.headers } as T;
+  }
+  let text: string;
+  try {
+    text = [204, 205, 304].includes(response.status) ? "" : await response.text();
+  } catch (cause) {
+    if (options.signal?.aborted || (cause instanceof DOMException && cause.name === "AbortError"))
+      throw cause;
+    throw new ApiError({ method, url, status: response.status, body: null, cause });
+  }
   const body = parseBody(text);
 
   if (!response.ok) {

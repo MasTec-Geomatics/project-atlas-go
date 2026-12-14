@@ -1,16 +1,20 @@
 package acquisition
 
 import (
+	"archive/zip"
 	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"sync/atomic"
 	"testing"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
 )
 
 func TestShareFollowsSessionAndExactFileSelection(t *testing.T) {
+	var invalid atomic.Bool
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /link/fixture", func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "share_session", Value: "fixture", Path: "/"})
@@ -37,8 +41,24 @@ func TestShareFollowsSessionAndExactFileSelection(t *testing.T) {
 		if r.Form.Get(viewState) != "second" || r.Form.Get("fileTable:12:j_id_2f") == "" {
 			t.Errorf("download used the wrong row or stale view state: %v", r.Form)
 		}
-		w.Header().Set("Content-Type", "application/zip")
-		_, _ = fmt.Fprint(w, "PK has fixture bytes")
+		if invalid.Load() {
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = fmt.Fprint(w, "download temporarily unavailable")
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		archive := zip.NewWriter(w)
+		file, err := archive.Create("well201.shp")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if _, err := fmt.Fprint(file, "fixture"); err != nil {
+			t.Error(err)
+		}
+		if err := archive.Close(); err != nil {
+			t.Error(err)
+		}
 	})
 	provider := httptest.NewServer(mux)
 	defer provider.Close()
@@ -49,10 +69,29 @@ func TestShareFollowsSessionAndExactFileSelection(t *testing.T) {
 	}
 	defer func() { _ = store.Close() }()
 	result, err := client.AcquireShare(context.Background(), provider.URL+"/link/fixture", "well201.zip", store)
-	if err != nil || result.Artifact.Size != 20 {
+	if err != nil || result.Artifact.Size < 20 {
 		t.Fatalf("download from share failed: %+v %v", result, err)
+	}
+	invalid.Store(true)
+	if _, err := client.AcquireShare(t.Context(), provider.URL+"/link/fixture", "well201.zip", store); err == nil {
+		t.Fatal("non-ZIP provider error accepted")
 	}
 	if _, err := client.AcquireShare(context.Background(), provider.URL+"/link/fixture", "well203.zip", store); err == nil {
 		t.Fatal("share accepted a missing file")
+	}
+}
+
+func TestShareDefaultPort(t *testing.T) {
+	origin, _ := url.Parse("https://data.example.org/share")
+	for _, tc := range []struct {
+		url     string
+		allowed bool
+	}{
+		{"https://DATA.example.org:443/files", true}, {"https://data.example.org:8443/files", false}, {"https://elsewhere.example.org/files", false},
+	} {
+		target, _ := url.Parse(tc.url)
+		if sameOrigin(origin, target) != tc.allowed {
+			t.Errorf("sameOrigin %s", tc.url)
+		}
 	}
 }

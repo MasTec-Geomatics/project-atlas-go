@@ -13,6 +13,7 @@ import (
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/acquisition"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/database"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor"
@@ -177,12 +178,14 @@ func reconcile(ctx context.Context, store *execution.Store, checks *monitor.Chec
 	for {
 		check, cancel := context.WithTimeout(ctx, 20*time.Second)
 		if err := store.Reconcile(check); err != nil && ctx.Err() == nil {
-			logger.WarnContext(ctx, "reference_reconciliation_failed")
-		}
-		if err := checks.Schedule(check, checkInterval); err != nil && ctx.Err() == nil {
-			logger.WarnContext(ctx, "schedule_source_checks_failed")
+			logger.WarnContext(ctx, "reference_reconciliation_failed", "cause", database.FailureKind(err))
 		}
 		cancel()
+		schedule, stop := context.WithTimeout(ctx, 20*time.Second)
+		if err := checks.Schedule(schedule, checkInterval); err != nil && ctx.Err() == nil {
+			logger.WarnContext(ctx, "schedule_source_checks_failed", "cause", database.FailureKind(err))
+		}
+		stop()
 		select {
 		case <-ctx.Done():
 			return

@@ -40,9 +40,13 @@ A validation failure identifies legacy IDs and leaves the candidate catalog unch
 
 ## Reference catalog authorization
 
-The catalog endpoints require a Clerk session bearer token. Set `CLERK_JWT_KEY` to the instance's public verification key, `CLERK_ISSUER` to its exact HTTPS issuer and `ATLAS_WEB_ORIGIN` to the authorized HTTPS origin. Atlas checks its own `atlas_auth.reference_roles` grants in the operational database. The local permission model grants catalog reads to viewers and reserves ingestion and registry changes for higher roles. Production role assignments and key rotation need operator procedures.
+To enable sign-in, supply the Clerk development instance's public verification key as `CLERK_JWT_KEY`, its exact HTTPS issuer as `CLERK_ISSUER` and its browser publishable key as `VITE_CLERK_PUBLISHABLE_KEY`. Rebuild the web image and recreate the API with `just local-up`. Run both database migrations above. Grant the Clerk issuer and user ID a viewer role in the local `atlas_auth.reference_roles` table of the operational database for read access.
 
-The local Compose worker starts after the reference migration service completes. It uses a named artifact volume and configurable concurrency. The API and worker can be built and released separately. Set `VITE_CLERK_PUBLISHABLE_KEY` to invoke Clerk in the browser at build time. The default local stack serves the home page and keeps protected routes closed until sign-in is configured.
+Open `http://127.0.0.1:18000/admin/reference/sources` and sign in. Compose defaults `ATLAS_WEB_ORIGIN` to the loopback ingress origin, including any `ATLAS_WEB_PORT` override. If using localhost, set `ATLAS_WEB_ORIGIN=http://localhost:18000` and use that exact browser origin. The API compares the signed session's authorized party against that single origin. HTTP is allowed only in development for localhost, 127.0.0.1 or [::1]. All other origins and the Clerk issuer require HTTPS.
+
+Atlas enforces its own permissions. Viewers may read the catalog. Ingestion and registry changes require higher roles. Production role assignments and key rotation need operator procedures.
+
+The local Compose worker starts after the reference migration service completes. It uses a named artifact volume and configurable concurrency. The API and worker can be built and released separately. The default local stack serves the home page and keeps protected routes closed until sign-in is configured.
 
 Each worker process uses two connection pools to the reference database. Downloads and version checks share a dedicated pool for provider advisory locks, so waits and long transfers leave connections available for River and stage updates. Both pools use the reference DSN's `pool_max_conns` limit (or the pgx default). Budget up to twice that limit per worker process. The provider pool opens connections on demand.
 

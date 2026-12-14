@@ -1,12 +1,13 @@
 import { Alert, Button, Checkbox, Drawer, Select, Stack, Textarea, TextInput } from "@mantine/core";
 import { useForm } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
 import { ApiError } from "@/api/fetcher";
 import {
   getReferenceListLayersQueryKey,
+  getReferenceListSourceChecksQueryKey,
   getReferenceListSourcesQueryKey,
   useReferenceCreateSource,
   useReferenceUpdateSource,
@@ -89,6 +90,13 @@ export function SourceEditor({
   close: () => void;
 }) {
   const [source] = useState(initialSource);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const query = useQueryClient();
   const create = useReferenceCreateSource();
   const revise = useReferenceUpdateSource();
@@ -123,8 +131,9 @@ export function SourceEditor({
         await Promise.all([
           query.invalidateQueries({ queryKey: getReferenceListSourcesQueryKey() }),
           query.invalidateQueries({ queryKey: getReferenceListLayersQueryKey() }),
+          query.invalidateQueries({ queryKey: getReferenceListSourceChecksQueryKey() }),
         ]);
-        close();
+        if (mounted.current) close();
       } catch (error) {
         if (source && error instanceof ApiError && error.status === 409) {
           setMessage(

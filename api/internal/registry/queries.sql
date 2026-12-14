@@ -3,7 +3,7 @@ INSERT INTO atlas_etl.sources (dataset_id, provider_id) VALUES ($1, $2)
 RETURNING id;
 
 -- name: LockSource :one
-SELECT s.active_revision_id, p.request_policy
+SELECT s.api_source_id, s.active_revision_id, p.request_policy
 FROM atlas_etl.sources s JOIN atlas_etl.providers p ON s.provider_id = p.id
 WHERE s.id=$1 AND s.retired_at IS NULL
 FOR UPDATE OF s;
@@ -29,7 +29,7 @@ SELECT * FROM atlas_etl.source_revisions WHERE source_id = $1 AND id = $2;
 -- name: SourceHistory :many
 SELECT * FROM atlas_etl.source_revisions WHERE source_id = $1 ORDER BY revision_number DESC;
 
--- name: LockLegacyImport :exec
+-- name: LockDatasetNames :exec
 SELECT pg_advisory_xact_lock(804732691205::bigint);
 
 -- name: FindLegacySource :one
@@ -79,8 +79,8 @@ JOIN atlas_etl.datasets d ON d.id = s.dataset_id
 JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
 WHERE s.api_source_id = $1 AND s.retired_at IS NULL;
 
--- name: SourceAPIID :one
-SELECT api_source_id FROM atlas_etl.sources WHERE id = $1;
-
 -- name: ProvidersForHost :many
 SELECT id FROM atlas_etl.providers WHERE request_policy->'allowed_hosts' ? sqlc.arg(host)::text ORDER BY id LIMIT 2;
+
+-- name: DatasetNames :many
+SELECT publication_table FROM atlas_etl.datasets WHERE publication_schema = $1;

@@ -46,6 +46,31 @@ func TestSourceRevisionRollbackAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := NewStore(pool)
+	t.Run("publication names", func(t *testing.T) {
+		candidate := LegacySource{ID: 1, Layer: "hydro.wetlands_tx", URL: "https://data.example.org/data", AccessType: "file", Format: "GPKG"}
+		if _, err := store.CreateCompatible(ctx, "admin", candidate); !errors.Is(err, ErrSourceConfiguration) {
+			t.Fatalf("create collision: %v", err)
+		}
+		if _, err := store.ImportLegacy(ctx, "admin", []LegacySource{candidate}); !errors.Is(err, ErrSourceConfiguration) {
+			t.Fatalf("import collision: %v", err)
+		}
+		results := make(chan error, 2)
+		for _, layer := range []string{"hydro.parcels", "hydro.parcels_tx"} {
+			go func() {
+				source := candidate
+				source.Layer = layer
+				_, err := store.CreateCompatible(ctx, "admin", source)
+				results <- err
+			}()
+		}
+		a, b := <-results, <-results
+		if a != nil {
+			a, b = b, a
+		}
+		if a != nil || !errors.Is(b, ErrSourceConfiguration) {
+			t.Fatalf("concurrent publication name reservation: %v, %v", a, b)
+		}
+	})
 	config := Config{Retrieval: Retrieval{Adapter: DirectHTTP, Endpoint: "https://data.example.org/data", Format: "GPKG"}}
 	source, err := store.Create(ctx, "first-admin", 1, 1, nil, false, config)
 	if err != nil {

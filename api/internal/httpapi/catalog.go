@@ -84,6 +84,17 @@ func sourceRead(row registrydb.CatalogSourcesRow) (SourceRead, error) {
 	if err := json.Unmarshal(row.Configuration, &config); err != nil {
 		return SourceRead{}, err
 	}
+	var state *string
+	if row.State.Valid {
+		state = &row.State.String
+	}
+	return revisionRead(row.ApiSourceID, row.PublicationSchema+"."+row.PublicationTable, registry.Revision{
+		ID: row.RevisionID, Config: config, State: state, Enabled: row.Enabled, CreatedAt: row.CreatedAt.Time,
+	})
+}
+
+func revisionRead(apiID int64, layer string, revision registry.Revision) (SourceRead, error) {
+	config := revision.Config
 	var access string
 	switch config.Adapter {
 	case registry.DirectHTTP:
@@ -96,16 +107,13 @@ func sourceRead(row registrydb.CatalogSourcesRow) (SourceRead, error) {
 		return SourceRead{}, errors.New("unknown source adapter")
 	}
 	read := SourceRead{
-		Id: row.ApiSourceID, RevisionId: row.RevisionID, Layer: row.PublicationSchema + "." + row.PublicationTable, DownloadUrl: config.Endpoint,
+		Id: apiID, RevisionId: revision.ID, Layer: layer, State: revision.State, DownloadUrl: config.Endpoint,
 		AccessType: access, Format: config.Format, SourceLayer: optional(config.Layer), FileName: optional(config.ArchiveMember),
 		ClipToState: config.ClipToState, License: optional(config.License), Attribution: optional(config.Attribution),
-		IsEnabled: row.Enabled, IsHeavy: config.Heavy, UpdatedAt: row.CreatedAt.Time,
+		IsEnabled: revision.Enabled, IsHeavy: config.Heavy, UpdatedAt: revision.CreatedAt,
 	}
 	if config.Keep != nil {
 		read.Keep = &config.Keep
-	}
-	if row.State.Valid {
-		read.State = &row.State.String
 	}
 	return read, nil
 }

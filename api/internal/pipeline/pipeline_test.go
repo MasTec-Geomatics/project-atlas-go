@@ -2,9 +2,11 @@ package pipeline
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/acquisition"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/pipeline/pipelinedb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
@@ -94,7 +97,7 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer release(0)
+		defer func() { _ = release(0) }()
 		write, cancelWrite := context.WithTimeout(ctx, time.Second)
 		defer cancelWrite()
 		if _, err := small.Exec(write, "UPDATE atlas_etl.providers SET name = name WHERE id = 1"); err != nil {
@@ -103,19 +106,21 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 		wait, cancelWait := context.WithTimeout(ctx, 30*time.Millisecond)
 		defer cancelWait()
 		if stop, err := worker.ProviderPermit(1, 0)(wait); err == nil {
-			stop(0)
+			_ = stop(0)
 			t.Fatal("duplicate permit granted")
 		} else if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("waiting for a permit lost deadline: %v", err)
 		}
-		release(0)
+		if err := release(0); err != nil {
+			t.Fatal(err)
+		}
 		again, cancelAgain := context.WithTimeout(ctx, time.Second)
 		defer cancelAgain()
 		stop, err := worker.ProviderPermit(1, 0)(again)
 		if err != nil {
 			t.Fatal(err)
 		}
-		stop(0)
+		_ = stop(0)
 	})
 	pipeline, err := New(ctx, pool, files, logger, limits)
 	if err != nil {
@@ -123,7 +128,9 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 	}
 	defer pipeline.Close()
 	// Separate pools use independent PostgreSQL sessions, as two worker processes would.
-	secondPool, err := pgxpool.New(ctx, dsn)
+	cfg := pool.Config()
+	cfg.MaxConns = 1
+	secondPool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,25 +140,89 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 		t.Fatal(err)
 	}
 	secondWorker := &Pipeline{providerPool: secondPool, logger: logger}
+	defer func() { _ = first(0) }()
+	if _, err := pool.Exec(ctx, "INSERT INTO atlas_etl.providers(slug,name) VALUES ('other','Other')"); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("an unrelated provider can acquire while another waits", func(t *testing.T) {
+		wait, cancel := context.WithTimeout(ctx, 3*time.Second)
+		done := make(chan error, 1)
+		before := secondPool.Stat().AcquireCount()
+		go func() {
+			release, err := secondWorker.ProviderPermit(1, 0)(wait)
+			if err == nil {
+				_ = release(0)
+			}
+			done <- err
+		}()
+		defer func() {
+			cancel()
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Error(err)
+			}
+		}()
+		for secondPool.Stat().AcquireCount() == before && wait.Err() == nil {
+			time.Sleep(time.Millisecond)
+		}
+		free, stop := context.WithTimeout(ctx, time.Second)
+		defer stop()
+		release, err := secondWorker.ProviderPermit(2, 0)(free)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := release(0); err != nil {
+			t.Fatal(err)
+		}
+	})
 	blocked, stopBlocked := context.WithTimeout(ctx, 30*time.Millisecond)
 	unexpected, blockedErr := secondWorker.ProviderPermit(1, 0)(blocked)
 	stopBlocked()
 	if unexpected != nil {
-		unexpected(0)
+		_ = unexpected(0)
 	}
-	first(80 * time.Millisecond)
+	if err := first(time.Hour); err != nil {
+		t.Fatal(err)
+	}
 	if !errors.Is(blockedErr, context.DeadlineExceeded) {
 		t.Fatalf("expected deadline waiting for occupied provider slot, got %v", blockedErr)
 	}
-	before := time.Now()
-	second, err := secondWorker.ProviderPermit(1, 0)(ctx)
+	cooldown, end := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer end()
+	if release, err := secondWorker.ProviderPermit(1, 0)(cooldown); err == nil {
+		_ = release(0)
+		t.Fatal("cooldown ignored")
+	} else if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE atlas_etl.provider_budgets SET next_request_at=now()-interval '1 second' WHERE provider_id=1"); err != nil {
+		t.Fatal(err)
+	}
+	next, endNext := context.WithTimeout(ctx, time.Second)
+	defer endNext()
+	second, err := secondWorker.ProviderPermit(1, 0)(next)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second(0)
-	if waited := time.Since(before); waited < 50*time.Millisecond {
-		t.Fatalf("second worker ignored shared cooldown: %v", waited)
+	if err := second(0); err != nil {
+		t.Fatal(err)
 	}
+	t.Run("failed cooldown write reaches caller", func(t *testing.T) {
+		release, err := secondWorker.ProviderPermit(1, 0)(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = release(0) }()
+		if _, err := pool.Exec(ctx, "ALTER TABLE atlas_etl.provider_budgets ADD CONSTRAINT fail_cooldown CHECK(false) NOT VALID"); err != nil {
+			t.Fatal(err)
+		}
+		var failure *acquisition.Failure
+		if err := release(time.Hour); !errors.As(err, &failure) || failure.Kind != acquisition.ProviderBudget {
+			t.Fatalf("cooldown error: %v", err)
+		}
+		if _, err := pool.Exec(ctx, "ALTER TABLE atlas_etl.provider_budgets DROP CONSTRAINT fail_cooldown"); err != nil {
+			t.Fatal(err)
+		}
+	})
 
 	if _, err := pool.Exec(ctx, `
 		CREATE TABLE boundaries.states (state text, geom geometry(Geometry,4326));
@@ -189,6 +260,29 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 		}
 	}
 
+	t.Run("missing checkpoint permits fresh acquisition", func(t *testing.T) {
+		name := filepath.Join(root, "artifacts", hex.EncodeToString(result.Digest[:]))
+		if err := os.Rename(name, name+".bak"); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := os.Rename(name+".bak", name); err != nil {
+				t.Error(err)
+			}
+		}()
+		_, reused, err := pipeline.extract(ctx, pipelinedb.New(pool), execution.Run{ID: ids[0]}, cachedSource)
+		if err == nil || reused || !strings.Contains(err.Error(), "empty provider allowlist") {
+			t.Fatalf("expected attempt to open HTTP client, got %v", err)
+		}
+	})
+	blocker, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = blocker.Rollback(ctx) }()
+	if _, err := blocker.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('hydro.streams'))"); err != nil {
+		t.Fatal(err)
+	}
 	worker, err := execution.NewWorker(pool, logger, time.Minute, 1, pipeline.Prepare)
 	if err != nil {
 		t.Fatal(err)
@@ -203,10 +297,23 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	defer func() { _ = blocker.Rollback(ctx) }()
 	wait, stop := context.WithTimeout(ctx, 15*time.Second)
 	defer stop()
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
+	for range ticker.C {
+		recent, err := executiondb.New(pool).RecentExecutions(wait)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(recent) == 1 && recent[0].CurrentStage == "publish" {
+			break
+		}
+	}
+	if err := blocker.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
 	for range ticker.C {
 		var status string
 		if err := pool.QueryRow(wait, "SELECT status FROM atlas_etl.executions WHERE id = $1", ids[0]).Scan(&status); err != nil {
@@ -215,6 +322,10 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 		if status == "succeeded" {
 			break
 		}
+	}
+	recent, err := executiondb.New(pool).RecentExecutions(ctx)
+	if err != nil || len(recent) != 1 || recent[0].SourceVersion.String != "\"installed\"" {
+		t.Fatalf("missing source version %+v %v", recent, err)
 	}
 	var published bool
 	err = pool.QueryRow(wait, `

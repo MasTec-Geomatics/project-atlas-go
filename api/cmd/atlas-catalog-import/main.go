@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/database"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -38,7 +40,16 @@ func run(logger *slog.Logger, apply bool, actor string) error {
 	decoder.DisallowUnknownFields()
 	var sources []registry.LegacySource
 	if err := decoder.Decode(&sources); err != nil {
-		return errors.New("invalid catalog JSON")
+		var syntax *json.SyntaxError
+		var mismatch *json.UnmarshalTypeError
+		switch {
+		case errors.As(err, &syntax):
+			return fmt.Errorf("invalid catalog JSON syntax at byte %d", syntax.Offset)
+		case errors.As(err, &mismatch):
+			return fmt.Errorf("invalid catalog value type at byte %d", mismatch.Offset)
+		default:
+			return fmt.Errorf("invalid catalog JSON near byte %d", decoder.InputOffset())
+		}
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF || reader.N == 0 {
 		return errors.New("expected one catalog JSON array within the size limit")
@@ -66,14 +77,25 @@ func run(logger *slog.Logger, apply bool, actor string) error {
 		return errors.New("invalid reference database configuration")
 	}
 	defer pool.Close()
-	var database string
-	if err := pool.QueryRow(ctx, "SELECT current_database()").Scan(&database); err != nil || database != "reference" {
+	var target string
+	if err := pool.QueryRow(ctx, "SELECT current_database()").Scan(&target); err != nil {
+		return fmt.Errorf("connect to reference database: %s", database.FailureKind(err))
+	}
+	if target != "reference" {
 		return errors.New("catalog import requires the reference database")
 	}
 	result, err := registry.NewStore(pool).ImportLegacy(ctx, actor, sources)
 	if err != nil {
-		return errors.New("catalog transaction failed; no verified import was recorded")
+		return importFailure(err)
 	}
 	logger.Info("catalog_import_complete", "inserted", result.Inserted, "existing", result.Existing)
 	return nil
+}
+
+func importFailure(err error) error {
+	var source *registry.ImportError
+	if errors.As(err, &source) {
+		return fmt.Errorf("catalog transaction failed for source %d: %s", source.SourceID, database.FailureKind(err))
+	}
+	return fmt.Errorf("catalog transaction failed: %s", database.FailureKind(err))
 }

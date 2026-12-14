@@ -255,7 +255,7 @@ The repository contains independent language-specific development projects.
 - Keep commits focused on a single logical change.
 - Develop changes on appropriately named feature branches.
 - Do not push directly to protected branches.
-- Create focused local commits for verified milestones under the functional parity assignment. Obtain explicit authorization before pushing or opening pull requests.
+- Obtain explicit authorization before committing, pushing or opening pull requests. Keep authorized local commits focused on verified milestones.
 - Do not rewrite published Git history.
 - Do not modify unrelated working-tree changes.
 - Never force-push without explicit authorization.

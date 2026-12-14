@@ -55,9 +55,14 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	const valid = `{"type":"Feature","properties":{"Label":"new","state":"provider","units":7,"gml_id":"feature.1"},"geometry":{"type":"LineString","coordinates":[[-102,31],[-97,31]]}}`
+	const valid = `{"type":"Feature","properties":{"NAME":"new","state":"provider","units":7,"gml_id":"feature.1"},"geometry":{"type":"LineString","coordinates":[[-102,31],[-97,31]]}}`
 	const bad = `{"type":"Feature","properties":{"Label":"invalid"},"geometry":{"type":"Polygon","coordinates":[[[-99,30],[-96,32],[-99,32],[-96,30],[-99,30]]]}}`
-	options := StageOptions{ExecutionID: 1, Attempt: 1, SourceOrdinal: 1, ClipToState: true}
+	options := StageOptions{ExecutionID: 1, Attempt: 1, SourceOrdinal: 1, ClipToState: true, FieldMapping: map[string]string{"NAME": "label"}}
+	ambiguous := options
+	ambiguous.FieldMapping = map[string]string{"NAME": "label", "name": "other"}
+	if _, err := Stage(ctx, pool, strings.NewReader(valid), ambiguous); !errors.Is(err, ErrStage) {
+		t.Fatalf("duplicate case-insensitive mapping accepted: %v", err)
+	}
 	for _, fixture := range []struct {
 		payload string
 		reject  bool
@@ -100,6 +105,27 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 		if err := tx.Commit(ctx); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	if _, err := Stage(ctx, pool, strings.NewReader(valid), StageOptions{ExecutionID: 1, SourceOrdinal: 1, Attempt: 2}); err == nil {
+		t.Error("unowned staging accepted")
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO atlas_etl.executions (dataset_id,state,requested_by,configuration_snapshot,status,owner_attempt) VALUES (1,'OK','fixture','{}','running',1)"); err != nil {
+		t.Fatal(err)
+	}
+	options.ExecutionID = 2
+	options.ClipToState = false
+	if _, err := Stage(ctx, pool, strings.NewReader(strings.Replace(valid, `"units":7`, `"units":"unknown"`, 1)), options); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = PublishState(ctx, tx, 2, 1)
+	_ = tx.Rollback(ctx)
+	if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "units") || !strings.Contains(err.Error(), "numeric") || !strings.Contains(err.Error(), "text") {
+		t.Errorf("schema mismatch was not diagnosed: %v", err)
 	}
 	var published bool
 	if err := pool.QueryRow(ctx, `

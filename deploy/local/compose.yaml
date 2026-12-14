@@ -48,7 +48,7 @@ services:
       ATLAS_HTTP_ADDR: 0.0.0.0:8000
       CLERK_JWT_KEY: ${CLERK_JWT_KEY:-}
       CLERK_ISSUER: ${CLERK_ISSUER:-}
-      ATLAS_WEB_ORIGIN: ${ATLAS_WEB_ORIGIN:-}
+      ATLAS_WEB_ORIGIN: ${ATLAS_WEB_ORIGIN:-http://127.0.0.1:${ATLAS_WEB_PORT:-18000}}
       ATLAS_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/atlas?sslmode=disable
       REFERENCE_DATABASE_URL: postgres://atlas_dev:atlas_dev_local@postgis/reference?sslmode=disable
       OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318

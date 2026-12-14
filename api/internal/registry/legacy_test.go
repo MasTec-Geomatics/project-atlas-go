@@ -56,3 +56,26 @@ func TestSourceLayerNamesReserveRoomForStateViews(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyIDAndStateViewReservations(t *testing.T) {
+	a := LegacySource{ID: 1 << 40, Layer: "hydro.parcels", URL: "https://data.example.org/data", AccessType: "file", Format: "GPKG"}
+	if ValidateLegacy([]LegacySource{a}) == nil {
+		t.Fatal("accepted generated source ID")
+	}
+	a.ID--
+	b := a
+	b.ID = 2
+	for _, tc := range []struct {
+		layer string
+		valid bool
+	}{
+		{"hydro.parcels_tx", false}, {"hydro.parcels_dc", false}, {"hydro.parcels_zz", true}, {"land.parcels_tx", true}, {"hydro.parcels", true},
+	} {
+		b.Layer = tc.layer
+		for _, sources := range [][]LegacySource{{a, b}, {b, a}} {
+			if err := ValidateLegacy(sources); (err == nil) != tc.valid {
+				t.Errorf("unexpected validation for %s: %v", b.Layer, err)
+			}
+		}
+	}
+}

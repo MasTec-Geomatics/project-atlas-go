@@ -1,11 +1,13 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor"
 )
 
 func (s server) ReferenceListSourceChecks(w http.ResponseWriter, r *http.Request) {
@@ -48,6 +50,12 @@ func (s server) ReferenceRunSourceChecks(w http.ResponseWriter, r *http.Request)
 		sourceUnavailable(w)
 		return
 	}
+	streamChecks(w, r, s.catalog.Checks, id, time.Minute)
+}
+
+// A stalled stream releases the client without cancelling the durable batch.
+func streamChecks(w http.ResponseWriter, r *http.Request, checks *monitor.Checks, id int64, idle time.Duration) {
+	ctx := r.Context()
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-store")
 	controller := http.NewResponseController(w)
@@ -57,18 +65,26 @@ func (s server) ReferenceRunSourceChecks(w http.ResponseWriter, r *http.Request)
 	}
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
+	deadline := time.NewTimer(idle)
+	defer deadline.Stop()
 	var after int64
 	var checked int
 	for {
 		if ctx.Err() != nil {
 			return
 		}
-		batch, err := s.catalog.Checks.Status(ctx, id)
+		poll, cancel := context.WithTimeout(ctx, 10*time.Second)
+		batch, err := checks.Status(poll, id)
 		if err != nil {
+			cancel()
 			send(map[string]any{"stage": "failed", "error": "Source check status unavailable"})
 			return
 		}
-		events, err := s.catalog.Checks.Events(ctx, id, after)
+		events, err := checks.Events(poll, id, after)
+		cancel()
+		if len(events) > 0 {
+			deadline.Reset(idle)
+		}
 		if err != nil {
 			send(map[string]any{"stage": "failed", "error": "Source check progress unavailable"})
 			return
@@ -93,6 +109,13 @@ func (s server) ReferenceRunSourceChecks(w http.ResponseWriter, r *http.Request)
 		}
 		select {
 		case <-ctx.Done():
+			return
+		case <-deadline.C:
+			message := "No progress received. The source check is still running."
+			if batch.Status == "queued" {
+				message = "The source check is still queued. Check worker availability."
+			}
+			send(map[string]any{"stage": "failed", "error": message})
 			return
 		case <-ticker.C:
 		}

@@ -130,3 +130,50 @@ func TestDialPinsOnlyValidatedPublicDNSAnswers(t *testing.T) {
 		t.Fatalf("dial resolved the name again: %s", pin)
 	}
 }
+
+func TestRetryAfterConsistentCeiling(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, delay := range []string{"604800", now.Add(7 * 24 * time.Hour).Format(http.TimeFormat)} {
+		if got := retryAfter(delay, now); got != 48*time.Hour {
+			t.Errorf("delay = %v", got)
+		}
+	}
+}
+
+func TestResourceScopedETagAndUnsupportedProbe(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest":
+			http.Redirect(w, r, "/release", http.StatusFound)
+		case "/head":
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		default:
+			w.Header().Set("ETag", `"abc"`)
+			_, _ = fmt.Fprint(w, "payload")
+		}
+	}))
+	defer server.Close()
+	h := &HTTP{client: server.Client(), policy: Policy{Attempts: 1}, validate: func(string) error { return nil }}
+	store, err := artifact.New(t.TempDir(), 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	for _, tc := range []struct{ path, tag, change string }{
+		{"/latest", "", "unknown"}, {"/release", `"abc"`, "unchanged"},
+	} {
+		result, err := h.Acquire(t.Context(), server.URL+tc.path, store)
+		if err != nil || result.ETag != tc.tag {
+			t.Errorf("download %s: %+v %v", tc.path, result, err)
+		}
+		version, err := h.CheckVersion(t.Context(), server.URL+tc.path, `"abc"`)
+		if err != nil || version.ETag != tc.tag || version.Change != tc.change {
+			t.Errorf("version %s: %+v %v", tc.path, version, err)
+		}
+	}
+	_, err = h.CheckVersion(t.Context(), server.URL+"/head", "")
+	var failure *Failure
+	if !errors.As(err, &failure) || failure.Kind != "unsupported_probe" {
+		t.Errorf("unexpected HEAD classification: %v", err)
+	}
+}

@@ -179,12 +179,12 @@ func addAttributes(ctx context.Context, tx pgx.Tx, table string) ([]string, erro
 	rows, err := tx.Query(ctx, `
 		SELECT key, COALESCE(
 			CASE WHEN count(DISTINCT t) = 1 THEN min(t) END,
-			CASE WHEN count(t) = 0 THEN 'string' ELSE 'mixed' END
+			CASE WHEN count(t) = 0 THEN 'null' ELSE 'mixed' END
 		)
 		FROM pg_temp.atlas_candidate c
 		CROSS JOIN LATERAL jsonb_each(c.attributes) a
 		CROSS JOIN LATERAL (SELECT nullif(jsonb_typeof(a.value), 'null') AS t) AS kinds
-		GROUP BY key ORDER BY key
+		GROUP BY key ORDER BY key LIMIT 513
 	`)
 	if err != nil {
 		return nil, err
@@ -197,14 +197,29 @@ func addAttributes(ctx context.Context, tx pgx.Tx, table string) ([]string, erro
 	if len(columns) > 512 {
 		return nil, ErrValidation
 	}
-	types := map[string]string{"number": "numeric", "string": "text", "boolean": "boolean", "array": "jsonb", "object": "jsonb", "mixed": "jsonb"}
+	// Never alter a published column type implicitly. Null values impose no
+	// type requirement and an existing jsonb column accepts any JSON kind.
+	var existing map[string]string
+	if err := tx.QueryRow(ctx, `
+		SELECT coalesce(jsonb_object_agg(attname, atttypid::regtype::text),'{}'::jsonb)
+		FROM pg_catalog.pg_attribute WHERE attrelid=$1::text::regclass
+		  AND attnum>0 AND NOT attisdropped
+	`, table).Scan(&existing); err != nil {
+		return nil, err
+	}
+	types := map[string]string{"null": "text", "number": "numeric", "string": "text", "boolean": "boolean", "array": "jsonb", "object": "jsonb", "mixed": "jsonb"}
 	quoted := make([]string, 0, len(columns))
 	for _, column := range columns {
 		if !columnIdentifier.MatchString(column.Name) || slices.Contains([]string{"id", "state", "geom"}, column.Name) {
 			return nil, ErrValidation
 		}
 		identifier := pgx.Identifier{column.Name}.Sanitize()
-		if _, err := tx.Exec(ctx, "ALTER TABLE "+table+" ADD COLUMN IF NOT EXISTS "+identifier+" "+types[column.Kind]); err != nil {
+		incoming := types[column.Kind]
+		if current, ok := existing[column.Name]; ok {
+			if current != incoming && current != "jsonb" && column.Kind != "null" && !compatibleAttribute(current, incoming) {
+				return nil, fmt.Errorf("%w: field %s has type %s, received %s", ErrValidation, column.Name, current, incoming)
+			}
+		} else if _, err := tx.Exec(ctx, "ALTER TABLE "+table+" ADD COLUMN "+identifier+" "+incoming); err != nil {
 			return nil, err
 		}
 		quoted = append(quoted, identifier)
@@ -219,4 +234,14 @@ func indexName(table, suffix string) string {
 		name = table[:40] + "_" + hex.EncodeToString(hash[:5]) + suffix
 	}
 	return pgx.Identifier{name}.Sanitize()
+}
+
+func compatibleAttribute(current, incoming string) bool {
+	switch incoming {
+	case "text":
+		return current == "character varying" || current == "character"
+	case "numeric":
+		return slices.Contains([]string{"smallint", "integer", "bigint", "real", "double precision"}, current)
+	}
+	return false
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -119,6 +120,100 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		t.Fatalf("cancellation did not transition both records: %q %q %v", status, jobStatus, err)
 	}
 
+	t.Run("missing queue job frees its scope and cleans interrupted stage", func(t *testing.T) {
+		ids, err := store.Submit(ctx, "fixture", []Request{tx})
+		if err != nil {
+			t.Fatal(err)
+		}
+		active := ids[0]
+		if _, err := pool.Exec(ctx, "UPDATE atlas_etl.executions SET created_at=now()-interval '1 day' WHERE id=$1", active); err != nil {
+			t.Fatal(err)
+		}
+		recent, err := executiondb.New(pool).RecentExecutions(ctx)
+		if err != nil || len(recent) != 1 || recent[0].ID != active {
+			t.Errorf("active load hidden: %+v %v", recent, err)
+		}
+		for _, sql := range []string{
+			"DELETE FROM atlas_jobs.river_job WHERE id=(SELECT job_id FROM atlas_etl.executions WHERE id=$1)",
+			"INSERT INTO atlas_etl.stage_runs(execution_id,stage,attempt,status) VALUES ($1,'stage',1,'running')",
+			"INSERT INTO atlas_etl.staged_features(execution_id,attempt,source_ordinal,clip_to_state,geometry,attributes) VALUES ($1,1,1,false,'{}','{}')",
+		} {
+			if _, err := pool.Exec(ctx, sql, active); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := store.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var done bool
+		if err := pool.QueryRow(ctx, "SELECT status='failed' AND NOT EXISTS(SELECT 1 FROM atlas_etl.staged_features WHERE execution_id=$1) AND NOT EXISTS(SELECT 1 FROM atlas_etl.stage_runs WHERE execution_id=$1 AND status='running') FROM atlas_etl.executions WHERE id=$1", active).Scan(&done); err != nil || !done {
+			t.Fatalf("missing job not recovered: %v", err)
+		}
+	})
+	t.Run("shutdown does not exhaust a final attempt", func(t *testing.T) {
+		ids, err := store.Submit(ctx, "fixture", []Request{{DatasetID: 1, State: "HI"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, "UPDATE atlas_jobs.river_job SET max_attempts=1 WHERE id=(SELECT job_id FROM atlas_etl.executions WHERE id=$1)", ids[0]); err != nil {
+			t.Fatal(err)
+		}
+		wait, stop := context.WithTimeout(ctx, 20*time.Second)
+		defer stop()
+		first := make(chan int32, 1)
+		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+		worker, err := NewWorker(pool, logger, time.Minute, 1, func(ctx context.Context, run Run) (Publish, error) {
+			first <- run.Attempt
+			<-ctx.Done()
+			return nil, ctx.Err()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := worker.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var previous int32
+		select {
+		case previous = <-first:
+		case <-wait.Done():
+			t.Fatal(wait.Err())
+		}
+		if err := worker.StopAndCancel(wait); err != nil {
+			t.Fatal(err)
+		}
+		resume, err := NewWorker(pool, logger, time.Minute, 1, func(ctx context.Context, run Run) (Publish, error) {
+			if run.Attempt <= previous {
+				t.Error("stale owner token reused")
+			}
+			return func(context.Context, pgx.Tx) error { return nil }, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := resume.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := resume.Stop(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		for {
+			var state string
+			if err := pool.QueryRow(wait, "SELECT status FROM atlas_etl.executions WHERE id=$1", ids[0]).Scan(&state); err != nil {
+				t.Fatal(err)
+			}
+			if state == "failed" {
+				t.Fatal("shutdown consumed final attempt")
+			}
+			if state == "succeeded" {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
+
 	federal := tx
 	federal.FederalOnly = true
 	if _, err := store.Submit(ctx, "fixture", []Request{tx, federal}); !errors.Is(err, ErrConflictingMode) {
@@ -178,6 +273,11 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 				<-ctx.Done()
 				return nil, ctx.Err()
 			}
+			if run.ID == failed[0] {
+				if _, err := pool.Exec(ctx, "INSERT INTO atlas_etl.stage_runs(execution_id,stage,attempt,status) VALUES ($1,'publish',$2,'running')", run.ID, run.Attempt); err != nil {
+					return nil, err
+				}
+			}
 			return func(ctx context.Context, tx pgx.Tx) error {
 				if _, err := tx.Exec(ctx, "INSERT INTO public.publication_fixture VALUES ($1)", run.ID); err != nil {
 					return err
@@ -214,6 +314,10 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 	verifyTerminal(t, wait, pool, ids[0], "succeeded", "completed", true)
 	verifyTerminal(t, wait, pool, failed[0], "failed", "discarded", false)
 	verifyTerminal(t, wait, pool, running[0], "canceled", "cancelled", false)
+	var stage string
+	if err := pool.QueryRow(wait, "SELECT status FROM atlas_etl.stage_runs WHERE execution_id=$1 AND stage='publish'", failed[0]).Scan(&stage); err != nil || stage != "failed" {
+		t.Fatalf("failed stage lost after rollback: %s, %v", stage, err)
+	}
 }
 
 func verifyTerminal(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id int64, executionState, riverState string, published bool) {

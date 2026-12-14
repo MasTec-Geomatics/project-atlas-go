@@ -1,19 +1,6 @@
 {
   "components": {
     "schemas": {
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "title": "Detail",
-            "type": "array"
-          }
-        },
-        "title": "HTTPValidationError",
-        "type": "object"
-      },
       "LayerRead": {
         "description": "A layer, with the names the admin page shows.\n\nAttributes:\n    name: Layer name, such as ``hydro.wetlands``. The page sends this to load it.\n    title: The layer's table, such as ``wetlands``.\n    group: The layer's schema, such as ``hydro``.\n    has_federal_source: Whether the layer has an enabled federal source, so it can be\n        loaded for all states.",
         "properties": {
@@ -44,7 +31,7 @@
         "type": "object"
       },
       "LoadRead": {
-        "description": "The last load of one layer and state.\n\nAttributes:\n    id: The load's run id, for canceling it.\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, such as ``TX``.\n    federal_only: Whether the load left out the state's own sources.\n    status: ``queued``, ``running``, ``succeeded``, ``failed``, or ``canceled``.\n    stage: While running: ``downloading``, ``unzipping``, ``copying``, or ``swapping``.\n    progress_done: How far along the stage is: bytes while downloading or unzipping,\n        percent while copying.\n    progress_total: The stage's total, in the same units. Empty while downloading\n        when the source doesn't say the file's size, and while swapping.\n    rows_loaded: Rows in the layer for the state after the load, once it succeeded.\n    source_version: The source's version or last-updated date, once it succeeded.\n    error: Why the load failed.\n    started_at: When the load started, or when it was asked for while it's queued.\n    finished_at: When the load ended, or ``None`` while it's running.",
+        "description": "The last load of one layer and state.\n\nAttributes:\n    id: The load's run id, for canceling it.\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, such as ``TX``.\n    federal_only: Whether the load left out the state's own sources.\n    status: ``queued``, ``running``, ``reconciling``, ``succeeded``, ``failed``, or ``canceled``.\n    stage: While running: ``downloading``, ``unzipping``, ``copying``, or ``swapping``.\n    progress_done: How far along the stage is: bytes while downloading or unzipping,\n        percent while copying.\n    progress_total: The stage's total, in the same units. Empty while downloading\n        when the source doesn't say the file's size, and while swapping.\n    rows_loaded: Rows in the layer for the state after the load, once it succeeded.\n    source_version: Strong ETag for a successful load with a single comparable checkpoint, otherwise null.\n    error: Why the load failed.\n    started_at: When the load started, or when it was asked for while it's queued.\n    finished_at: When the load ended, or ``None`` while it's running.",
         "properties": {
           "error": {
             "title": "Error",
@@ -123,7 +110,8 @@
           },
           "status": {
             "title": "Status",
-            "type": "string"
+            "type": "string",
+            "description": "Reconciling loads are pending operator recovery and cannot be cancelled."
           }
         },
         "required": [
@@ -243,7 +231,7 @@
             "type": "boolean"
           },
           "download_url": {
-            "pattern": "^https?://",
+            "pattern": "^https://",
             "title": "Download Url",
             "type": "string"
           },
@@ -441,54 +429,45 @@
           "access_type": {
             "pattern": "^(file|service|share)$",
             "title": "Access Type",
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "attribution": {
             "title": "Attribution",
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-go-type": "json.RawMessage",
+            "x-go-type-skip-optional-pointer": true,
+            "x-omitempty": true
           },
           "clip_to_state": {
             "title": "Clip To State",
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "download_url": {
-            "pattern": "^https?://",
+            "pattern": "^https://",
             "title": "Download Url",
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "file_name": {
             "title": "File Name",
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-go-type": "json.RawMessage",
+            "x-go-type-skip-optional-pointer": true,
+            "x-omitempty": true
           },
           "format": {
             "minLength": 1,
             "title": "Format",
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "is_enabled": {
             "title": "Is Enabled",
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "type": "boolean"
           },
           "is_heavy": {
             "default": false,
@@ -506,14 +485,20 @@
             "type": [
               "object",
               "null"
-            ]
+            ],
+            "x-go-type": "json.RawMessage",
+            "x-go-type-skip-optional-pointer": true,
+            "x-omitempty": true
           },
           "license": {
             "title": "License",
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-go-type": "json.RawMessage",
+            "x-go-type-skip-optional-pointer": true,
+            "x-omitempty": true
           },
           "revision_id": {
             "description": "Active revision when the source was read. Send this unchanged when saving edits.",
@@ -526,7 +511,10 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-go-type": "json.RawMessage",
+            "x-go-type-skip-optional-pointer": true,
+            "x-omitempty": true
           }
         },
         "title": "SourceUpdate",
@@ -646,45 +634,30 @@
         "title": "StateRead",
         "type": "object"
       },
-      "ValidationError": {
+      "LoadValidationError": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
         "properties": {
-          "ctx": {
-            "title": "Context",
-            "type": "object"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "loc": {
+          "detail": {
+            "type": "array",
             "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "title": "Location",
-            "type": "array"
-          },
-          "msg": {
-            "title": "Message",
-            "type": "string"
-          },
-          "type": {
-            "title": "Error Type",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SourceValidationError": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
             "type": "string"
           }
-        },
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError",
-        "type": "object"
+        }
       }
     },
     "securitySchemes": {
@@ -844,7 +817,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/LoadValidationError"
                 }
               }
             },
@@ -890,6 +863,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "description": "Malformed path identifier",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Valid session required"
           },
@@ -901,16 +884,6 @@
           },
           "409": {
             "description": "Load can no longer be canceled"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           },
           "503": {
             "description": "Service unavailable"
@@ -1000,7 +973,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/SourceValidationError"
                 }
               }
             },
@@ -1057,19 +1030,18 @@
         ]
       },
       "post": {
-        "description": "Check every loaded layer's source for a newer file, without downloading it.\n\nThe admin page's **Check for updates** button and the weekly scheduled job call this.\nEach answer is recorded in ``public.source_checks``. The answer streams back one JSON\nline at a time: each layer and state as it's checked, then how many were checked, or\nwhy the check couldn't finish.\n\nArgs:\n    engine: Engine for the reference database.\n\nReturns:\n    The streamed answer, as JSON lines (``application/x-ndjson``).",
+        "description": "Check the installed sources for updates. Join an active batch or submit a durable job. Progress streams as NDJSON. A minute without progress ends the stream with a failed event and leaves the batch available to a worker.",
         "operationId": "reference-run_source_checks",
         "responses": {
           "200": {
+            "description": "One SourcesCheckEvent per line, ending with done or failed.",
             "content": {
-              "application/json": {
+              "application/x-ndjson": {
                 "schema": {
-                  "$ref": "#/components/schemas/SourcesCheckEvent"
+                  "type": "string"
                 }
-              },
-              "application/x-ndjson": {}
-            },
-            "description": "Successful Response"
+              }
+            }
           },
           "401": {
             "description": "Valid session required"
@@ -1129,6 +1101,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "description": "Malformed path identifier",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Valid session required"
           },
@@ -1145,7 +1127,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/SourceValidationError"
                 }
               }
             },

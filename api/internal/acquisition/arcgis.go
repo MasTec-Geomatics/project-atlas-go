@@ -11,8 +11,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
 )
 
 type ArcGISPolicy struct {
@@ -52,7 +54,7 @@ func (h *HTTP) AcquireArcGIS(ctx context.Context, rawURL string, policy ArcGISPo
 		return ArcGISResult{}, err
 	}
 	endpoint, err := url.Parse(rawURL)
-	if err != nil || !strings.HasSuffix(strings.TrimRight(endpoint.Path, "/"), "/query") {
+	if err != nil || !registry.ValidArcGISPath(endpoint.Path) {
 		return ArcGISResult{}, &Failure{Kind: InvalidRequest}
 	}
 	base, err := url.ParseQuery(endpoint.RawQuery)
@@ -223,7 +225,9 @@ func (h *HTTP) arcGISRequest(ctx context.Context, endpoint *url.URL, query url.V
 	return err
 }
 
-func (h *HTTP) arcGISRequestOnce(ctx context.Context, endpoint *url.URL, query url.Values, maxBytes int64, target any) *Failure {
+func (h *HTTP) arcGISRequestOnce(ctx context.Context, endpoint *url.URL, query url.Values, maxBytes int64, target any) (failure *Failure) {
+	var cooldown time.Duration
+	ctx = context.WithValue(ctx, providerDelayKey{}, &cooldown)
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.Scheme+"://"+endpoint.Host+endpoint.EscapedPath(), strings.NewReader(query.Encode()))
 	if err != nil {
 		return &Failure{Kind: InvalidRequest}
@@ -233,7 +237,7 @@ func (h *HTTP) arcGISRequestOnce(ctx context.Context, endpoint *url.URL, query u
 	if err != nil {
 		return classify(ctx, err)
 	}
-	defer func() { _ = response.Body.Close() }()
+	defer closeResponse(response.Body, &failure)
 	if response.StatusCode != http.StatusOK {
 		return classifyStatus(response.StatusCode, response.Header.Get("Retry-After"))
 	}
@@ -255,9 +259,7 @@ func (h *HTTP) arcGISRequestOnce(ctx context.Context, endpoint *url.URL, query u
 	if provider.Error != nil {
 		failure := classifyStatus(provider.Error.Code, response.Header.Get("Retry-After"))
 		failure.ProviderCode = provider.Error.Code
-		if body, ok := response.Body.(*permittedBody); ok {
-			body.cooldown = max(body.cooldown, failure.RetryAfter)
-		}
+		cooldown = failure.RetryAfter
 		failure.Status = response.StatusCode
 		return failure
 	}
