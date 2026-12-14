@@ -371,6 +371,7 @@ for ref in main origin/main "$base"; do
     test "$(just _base "$ref")" = "$base"
 done
 just review main >/dev/null
+test -d web/node_modules
 grep -q '^+implementation' "$work/diff"
 just greptile main
 grep -Fxq "review --agent -b $base" "$work/greptile-args"

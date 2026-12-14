@@ -72,6 +72,11 @@ check-volumes provider="all":
         echo "Cannot confirm the development image uses UID $DEV_UID. Run just build-dev before using logins." >&2
         exit 1
     fi
+    # Docker cannot create a nested tmpfs target beneath a read-only checkout.
+    if [[ "$1" == claude || "$1" == coderabbit ]]; then
+        [[ ! -L web && ! -L web/node_modules ]] || { echo "Use a real web dependency directory"; exit 1; }
+        mkdir -p web/node_modules
+    fi
     existing="$(docker volume ls -q)"
     for volume in {{ auth_volumes }}; do
         [[ "$1" == all || "$volume" == "agentic-$1" ]] || continue
