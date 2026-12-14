@@ -281,7 +281,7 @@ func ensureRelation(ctx context.Context, tx pgx.Tx, datasetID int64, name, quali
 	if !locked.Approved {
 		return fmt.Errorf("%w: publication relation changed", ErrValidation)
 	}
-	if replace != "" {
+	if replace != "" && locked.Expandable {
 		_, err = tx.Exec(ctx, replace)
 	}
 	return err

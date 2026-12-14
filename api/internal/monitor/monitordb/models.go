@@ -81,9 +81,10 @@ type AtlasEtlPublication struct {
 }
 
 type AtlasEtlPublicationRelation struct {
-	DatasetID    int64
-	RelationName string
-	RelationOid  pgtype.Uint32
+	DatasetID          int64
+	RelationName       string
+	RelationOid        pgtype.Uint32
+	AllowViewExpansion bool
 }
 
 type AtlasEtlSource struct {

@@ -93,7 +93,7 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 				if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "unapproved") {
 					t.Fatalf("unapproved %s was not refused: %v", relation, err)
 				}
-				if _, err := pool.Exec(ctx, "INSERT INTO atlas_etl.publication_relations (dataset_id,relation_name,relation_oid) VALUES (1,$1,to_regclass('hydro.'||$1))", relation); err != nil {
+				if _, err := pool.Exec(ctx, "INSERT INTO atlas_etl.publication_relations (dataset_id,relation_name,relation_oid,allow_view_expansion) VALUES (1,$1,to_regclass('hydro.'||$1),$1='streams_tx')", relation); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -158,6 +158,9 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 	`).Scan(&published); err != nil || !published {
 		t.Fatalf("publication did not preserve and replace the correct data: %v %v", published, err)
 	}
+	if _, err := pool.Exec(ctx, "CREATE VIEW hydro.streams_ok AS SELECT id,state,geom,label FROM hydro.streams WHERE state='OK'; INSERT INTO atlas_etl.publication_relations (dataset_id,relation_name,relation_oid) VALUES (1,'streams_ok','hydro.streams_ok'::regclass)"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Stage(ctx, pool, strings.NewReader(strings.Replace(valid, `"optional":null`, `"optional":12`, 1)), options); err != nil {
 		t.Fatal(err)
 	}
@@ -173,10 +176,14 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 		t.Fatal(err)
 	}
 	var typed bool
-	if err := pool.QueryRow(ctx, "SELECT pg_typeof(optional)='numeric'::regtype AND optional=12 FROM hydro.streams_ok").Scan(&typed); err != nil || !typed {
+	if err := pool.QueryRow(ctx, "SELECT pg_typeof(optional)='numeric'::regtype AND optional=12 FROM hydro.streams WHERE state='OK'").Scan(&typed); err != nil || !typed {
 		t.Fatalf("late numeric inference failed: %v", err)
 	}
 
+	var exposed bool
+	if err := pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='hydro.streams_ok'::regclass AND attname='optional')").Scan(&exposed); err != nil || exposed {
+		t.Fatalf("restricted view gained a new field: %v", err)
+	}
 	// Approval checks alone must not block QGIS reads of the shared table.
 	t.Run("approval permits reads and fences replacement", func(t *testing.T) {
 		check, err := pool.Begin(ctx)
