@@ -46,8 +46,14 @@ RUN curl -fsSL https://mise.run -o /tmp/mise-install \
     && MISE_VERSION="${MISE_VERSION}" sh /tmp/mise-install \
     && rm /tmp/mise-install
 
+WORKDIR /workspace
+ENV MISE_TRUSTED_CONFIG_PATHS=/workspace
+ENV MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml GIT_NO_REPLACE_OBJECTS=1
+COPY --chown=${USER_UID}:${USER_GID} mise.toml ./
+
 # Bootstrap Socket before installing agent CLIs.
-RUN mise use --global node@26.15.0 just@1.59.0 npm:sfw@2.0.6 \
+RUN mise use --global node@26.15.0 just@1.59.0 \
+    && mise install \
     && mise exec -- sfw npm install --global --prefix "$HOME/.local" \
         @openai/codex@0.177.4 @anthropic-ai/claude-code@2.1.346 \
     && mise reshim
@@ -57,11 +63,6 @@ RUN curl -fsSL https://cli.coderabbit.ai/install.sh -o /tmp/cr-install \
     && rm /tmp/cr-install \
     && coderabbit --version
 
-WORKDIR /workspace
-ENV MISE_TRUSTED_CONFIG_PATHS=/workspace
-ENV MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml GIT_NO_REPLACE_OBJECTS=1
-COPY --chown=${USER_UID}:${USER_GID} mise.toml ./
 # Login shells reset PATH on Debian.
-RUN mise install \
-    && echo "export PATH=\"\$HOME/.local/share/mise/shims:\$PATH\"" >> "$HOME/.profile"
+RUN echo "export PATH=\"\$HOME/.local/share/mise/shims:\$PATH\"" >> "$HOME/.profile"
 CMD ["sleep", "infinity"]

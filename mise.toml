@@ -4,9 +4,20 @@ node = "26.15.0"
 bun = "1.4.5"
 golangci-lint = "2.16.0"
 just = "1.59.0"
-"npm:sfw" = "2.0.6"
 shellcheck = "0.12.0"
 shfmt = "3.15.0"
 hadolint = "2.16.1"
 actionlint = "1.7.12"
 zizmor = "1.33.1"
+
+# The npm launcher queries GitHub's latest release on first use, even when pinned.
+[tools."http:sfw"]
+version = "1.16.1"
+bin = "sfw"
+url = 'https://github.com/SocketDev/sfw-free/releases/download/v{{ version }}/sfw-free-{{ os() }}-{{ arch(x64="x86_64") }}'
+
+[tools."http:sfw".platforms]
+linux-x64 = { checksum = "sha256:302353af088475ef0aa85afaffe67ef42bd564c437208c92c6a753bc3c4c901d" }
+linux-arm64 = { checksum = "sha256:2e49fcb3246093983bb3468abf392d74f6883de6c40658842d84f4ffc8d42a4e" }
+macos-x64 = { checksum = "sha256:e3de70acf897947c34003b6bad2cb99096251a6d2b2be3c5b705d542f73e8c21" }
+macos-arm64 = { checksum = "sha256:13df606a3eb5ca277f4bd7edd59f68f030c401d305c35e7ebf4a49df9c46bd57" }
