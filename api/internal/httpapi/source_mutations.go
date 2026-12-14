@@ -27,7 +27,7 @@ func (s server) ReferenceCreateSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	access := s.catalog.Sources
-	if access.Store == nil || access.Index == nil {
+	if access.Store == nil {
 		sourceUnavailable(w)
 		return
 	}
@@ -36,12 +36,12 @@ func (s server) ReferenceCreateSource(w http.ResponseWriter, r *http.Request) {
 		sourceError(w, registry.ErrSourceConfiguration, 0)
 		return
 	}
-	id, err := access.Store.CreateCompatible(r.Context(), actor.Subject, legacySource(body))
+	created, err := access.Store.CreateCompatible(r.Context(), actor.Subject, legacySource(body))
 	if err != nil {
 		sourceError(w, err, 0)
 		return
 	}
-	respondSource(w, r, access, id, http.StatusCreated)
+	respondSource(w, created.APIID, body.Layer, created.Revision, http.StatusCreated)
 }
 
 func (s server) ReferenceUpdateSource(w http.ResponseWriter, r *http.Request, id int64) {
@@ -99,12 +99,12 @@ func (s server) ReferenceUpdateSource(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	config.FieldMapping = original.FieldMapping
-	_, err = access.Store.Revise(r.Context(), actor.Subject, row.ID, expected, updated.State, stateEnabled(updated.IsEnabled), config)
+	revision, err := access.Store.Revise(r.Context(), actor.Subject, row.ID, expected, updated.State, stateEnabled(updated.IsEnabled), config)
 	if err != nil {
 		sourceError(w, err, id)
 		return
 	}
-	respondSource(w, r, access, id, http.StatusOK)
+	respondSource(w, id, current.Layer, revision, http.StatusOK)
 }
 
 func mergeSourcePatch(current SourceRead, patch map[string]json.RawMessage) (SourceCreate, error) {
@@ -138,13 +138,8 @@ func mergeSourcePatch(current SourceRead, patch map[string]json.RawMessage) (Sou
 	return result, nil
 }
 
-func respondSource(w http.ResponseWriter, r *http.Request, access SourceAccess, id int64, status int) {
-	row, err := access.Index.ActiveSource(r.Context(), id)
-	if err != nil {
-		sourceError(w, err, id)
-		return
-	}
-	result, err := sourceRead(registrydb.CatalogSourcesRow(row))
+func respondSource(w http.ResponseWriter, id int64, layer string, revision registry.Revision, status int) {
+	result, err := revisionRead(id, layer, revision)
 	if err != nil {
 		sourceUnavailable(w)
 		return

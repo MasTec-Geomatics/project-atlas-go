@@ -46,6 +46,8 @@ func TestConfigurationRejectsAmbiguousOrUnsafeInputs(t *testing.T) {
 	}{
 		{"hostname template", Retrieval{Adapter: DirectHTTP, Format: "GPKG", Endpoint: "https://{state}.example.org/file"}},
 		{"unknown template", Retrieval{Adapter: DirectHTTP, Format: "GPKG", Endpoint: "https://data.example.org/{password}"}},
+		{"unsupported county", Retrieval{Adapter: DirectHTTP, Format: "GPKG", Endpoint: "https://data.example.org/{county}.gpkg"}},
+		{"missing query path", Retrieval{Adapter: ArcGIS, Format: "ESRIJSON", Endpoint: "https://data.example.org/FeatureServer/0"}},
 		{"URL credentials", Retrieval{Adapter: DirectHTTP, Format: "GPKG", Endpoint: "https://someone:secret@data.example.org/file"}},
 		{"query credentials", Retrieval{Adapter: ArcGIS, Format: "ESRIJSON", Endpoint: "https://data.example.org/0/query?token=secret"}},
 		{"member traversal", Retrieval{Adapter: GoAnywhere, Format: "GPKG", Endpoint: "https://data.example.org", ArchiveMember: "../{county}.zip"}},
@@ -57,5 +59,18 @@ func TestConfigurationRejectsAmbiguousOrUnsafeInputs(t *testing.T) {
 				t.Fatal("invalid configuration was accepted")
 			}
 		})
+	}
+}
+
+func TestCountyFilterExpansion(t *testing.T) {
+	c := Config{Retrieval: Retrieval{Endpoint: "https://data.example.org/data", Format: "GPKG", Adapter: DirectHTTP}, Keep: map[string][]string{"county": {"{county}"}}}
+	if c.Validate() == nil {
+		t.Fatal("filter requires county expansion")
+	}
+	c.Adapter = GoAnywhere
+	c.ArchiveMember = "data.zip"
+	v, err := c.Resolve("TX", "201")
+	if err != nil || v.Keep["county"][0] != "201" {
+		t.Fatalf("county filter: %v %+v", err, v)
 	}
 }

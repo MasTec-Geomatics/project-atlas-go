@@ -18,51 +18,52 @@ func FromCompatible(source LegacySource) (Config, error) {
 	return entry.config, nil
 }
 
-func (s Store) CreateCompatible(ctx context.Context, actor string, source LegacySource) (int64, error) {
+type CreatedSource struct {
+	APIID    int64
+	Revision Revision
+}
+
+func (s Store) CreateCompatible(ctx context.Context, actor string, source LegacySource) (CreatedSource, error) {
 	entry, err := source.prepare()
 	if err != nil {
-		return 0, fmt.Errorf("%w: %v", ErrSourceConfiguration, err)
+		return CreatedSource{}, fmt.Errorf("%w: %v", ErrSourceConfiguration, err)
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return 0, err
+		return CreatedSource{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := registrydb.New(tx)
 	providers, err := q.ProvidersForHost(ctx, entry.host)
 	if err != nil {
-		return 0, err
+		return CreatedSource{}, err
 	}
 	if len(providers) != 1 {
-		return 0, fmt.Errorf("%w: endpoint must match one registered provider", ErrSourceConfiguration)
+		return CreatedSource{}, fmt.Errorf("%w: endpoint must match one registered provider", ErrSourceConfiguration)
 	}
-	dataset := registrydb.CreateLegacyDatasetParams{PublicationSchema: entry.schema, PublicationTable: entry.table}
-	if err := q.CreateLegacyDataset(ctx, dataset); err != nil {
-		return 0, err
+	if err := q.LockDatasetNames(ctx); err != nil {
+		return CreatedSource{}, err
 	}
-	datasetID, err := q.LegacyDatasetID(ctx, registrydb.LegacyDatasetIDParams(dataset))
+	datasetID, err := registerDataset(ctx, q, entry)
 	if err != nil {
-		return 0, err
+		return CreatedSource{}, err
 	}
 	id, err := q.CreateSource(ctx, registrydb.CreateSourceParams{DatasetID: datasetID, ProviderID: providers[0]})
 	if err != nil {
-		return 0, err
+		return CreatedSource{}, err
 	}
 	current, err := q.LockSource(ctx, id)
 	if err != nil {
-		return 0, err
+		return CreatedSource{}, err
 	}
-	if _, err := insertRevision(ctx, q, id, current.RequestPolicy, Revision{
+	revision, err := insertRevision(ctx, q, id, current.RequestPolicy, Revision{
 		Actor: actor, State: source.State, Enabled: source.Enabled, Config: entry.config,
-	}); err != nil {
-		return 0, err
-	}
-	apiID, err := q.SourceAPIID(ctx, id)
+	})
 	if err != nil {
-		return 0, err
+		return CreatedSource{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return 0, err
+		return CreatedSource{}, err
 	}
-	return apiID, nil
+	return CreatedSource{APIID: current.ApiSourceID, Revision: revision}, nil
 }

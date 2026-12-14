@@ -209,6 +209,30 @@ func (q *Queries) CreateSource(ctx context.Context, arg CreateSourceParams) (int
 	return id, err
 }
 
+const datasetNames = `-- name: DatasetNames :many
+SELECT publication_table FROM atlas_etl.datasets WHERE publication_schema = $1
+`
+
+func (q *Queries) DatasetNames(ctx context.Context, publicationSchema string) ([]string, error) {
+	rows, err := q.db.Query(ctx, datasetNames, publicationSchema)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var publication_table string
+		if err := rows.Scan(&publication_table); err != nil {
+			return nil, err
+		}
+		items = append(items, publication_table)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findLegacySource = `-- name: FindLegacySource :one
 SELECT id FROM atlas_etl.sources WHERE legacy_source_id = $1
 `
@@ -323,23 +347,24 @@ func (q *Queries) LegacyProviderID(ctx context.Context, slug string) (int64, err
 	return id, err
 }
 
-const lockLegacyImport = `-- name: LockLegacyImport :exec
+const lockDatasetNames = `-- name: LockDatasetNames :exec
 SELECT pg_advisory_xact_lock(804732691205::bigint)
 `
 
-func (q *Queries) LockLegacyImport(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, lockLegacyImport)
+func (q *Queries) LockDatasetNames(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockDatasetNames)
 	return err
 }
 
 const lockSource = `-- name: LockSource :one
-SELECT s.active_revision_id, p.request_policy
+SELECT s.api_source_id, s.active_revision_id, p.request_policy
 FROM atlas_etl.sources s JOIN atlas_etl.providers p ON s.provider_id = p.id
 WHERE s.id=$1 AND s.retired_at IS NULL
 FOR UPDATE OF s
 `
 
 type LockSourceRow struct {
+	ApiSourceID      int64
 	ActiveRevisionID pgtype.Int8
 	RequestPolicy    []byte
 }
@@ -347,7 +372,7 @@ type LockSourceRow struct {
 func (q *Queries) LockSource(ctx context.Context, id int64) (LockSourceRow, error) {
 	row := q.db.QueryRow(ctx, lockSource, id)
 	var i LockSourceRow
-	err := row.Scan(&i.ActiveRevisionID, &i.RequestPolicy)
+	err := row.Scan(&i.ApiSourceID, &i.ActiveRevisionID, &i.RequestPolicy)
 	return i, err
 }
 
@@ -387,17 +412,6 @@ type SetActiveRevisionParams struct {
 func (q *Queries) SetActiveRevision(ctx context.Context, arg SetActiveRevisionParams) error {
 	_, err := q.db.Exec(ctx, setActiveRevision, arg.ID, arg.ActiveRevisionID)
 	return err
-}
-
-const sourceAPIID = `-- name: SourceAPIID :one
-SELECT api_source_id FROM atlas_etl.sources WHERE id = $1
-`
-
-func (q *Queries) SourceAPIID(ctx context.Context, id int64) (int64, error) {
-	row := q.db.QueryRow(ctx, sourceAPIID, id)
-	var api_source_id int64
-	err := row.Scan(&api_source_id)
-	return api_source_id, err
 }
 
 const sourceHistory = `-- name: SourceHistory :many

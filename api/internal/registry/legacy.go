@@ -116,9 +116,11 @@ func prepareLegacy(sources []LegacySource) ([]legacyEntry, error) {
 	entries := make([]legacyEntry, 0, len(sources))
 	idSeen := make(map[int64]bool, len(sources))
 	var problems []error
+	layers := make(map[string]bool)
 	for _, source := range sources {
-		if source.ID <= 0 {
-			problems = append(problems, fmt.Errorf("source %d: identifier must be positive", source.ID))
+		// Migration 00010 reserves IDs starting at 2^40 for generated sources.
+		if source.ID <= 0 || source.ID >= 1<<40 {
+			problems = append(problems, fmt.Errorf("source %d: identifier outside legacy range", source.ID))
 			continue
 		}
 		if idSeen[source.ID] {
@@ -131,10 +133,58 @@ func prepareLegacy(sources []LegacySource) ([]legacyEntry, error) {
 			problems = append(problems, fmt.Errorf("source %d: %w", source.ID, err))
 			continue
 		}
+		layers[source.Layer] = true
 		entries = append(entries, entry)
+	}
+	for layer := range layers {
+		if layers[stateViewBase(layer)] {
+			problems = append(problems, fmt.Errorf("%w: %s conflicts with a state view", ErrSourceConfiguration, layer))
+		}
 	}
 	return entries, errors.Join(problems...)
 }
+
+// State views share a namespace with publication tables.
+func stateViewBase(name string) string {
+	i := strings.LastIndexByte(name, '_')
+	if i <= 0 || len(name)-i != 3 {
+		return ""
+	}
+	if _, ok := geography.Lookup(strings.ToUpper(name[i+1:])); !ok {
+		return ""
+	}
+	return name[:i]
+}
+
+// Both creation paths hold LockDatasetNames until commit, so a conflicting
+// table cannot be registered between the namespace check and the insert.
+func registerDataset(ctx context.Context, q *registrydb.Queries, entry legacyEntry) (int64, error) {
+	names, err := q.DatasetNames(ctx, entry.schema)
+	if err != nil {
+		return 0, err
+	}
+	base := stateViewBase(entry.table)
+	for _, name := range names {
+		if base == name || stateViewBase(name) == entry.table {
+			return 0, fmt.Errorf("%w: publication table conflicts with a state view", ErrSourceConfiguration)
+		}
+	}
+	dataset := registrydb.CreateLegacyDatasetParams{PublicationSchema: entry.schema, PublicationTable: entry.table}
+	if err := q.CreateLegacyDataset(ctx, dataset); err != nil {
+		return 0, err
+	}
+	return q.LegacyDatasetID(ctx, registrydb.LegacyDatasetIDParams(dataset))
+}
+
+type ImportError struct {
+	SourceID int64
+	Err      error
+}
+
+func (e *ImportError) Error() string {
+	return fmt.Sprintf("import legacy source %d failed", e.SourceID)
+}
+func (e *ImportError) Unwrap() error { return e.Err }
 
 type ImportResult struct {
 	Inserted int `json:"inserted"`
@@ -155,14 +205,14 @@ func (s Store) ImportLegacy(ctx context.Context, actor string, sources []LegacyS
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := registrydb.New(tx)
-	if err := q.LockLegacyImport(ctx); err != nil {
+	if err := q.LockDatasetNames(ctx); err != nil {
 		return ImportResult{}, err
 	}
 	var result ImportResult
 	for _, entry := range entries {
 		inserted, err := importEntry(ctx, q, actor, entry)
 		if err != nil {
-			return ImportResult{}, fmt.Errorf("import legacy source %d: %w", entry.source.ID, err)
+			return ImportResult{}, &ImportError{SourceID: entry.source.ID, Err: err}
 		}
 		if inserted {
 			result.Inserted++
@@ -199,11 +249,7 @@ func importEntry(ctx context.Context, q *registrydb.Queries, actor string, entry
 	if err != nil {
 		return false, err
 	}
-	dataset := registrydb.CreateLegacyDatasetParams{PublicationSchema: entry.schema, PublicationTable: entry.table}
-	if err := q.CreateLegacyDataset(ctx, dataset); err != nil {
-		return false, err
-	}
-	datasetID, err := q.LegacyDatasetID(ctx, registrydb.LegacyDatasetIDParams(dataset))
+	datasetID, err := registerDataset(ctx, q, entry)
 	if err != nil {
 		return false, err
 	}
