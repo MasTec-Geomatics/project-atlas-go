@@ -3,12 +3,14 @@ package acquisition
 import (
 	"archive/zip"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
 )
@@ -71,6 +73,20 @@ func TestShareFollowsSessionAndExactFileSelection(t *testing.T) {
 	result, err := client.AcquireShare(context.Background(), provider.URL+"/link/fixture", "well201.zip", store)
 	if err != nil || result.Artifact.Size < 20 {
 		t.Fatalf("download from share failed: %+v %v", result, err)
+	}
+	releases := 0
+	limited := client.WithPermit(func(context.Context) (func(time.Duration) error, error) {
+		return func(time.Duration) error {
+			releases++
+			if releases == 3 {
+				return &Failure{Kind: ProviderBudget}
+			}
+			return nil
+		}, nil
+	})
+	var failure *Failure
+	if _, err := limited.AcquireShare(t.Context(), provider.URL+"/link/fixture", "well201.zip", store); !errors.As(err, &failure) || failure.Kind != ProviderBudget {
+		t.Fatalf("lost release failure after %d requests: %v", releases, err)
 	}
 	invalid.Store(true)
 	if _, err := client.AcquireShare(t.Context(), provider.URL+"/link/fixture", "well201.zip", store); err == nil {
