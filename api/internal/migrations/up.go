@@ -61,7 +61,7 @@ func Up(ctx context.Context, database, dsn string) error {
 		return err
 	}
 	if _, err := provider.Up(ctx); err != nil {
-		return fmt.Errorf("apply %s migrations: %s", database, dbdiag.FailureKind(err))
+		return fmt.Errorf("apply %s migrations: %s", database, migrationFailure(err))
 	}
 	if database == Reference {
 		return migrateRiver(ctx, dsn)
@@ -92,4 +92,17 @@ func migrateRiver(ctx context.Context, dsn string) error {
 		return fmt.Errorf("apply River migrations: %s", dbdiag.FailureKind(err))
 	}
 	return nil
+}
+
+func migrationFailure(err error) string {
+	var partial *goose.PartialError
+	if errors.As(err, &partial) && partial.Failed != nil && partial.Failed.Source != nil {
+		return fmt.Sprintf("version %d: %s", partial.Failed.Source.Version, dbdiag.FailureKind(err))
+	}
+	for _, category := range []error{goose.ErrVersionNotFound, goose.ErrAlreadyApplied, goose.ErrNotApplied, goose.ErrNoMigrations} {
+		if errors.Is(err, category) {
+			return category.Error()
+		}
+	}
+	return dbdiag.FailureKind(err)
 }
