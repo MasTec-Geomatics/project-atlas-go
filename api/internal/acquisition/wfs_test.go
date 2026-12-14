@@ -99,3 +99,18 @@ func TestWFSRetainsIdentityAcrossLongCommonPrefixes(t *testing.T) {
 		t.Fatal("duplicate was accepted")
 	}
 }
+
+func TestWFSCompletenessChecksFeatureResponse(t *testing.T) {
+	for _, tc := range []struct {
+		matched, returned, tail string
+		valid                   bool
+	}{
+		{"2", "2", "", true}, {"3", "2", "", false}, {"2", "1", "", false}, {"2", "2", "<wfs:truncatedResponse/>", false},
+	} {
+		body := fmt.Sprintf(`<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" numberMatched="%s" numberReturned="%s"><wfs:member><record fid="a"/></wfs:member><wfs:member><record fid="b"/></wfs:member>%s</wfs:FeatureCollection>`, tc.matched, tc.returned, tc.tail)
+		err := verifyFeatureCollection(strings.NewReader(body), 2)
+		if (err == nil) != tc.valid {
+			t.Errorf("verification %+v: %v", tc, err)
+		}
+	}
+}
