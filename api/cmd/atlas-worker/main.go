@@ -73,7 +73,7 @@ func run() (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, files.Close()) }()
-	processor, err := pipeline.New(pool, files, logger, pipeline.Limits{
+	processor, err := pipeline.New(ctx, pool, files, logger, pipeline.Limits{
 		WorkDir: getenv("ATLAS_WORK_DIR", "/tmp/atlas-work"), OGRBinary: getenv("ATLAS_OGR_BINARY", "/usr/bin/ogr2ogr"),
 		ExtractBytes: extractLimit, FeatureBytes: featureLimit, ArchiveFiles: 10000,
 		ArcGIS: acquisition.ArcGISPolicy{PageSize: 100, MaxFeatures: 1_000_000, MaxPageBytes: 64 << 20},
@@ -85,6 +85,7 @@ func run() (result error) {
 	if err != nil {
 		return err
 	}
+	defer processor.Close()
 	checks, err := monitor.New(pool)
 	if err != nil {
 		return errors.New("initialize source monitoring")

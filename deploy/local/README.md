@@ -44,4 +44,6 @@ The catalog endpoints require a Clerk session bearer token. Set `CLERK_JWT_KEY` 
 
 The local Compose worker starts after the reference migration service completes. It uses a named artifact volume and configurable concurrency. The API and worker can be built and released separately. Set `VITE_CLERK_PUBLISHABLE_KEY` to invoke Clerk in the browser at build time. The default local stack serves the home page and keeps protected routes closed until sign-in is configured.
 
+Each worker process uses two connection pools to the reference database. Downloads and version checks share a dedicated pool for provider advisory locks, so waits and long transfers leave connections available for River and stage updates. Both pools use the reference DSN's `pool_max_conns` limit (or the pgx default). Budget up to twice that limit per worker process. The provider pool opens connections on demand.
+
 Reference operators can run **Check for updates** from the source catalog. The independent worker records HTTP availability and version comparisons against the validator saved with the installed load. Set `ATLAS_SOURCE_CHECK_INTERVAL_SECONDS` to enable scheduled checks in the isolated stack. An unset interval disables the schedule. The check observes the provider and does not submit a reload automatically.

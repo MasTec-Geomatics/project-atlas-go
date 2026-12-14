@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"time"
 
@@ -13,14 +12,14 @@ import (
 
 func (p *Pipeline) ProviderPermit(providerID int64, minimumSpacing time.Duration) acquisition.Permit {
 	return func(ctx context.Context) (func(time.Duration), error) {
-		conn, err := p.pool.Acquire(ctx)
+		conn, err := p.providerPool.Acquire(ctx)
 		if err != nil {
-			return nil, &acquisition.Failure{Kind: acquisition.ProviderBudget, Retryable: true}
+			return nil, providerError(ctx)
 		}
 		q := pipelinedb.New(conn)
 		if err := q.LockProvider(ctx, providerID); err != nil {
 			discardBudgetConnection(conn)
-			return nil, &acquisition.Failure{Kind: acquisition.ProviderBudget, Retryable: true}
+			return nil, providerError(ctx)
 		}
 		var once sync.Once
 		stop := func(cooldown time.Duration) {
@@ -54,13 +53,17 @@ func (p *Pipeline) ProviderPermit(providerID int64, minimumSpacing time.Duration
 		}
 		if err != nil {
 			stop(0)
-			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-				return nil, err
-			}
-			return nil, &acquisition.Failure{Kind: acquisition.ProviderBudget, Retryable: true}
+			return nil, providerError(ctx)
 		}
 		return stop, nil
 	}
+}
+
+func providerError(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return &acquisition.Failure{Kind: acquisition.ProviderBudget, Retryable: true}
 }
 
 func waitForProvider(ctx context.Context, duration time.Duration) error {
