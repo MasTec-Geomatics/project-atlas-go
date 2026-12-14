@@ -33,7 +33,7 @@ Define expected behavior, including existing behavior that callers rely on. Writ
 
 Use Go's standard testing package and Testcontainers for real PostgreSQL/PostGIS integration tests. Use Vitest and Testing Library for frontend behavior. Keep fixtures and test databases isolated from operational environments. Review original tests and implementation before translating behavior.
 
-Scope Go formatting and analysis to `api/` using gofmt, goimports and golangci-lint once configured. Scope TypeScript, frontend formatting, lint and CSS checks to `web/`, using its configured tools. IDEs and CI should use the same component-level settings.
+Scope Go formatting and analysis to `api/` using gofumpt and goimports through golangci-lint. Scope TypeScript, frontend formatting, lint and CSS checks to `web/`, using its configured tools. IDEs and CI should use the same component-level settings.
 
 ## Contracts, migrations and documentation
 

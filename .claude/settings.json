@@ -1,0 +1,24 @@
+{
+    "$schema": "https://json.schemastore.org/claude-code-settings.json",
+    "permissions": {
+        "defaultMode": "dontAsk",
+        "allow": [
+            "Read",
+            "Grep",
+            "Glob",
+            "Edit(./tests/acceptance/**)"
+        ],
+        "deny": [
+            "Read(./.env)",
+            "Read(./.env.*)",
+            "Read(./**/.env)",
+            "Read(./**/.env.*)",
+            "Bash(git push *)",
+            "Bash(git merge *)",
+            "Bash(docker *)",
+            "Bash(sudo *)",
+            "WebFetch",
+            "WebSearch"
+        ]
+    }
+}

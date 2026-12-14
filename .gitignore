@@ -1,0 +1,52 @@
+# JetBrains IDEs
+.idea/
+*.iml
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Local credentials
+/secrets/
+*.key
+*.p12
+*.pfx
+
+# Go
+/api/bin/
+/api/coverage.out
+/api/coverage.html
+*.test
+*.prof
+
+# Frontend
+node_modules/
+/web/dist/
+/web/coverage/
+*.tsbuildinfo
+
+# Python (future components)
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.py[cod]
+
+# Local data and logs
+/logs/
+/tmp/
+*.log
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Agent workspace and local credentials
+.worktrees/
+.claude/settings.local.json
+CLAUDE.local.md
+**/auth.json
+**/.credentials.json

@@ -17,7 +17,7 @@ Dates in ADR headers record when the foundation documentation was written. The d
 | 0007 | [Independent background processing](0007-independent-background-processing.md) | Accepted | — | Run durable PostgreSQL-backed River jobs in independent Go workers |
 | 0008 | [Docker and Docker Compose](0008-docker-and-docker-compose.md) | Accepted | — | Use Docker and Docker Compose for local infrastructure and initial deployments |
 | 0009 | [Doppler configuration and secrets management](0009-doppler-configuration-and-secrets-management.md) | Accepted | — | Use Doppler to supply environment-specific configuration and secrets at runtime |
-| 0010 | [Native dependency management and Just](0010-native-dependency-management-and-just.md) | Accepted | — | Use Go Modules in `api/`, Bun and the applicable Node.js runtime in `web/`, uv for approved Python components and Cargo for approved Rust components |
+| 0010 | [Native dependency management and Just](0010-native-dependency-management-and-just.md) | Accepted | — | As amended by [0027](0027-agent-development.md), use mise for provisioning, Go Modules in `api/`, Bun and the applicable Node.js runtime in `web/`, uv for approved Python components and Cargo for approved Rust components |
 | 0011 | [Traefik ingress and same-origin routing](0011-traefik-ingress-and-same-origin-routing.md) | Accepted | — | Use Traefik to route `/api/*` to the API and app routes to the frontend under one browser origin |
 | 0012 | [Blue/green deployment strategy](0012-blue-green-deployment-strategy.md) | Accepted | — | Stage the candidate frontend and API, verify readiness and compatibility, and switch traffic using Traefik |
 | 0013 | [QGIS as primary spatial editing environment](0013-qgis-as-primary-spatial-editing-environment.md) | Accepted | — | Use QGIS for desktop analysis, authorized operational edits and quality control |
@@ -35,6 +35,7 @@ Dates in ADR headers record when the foundation documentation was written. The d
 | 0024 | [Dataset validation and schema management](0024-dataset-validation-and-schema-management.md) | Accepted | 2026-12-11 | Gate publication on data quality and support source-native or normalized schemas |
 | 0025 | [Source lifecycle, health monitoring and scheduling](0025-source-lifecycle-health-monitoring-and-scheduling.md) | Accepted | 2026-12-11 | Manage source lifecycle and authorize scheduled refresh separately from monitoring |
 | 0026 | [Reference administration, security and configuration auditing](0026-reference-administration-security-and-configuration-auditing.md) | Accepted | 2026-12-11 | Enforce RBAC and audit source revisions and administrative actions |
+| 0027 | [Local development and agent isolation](0027-agent-development.md) | Accepted | 2026-12-14 | Amend ADR 0010 for mise and gofumpt and isolate local development roles |
 
 ADRs 0007, 0017, 0018 and 0020 record their project owner-approved amendments dated 2026-12-11. See the [open-decisions register](../open-decisions.md) for implementation choices still pending.
 

@@ -426,5 +426,4 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 
 	request(http.MethodPost, "/api/v1/reference/loads", operator, `[{"layer":"boundaries.counties","state":"TX","expected_publication_id":"0"}]`, 422)
 	request(http.MethodPost, "/api/v1/reference/loads", operator, fmt.Sprintf(`[{"layer":"boundaries.counties","state":"TX","federal_only":true,"expected_publication_id":"%s"}]`, modes.Updates[0].PublicationId), 202)
-
 }

@@ -108,7 +108,8 @@ func streamChecks(w http.ResponseWriter, r *http.Request, checks *monitor.Checks
 		for _, event := range events {
 			checked++
 			after = event.ID
-			if !send(map[string]any{"stage": "checking", "checked": checked, "total": batch.Total,
+			if !send(map[string]any{
+				"stage": "checking", "checked": checked, "total": batch.Total,
 				"layer": event.PublicationSchema + "." + event.PublicationTable, "state": event.State,
 			}) {
 				return

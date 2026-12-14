@@ -105,8 +105,13 @@ func TestWFSCompletenessChecksFeatureResponse(t *testing.T) {
 		matched, returned, tail string
 		valid                   bool
 	}{
-		{"2", "2", "", true}, {"3", "2", "", false}, {"2", "1", "", false}, {"2", "2", "<wfs:truncatedResponse/>", false},
-		{"unknown", "2", "", true}, {"unknown", "1", "", false}, {"2", "unknown", "", false},
+		{"2", "2", "", true},
+		{"3", "2", "", false},
+		{"2", "1", "", false},
+		{"2", "2", "<wfs:truncatedResponse/>", false},
+		{"unknown", "2", "", true},
+		{"unknown", "1", "", false},
+		{"2", "unknown", "", false},
 	} {
 		body := fmt.Sprintf(`<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" numberMatched="%s" numberReturned="%s"><wfs:member><record fid="a"/></wfs:member><wfs:member><record fid="b"/></wfs:member>%s</wfs:FeatureCollection>`, tc.matched, tc.returned, tc.tail)
 		err := verifyFeatureCollection(strings.NewReader(body), 2)

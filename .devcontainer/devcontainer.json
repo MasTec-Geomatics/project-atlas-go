@@ -1,0 +1,10 @@
+{
+    "name": "Agentic Development Environment",
+    "dockerComposeFile": "compose.yaml",
+    "service": "development",
+    "workspaceFolder": "/workspace",
+    "remoteUser": "developer",
+    "updateRemoteUserUID": true,
+    "overrideCommand": false,
+    "shutdownAction": "stopCompose"
+}
