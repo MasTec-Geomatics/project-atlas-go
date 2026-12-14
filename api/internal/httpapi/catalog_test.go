@@ -32,6 +32,28 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	writeDeadline  time.Time
+	boundedWrites  int
+	rejectDeadline bool
+}
+
+func (w *deadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	if w.rejectDeadline {
+		return http.ErrNotSupported
+	}
+	w.writeDeadline = deadline
+	return nil
+}
+
+func (w *deadlineRecorder) Write(data []byte) (int, error) {
+	if !w.writeDeadline.IsZero() {
+		w.boundedWrites++
+	}
+	return w.ResponseRecorder.Write(data)
+}
+
 func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -172,7 +194,11 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		req := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(ctx)
 		req.Header.Set("Authorization", bearer)
 		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, req)
+		recorder := &deadlineRecorder{ResponseRecorder: response}
+		handler.ServeHTTP(recorder, req)
+		if method == http.MethodPost && path == "/api/v1/reference/sources/checks" && (recorder.boundedWrites != 2 || !recorder.writeDeadline.IsZero()) {
+			t.Fatalf("expected deadlines for progress and completion, got %d", recorder.boundedWrites)
+		}
 		if response.Code != status {
 			t.Fatalf("%s %s: wanted %d, got %d %s", method, path, status, response.Code, response.Body)
 		}
@@ -273,10 +299,18 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	if err != nil || queued.Total != 1 || queued.Status != "queued" {
 		t.Fatalf("incorrect pinned total: %+v %v", queued, err)
 	}
-	waiting := httptest.NewRecorder()
+	waiting := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 	streamChecks(waiting, httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx), checks, batchID, time.Millisecond)
 	if !strings.Contains(waiting.Body.String(), "queued") {
 		t.Fatalf("no queued notice: %s", waiting.Body)
+	}
+	if waiting.boundedWrites != 1 || !waiting.writeDeadline.IsZero() {
+		t.Fatal("queued notification needs its own write deadline")
+	}
+	blocked := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder(), rejectDeadline: true}
+	streamChecks(blocked, httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx), checks, batchID, time.Millisecond)
+	if blocked.Body.Len() != 0 {
+		t.Fatal("attempted an unbounded stream write")
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	permit := func(int64, time.Duration) acquisition.Permit {

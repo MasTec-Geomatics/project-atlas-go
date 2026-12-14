@@ -61,7 +61,13 @@ func streamChecks(w http.ResponseWriter, r *http.Request, checks *monitor.Checks
 	controller := http.NewResponseController(w)
 	encoder := json.NewEncoder(w)
 	send := func(event map[string]any) bool {
-		return encoder.Encode(event) == nil && controller.Flush() == nil
+		if err := controller.SetWriteDeadline(time.Now().Add(idle)); err != nil {
+			return false
+		}
+		if encoder.Encode(event) != nil || controller.Flush() != nil {
+			return false
+		}
+		return controller.SetWriteDeadline(time.Time{}) == nil
 	}
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
