@@ -74,7 +74,9 @@ function renderChecks(currentUpdate: boolean) {
       return Response.json({
         checked_count: 1,
         unchecked_count: 0,
-        updates: currentUpdate ? [{ ...observation, federal_only: false, error: null }] : [],
+        updates: currentUpdate
+          ? [{ ...observation, federal_only: false, error: null, publication_id: "123" }]
+          : [],
         mode_history: [
           { ...observation, federal_only: true, version_state: "changed" },
           { ...observation, federal_only: false, version_state: "unchanged" },
@@ -103,6 +105,8 @@ it("queues only the current update when another load mode changed historically",
   await user.click(await screen.findByRole("button", { name: "Load available updates" }));
   expect(await screen.findByText("View queued loads")).toBeInTheDocument();
   expect(queued).toHaveBeenCalledExactlyOnceWith(
-    JSON.stringify([{ layer: layer.name, state: "TX", federal_only: false }]),
+    JSON.stringify([
+      { layer: layer.name, state: "TX", federal_only: false, expected_publication_id: "123" },
+    ]),
   );
 });
