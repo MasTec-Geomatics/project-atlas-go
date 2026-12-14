@@ -248,6 +248,21 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 		if _, err := pool.Exec(ctx, "ALTER TABLE atlas_etl.provider_budgets DROP CONSTRAINT fail_cooldown"); err != nil {
 			t.Fatal(err)
 		}
+		afterShutdown, stopProbe := context.WithTimeout(ctx, 200*time.Millisecond)
+		defer stopProbe()
+		if granted, err := pipeline.ProviderPermit(1, 0)(afterShutdown); err == nil {
+			_ = granted(0)
+			t.Fatal("lost cooldown on handoff")
+		} else if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+		var protected bool
+		if err := pool.QueryRow(ctx, "SELECT NOT request_pending AND next_request_at > clock_timestamp() + interval '47 hours' FROM atlas_etl.provider_budgets WHERE provider_id=1").Scan(&protected); err != nil || !protected {
+			t.Fatalf("missing durable handoff cooldown: %v", err)
+		}
+		if _, err := pool.Exec(ctx, "UPDATE atlas_etl.provider_budgets SET next_request_at=now() WHERE provider_id=1"); err != nil {
+			t.Fatal(err)
+		}
 	})
 
 	if _, err := pool.Exec(ctx, `

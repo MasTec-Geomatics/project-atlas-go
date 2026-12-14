@@ -367,3 +367,56 @@ func (q *Queries) StartBatch(ctx context.Context, requestedBy string) (int64, er
 	err := row.Scan(&id)
 	return id, err
 }
+
+const verifiedModeHistory = `-- name: VerifiedModeHistory :many
+SELECT DISTINCT ON (e.dataset_id, e.state, e.federal_only)
+       d.publication_schema, d.publication_table, e.state, e.federal_only,
+       o.version_state, o.checked_at, p.published_at
+FROM atlas_etl.source_observations o
+JOIN atlas_etl.publications p ON p.execution_id = o.execution_id
+JOIN atlas_etl.executions e ON e.id = p.execution_id
+JOIN atlas_etl.datasets d ON d.id = e.dataset_id
+WHERE o.version_state IN ('changed','unchanged')
+  AND o.availability = 'available' AND o.failure_category IS NULL
+ORDER BY e.dataset_id, e.state, e.federal_only,
+         p.published_at DESC, e.id DESC, o.checked_at DESC, o.id DESC
+`
+
+type VerifiedModeHistoryRow struct {
+	PublicationSchema string
+	PublicationTable  string
+	State             string
+	FederalOnly       bool
+	VersionState      string
+	CheckedAt         pgtype.Timestamptz
+	PublishedAt       pgtype.Timestamptz
+}
+
+// A late check against an older publication cannot supersede a newer verified load.
+func (q *Queries) VerifiedModeHistory(ctx context.Context) ([]VerifiedModeHistoryRow, error) {
+	rows, err := q.db.Query(ctx, verifiedModeHistory)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VerifiedModeHistoryRow
+	for rows.Next() {
+		var i VerifiedModeHistoryRow
+		if err := rows.Scan(
+			&i.PublicationSchema,
+			&i.PublicationTable,
+			&i.State,
+			&i.FederalOnly,
+			&i.VersionState,
+			&i.CheckedAt,
+			&i.PublishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

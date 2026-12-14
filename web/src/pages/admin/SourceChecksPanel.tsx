@@ -26,6 +26,7 @@ export function SourceChecksPanel() {
 
   const data = summary.data?.status === 200 ? summary.data.data : undefined;
   const updates = data?.updates ?? [];
+  const history = data?.mode_history ?? [];
   const eligible = updates.filter((update) => update.error === null);
 
   async function check() {
@@ -116,6 +117,42 @@ export function SourceChecksPanel() {
             </Table.Tbody>
           </Table>
         </Table.ScrollContainer>
+      )}
+      {history.length > 0 && (
+        <details>
+          <summary>Latest verified checks by load mode ({history.length})</summary>
+          <Text size="sm" c="dimmed">
+            Historical checks may refer to earlier publications. Only current updates can be loaded.
+          </Text>
+          <Table.ScrollContainer minWidth={680}>
+            <Table striped>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Layer</Table.Th>
+                  <Table.Th>State</Table.Th>
+                  <Table.Th>Load mode</Table.Th>
+                  <Table.Th>Version</Table.Th>
+                  <Table.Th>Checked</Table.Th>
+                  <Table.Th>Published</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {history.map((entry) => (
+                  <Table.Tr key={`${entry.layer}/${entry.state}/${entry.federal_only}`}>
+                    <Table.Td>{entry.layer}</Table.Td>
+                    <Table.Td>{entry.state}</Table.Td>
+                    <Table.Td>{entry.federal_only ? "Federal only" : "Standard"}</Table.Td>
+                    <Table.Td>
+                      {entry.version_state === "changed" ? "Changed" : "Unchanged"}
+                    </Table.Td>
+                    <Table.Td>{formatDate(entry.checked_at, dates)}</Table.Td>
+                    <Table.Td>{formatDate(entry.last_pulled, dates)}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        </details>
       )}
       {load.isSuccess && (
         <Anchor component={Link} to="/admin/reference">

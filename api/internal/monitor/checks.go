@@ -154,11 +154,21 @@ type Update struct {
 	Problem     *string
 }
 
+type ModeHistory struct {
+	Layer        string
+	State        string
+	FederalOnly  bool
+	VersionState string
+	CheckedAt    time.Time
+	PublishedAt  time.Time
+}
+
 type Summary struct {
-	CheckedAt *time.Time
-	Checked   int
-	Unchecked int
-	Updates   []Update
+	ModeHistory []ModeHistory
+	CheckedAt   *time.Time
+	Checked     int
+	Unchecked   int
+	Updates     []Update
 }
 
 func (c *Checks) Summary(ctx context.Context) (Summary, error) {
@@ -170,7 +180,17 @@ func (c *Checks) Summary(ctx context.Context) (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
-	summary := Summary{Updates: []Update{}}
+	history, err := c.q.VerifiedModeHistory(ctx)
+	if err != nil {
+		return Summary{}, err
+	}
+	summary := Summary{Updates: []Update{}, ModeHistory: make([]ModeHistory, 0, len(history))}
+	for _, row := range history {
+		summary.ModeHistory = append(summary.ModeHistory, ModeHistory{
+			Layer: row.PublicationSchema + "." + row.PublicationTable, State: row.State, FederalOnly: row.FederalOnly,
+			VersionState: row.VersionState, CheckedAt: row.CheckedAt.Time, PublishedAt: row.PublishedAt.Time,
+		})
+	}
 	if checkedAt.Valid {
 		summary.CheckedAt = &checkedAt.Time
 	}

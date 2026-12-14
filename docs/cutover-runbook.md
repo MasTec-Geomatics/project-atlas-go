@@ -29,7 +29,7 @@ Any result blocks that upgrade. Version 10 preserves legacy IDs and reserves the
 
 ### Approve inherited publication targets
 
-Reference migration 00014 starts with an empty approval list. Run the migration before deploying the new worker. Stop older publishers first. A catalog entry alone cannot authorize changes to existing data. A new table or state view created by the worker is recorded in the same transaction as publication. For any existing relation, including prior Go outputs, an authorized database owner must first check its ownership, definition, grants, dependencies, current contents and rollback evidence against the approved inventory.
+Apply all reference migrations through 00016 before starting the new workers. Drain older workers first and keep them offline during the handoff. Reference migration 00014 starts with an empty approval list. Run the migration before deploying the new worker. Stop older publishers first. A catalog entry alone cannot authorize changes to existing data. A new table or state view created by the worker is recorded in the same transaction as publication. For any existing relation, including prior Go outputs, an authorized database owner must first check its ownership, definition, grants, dependencies, current contents and rollback evidence against the approved inventory.
 
 During isolated rehearsal, verify each dataset and state view separately. For example, after approval of the table `hydro.streams` and its TX view, the owner can record those exact objects in the reference database with the following statement. Require two returned rows for this example. Run it in an explicit transaction. Check each returned identity against the inventory before committing. Roll back on any discrepancy.
 
@@ -44,6 +44,8 @@ WHERE d.publication_schema = 'hydro' AND d.publication_table = 'streams'
     OR (c.relname = 'streams_tx' AND c.relkind = 'v'))
 RETURNING dataset_id, relation_name, relation_oid;
 ```
+
+Approval keeps the existing state view definition intact by default, including any column restrictions. After a separate access review, the database owner may set `allow_view_expansion` on a specific approved state view only when all readers may see every current and future column and the standard state filter is appropriate. This permits the worker to replace its definition on publication. Leave the flag disabled for restricted projections.
 
 Repeat the approval check after the frozen import, before enabling workers. Never copy object identifiers between databases. After a logical restore or object replacement, keep workers stopped until the owner has reconciled stale entries against the newly approved identities. If an approved object is missing, publication stops before creation. Restore the missing object and revalidate its identity, or have the owner retire the stale approval in a reviewed transaction before authorizing a fresh publication. Never automatically transfer approval by name. Grant no approval-table writes to API or catalog accounts. The worker needs only SELECT and INSERT on this table. Limit its schema creation rights to approved publication schemas and its ownership rights to approved outputs. Keep unrelated writable data outside that role. Rehearse rejection of an unapproved relation and verify the original data remains intact.
 

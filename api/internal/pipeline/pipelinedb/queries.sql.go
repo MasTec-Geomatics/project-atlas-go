@@ -11,20 +11,37 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const extendProviderCooldown = `-- name: ExtendProviderCooldown :exec
-INSERT INTO atlas_etl.provider_budgets (provider_id, next_request_at)
-VALUES ($1, clock_timestamp() + $2::bigint * interval '1 millisecond')
+const beginProviderRequest = `-- name: BeginProviderRequest :exec
+INSERT INTO atlas_etl.provider_budgets (provider_id, next_request_at, request_pending)
+VALUES ($1, clock_timestamp() + $2::bigint * interval '1 millisecond', true)
 ON CONFLICT (provider_id) DO UPDATE SET next_request_at =
-    greatest(atlas_etl.provider_budgets.next_request_at, EXCLUDED.next_request_at)
+    greatest(atlas_etl.provider_budgets.next_request_at, EXCLUDED.next_request_at), request_pending = true
 `
 
-type ExtendProviderCooldownParams struct {
+type BeginProviderRequestParams struct {
 	ProviderID   int64
 	Milliseconds int64
 }
 
-func (q *Queries) ExtendProviderCooldown(ctx context.Context, arg ExtendProviderCooldownParams) error {
-	_, err := q.db.Exec(ctx, extendProviderCooldown, arg.ProviderID, arg.Milliseconds)
+func (q *Queries) BeginProviderRequest(ctx context.Context, arg BeginProviderRequestParams) error {
+	_, err := q.db.Exec(ctx, beginProviderRequest, arg.ProviderID, arg.Milliseconds)
+	return err
+}
+
+const finishProviderRequest = `-- name: FinishProviderRequest :exec
+UPDATE atlas_etl.provider_budgets
+SET next_request_at = greatest(next_request_at, clock_timestamp() + $1::bigint * interval '1 millisecond'),
+    request_pending = false
+WHERE provider_id = $2
+`
+
+type FinishProviderRequestParams struct {
+	Milliseconds int64
+	ProviderID   int64
+}
+
+func (q *Queries) FinishProviderRequest(ctx context.Context, arg FinishProviderRequestParams) error {
+	_, err := q.db.Exec(ctx, finishProviderRequest, arg.Milliseconds, arg.ProviderID)
 	return err
 }
 
@@ -76,18 +93,22 @@ func (q *Queries) GetCheckpoint(ctx context.Context, arg GetCheckpointParams) (G
 	return i, err
 }
 
-const providerDelayMillis = `-- name: ProviderDelayMillis :one
-SELECT COALESCE((
-    SELECT greatest(0, ceil(extract(epoch FROM next_request_at - clock_timestamp()) * 1000))
-    FROM atlas_etl.provider_budgets WHERE provider_id = $1
-), 0)::bigint
+const providerDelay = `-- name: ProviderDelay :one
+SELECT b.request_pending,
+       greatest(0, ceil(extract(epoch FROM b.next_request_at - clock_timestamp()) * 1000))::bigint AS millis
+FROM atlas_etl.provider_budgets b WHERE b.provider_id=$1
 `
 
-func (q *Queries) ProviderDelayMillis(ctx context.Context, providerID int64) (int64, error) {
-	row := q.db.QueryRow(ctx, providerDelayMillis, providerID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
+type ProviderDelayRow struct {
+	RequestPending bool
+	Millis         int64
+}
+
+func (q *Queries) ProviderDelay(ctx context.Context, providerID int64) (ProviderDelayRow, error) {
+	row := q.db.QueryRow(ctx, providerDelay, providerID)
+	var i ProviderDelayRow
+	err := row.Scan(&i.RequestPending, &i.Millis)
+	return i, err
 }
 
 const readHTTPCache = `-- name: ReadHTTPCache :one

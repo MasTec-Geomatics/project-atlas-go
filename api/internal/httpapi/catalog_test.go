@@ -372,6 +372,37 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 			t.Fatalf("after %s: %+v %v", tc.state, got, err)
 		}
 	}
+	// Only the latest publication is installed. Superseded modes retain their
+	// last verified outcome even after a later inconclusive probe.
+	if _, err := reference.Exec(ctx, `
+		WITH federal AS (
+			INSERT INTO atlas_etl.executions (dataset_id,state,federal_only,requested_by,configuration_snapshot,status,finished_at)
+			SELECT 1,'TX',true,'fixture',configuration_snapshot,'succeeded',now()
+			FROM atlas_etl.executions WHERE id=$1 RETURNING id
+		), published AS (
+			INSERT INTO atlas_etl.publications (execution_id,dataset_id,state,row_count)
+			SELECT id,1,'TX',1 FROM federal RETURNING execution_id
+		), batch AS (
+			INSERT INTO atlas_etl.source_check_batches(requested_by,status,finished_at)
+			VALUES ('fixture','succeeded',now()) RETURNING id
+		)
+		INSERT INTO atlas_etl.source_observations(batch_id,execution_id,availability,version_state)
+		SELECT batch.id,published.execution_id,'available','changed' FROM batch CROSS JOIN published
+	`, runs[0].Id); err != nil {
+		t.Fatal(err)
+	}
+	latest := request(http.MethodGet, "/api/v1/reference/sources/checks", viewer, "", 200)
+	var modes SourceChecksRead
+	if err := json.Unmarshal(latest.Body.Bytes(), &modes); err != nil || modes.ModeHistory == nil || len(*modes.ModeHistory) != 2 {
+		t.Fatalf("per-mode check history missing: %s %v", latest.Body, err)
+	}
+	statePreferred, federal := (*modes.ModeHistory)[0], (*modes.ModeHistory)[1]
+	if statePreferred.FederalOnly || statePreferred.VersionState != Unchanged || statePreferred.CheckedAt.IsZero() ||
+		statePreferred.Layer != "boundaries.counties" || statePreferred.State != "TX" ||
+		!federal.FederalOnly || federal.VersionState != Changed || federal.LastPulled.IsZero() ||
+		modes.CheckedCount != 1 || modes.UncheckedCount != 0 || len(modes.Updates) != 1 || !modes.Updates[0].FederalOnly {
+		t.Fatalf("history contaminated installed summary: %s", latest.Body)
+	}
 	if err := checks.Schedule(ctx, time.Hour); err != nil {
 		t.Fatal(err)
 	}

@@ -79,3 +79,17 @@ ON CONFLICT (singleton) DO NOTHING;
 UPDATE atlas_etl.source_check_schedule
 SET next_check_at = now() + sqlc.arg(interval_seconds)::bigint * interval '1 second'
 WHERE singleton AND next_check_at <= now();
+
+-- name: VerifiedModeHistory :many
+-- A late check against an older publication cannot supersede a newer verified load.
+SELECT DISTINCT ON (e.dataset_id, e.state, e.federal_only)
+       d.publication_schema, d.publication_table, e.state, e.federal_only,
+       o.version_state, o.checked_at, p.published_at
+FROM atlas_etl.source_observations o
+JOIN atlas_etl.publications p ON p.execution_id = o.execution_id
+JOIN atlas_etl.executions e ON e.id = p.execution_id
+JOIN atlas_etl.datasets d ON d.id = e.dataset_id
+WHERE o.version_state IN ('changed','unchanged')
+  AND o.availability = 'available' AND o.failure_category IS NULL
+ORDER BY e.dataset_id, e.state, e.federal_only,
+         p.published_at DESC, e.id DESC, o.checked_at DESC, o.id DESC;

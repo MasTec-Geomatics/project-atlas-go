@@ -98,7 +98,11 @@ SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class WHERE oid = to_regclass($3::tex
                WHERE r.dataset_id = $1 AND r.relation_name = $2) AS registered,
        EXISTS (SELECT 1 FROM atlas_etl.publication_relations AS r
                WHERE r.dataset_id = $1 AND r.relation_name = $2
-                 AND r.relation_oid = to_regclass($3::text)) AS approved
+                 AND r.relation_oid = to_regclass($3::text)) AS approved,
+       EXISTS (SELECT 1 FROM atlas_etl.publication_relations AS r
+               WHERE r.dataset_id = $1 AND r.relation_name = $2
+                 AND r.relation_oid = to_regclass($3::text)
+                 AND r.allow_view_expansion) AS expandable
 `
 
 type PublicationRelationParams struct {
@@ -111,12 +115,18 @@ type PublicationRelationRow struct {
 	Present    bool
 	Registered bool
 	Approved   bool
+	Expandable bool
 }
 
 func (q *Queries) PublicationRelation(ctx context.Context, arg PublicationRelationParams) (PublicationRelationRow, error) {
 	row := q.db.QueryRow(ctx, publicationRelation, arg.DatasetID, arg.RelationName, arg.Qualified)
 	var i PublicationRelationRow
-	err := row.Scan(&i.Present, &i.Registered, &i.Approved)
+	err := row.Scan(
+		&i.Present,
+		&i.Registered,
+		&i.Approved,
+		&i.Expandable,
+	)
 	return i, err
 }
 
