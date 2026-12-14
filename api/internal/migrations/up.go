@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 
+	dbdiag "github.com/MasTec-Geomatics/project-atlas-go/api/internal/database"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -40,7 +41,7 @@ func Up(ctx context.Context, database, dsn string) error {
 	defer func() { _ = db.Close() }()
 	var actual string
 	if err := db.QueryRowContext(ctx, "SELECT current_database()").Scan(&actual); err != nil {
-		return fmt.Errorf("connect to %s migration database", database)
+		return fmt.Errorf("connect to %s migration database: %s", database, dbdiag.FailureKind(err))
 	}
 	if actual != database {
 		return fmt.Errorf("migration URL must target the %s database", database)
@@ -60,7 +61,7 @@ func Up(ctx context.Context, database, dsn string) error {
 		return err
 	}
 	if _, err := provider.Up(ctx); err != nil {
-		return fmt.Errorf("apply %s migrations: %w", database, err)
+		return fmt.Errorf("apply %s migrations: %s", database, dbdiag.FailureKind(err))
 	}
 	if database == Reference {
 		return migrateRiver(ctx, dsn)
@@ -71,7 +72,7 @@ func Up(ctx context.Context, database, dsn string) error {
 func migrateRiver(ctx context.Context, dsn string) error {
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
-		return errors.New("open River migration pool")
+		return fmt.Errorf("open River migration pool: %s", dbdiag.FailureKind(err))
 	}
 	defer pool.Close()
 	migrator, err := rivermigrate.New(riverpgxv5.New(pool), &rivermigrate.Config{Schema: JobSchema})
@@ -81,14 +82,14 @@ func migrateRiver(ctx context.Context, dsn string) error {
 	// Keep the deployment lock on a separate session while River manages its own transactions.
 	session, err := pgx.Connect(ctx, dsn)
 	if err != nil {
-		return errors.New("open River migration lock session")
+		return fmt.Errorf("open River migration lock session: %s", dbdiag.FailureKind(err))
 	}
 	defer func() { _ = session.Close(context.Background()) }()
 	if _, err := session.Exec(ctx, "SELECT pg_advisory_lock(804732691204::bigint)"); err != nil {
-		return errors.New("acquire River migration lock")
+		return fmt.Errorf("acquire River migration lock: %s", dbdiag.FailureKind(err))
 	}
 	if _, err := migrator.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
-		return fmt.Errorf("apply River migrations: %w", err)
+		return fmt.Errorf("apply River migrations: %s", dbdiag.FailureKind(err))
 	}
 	return nil
 }
