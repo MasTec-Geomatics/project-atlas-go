@@ -87,7 +87,7 @@ func (q *Queries) CatalogLayers(ctx context.Context) ([]CatalogLayersRow, error)
 
 const catalogSources = `-- name: CatalogSources :many
 SELECT s.id, s.api_source_id, d.publication_schema, d.publication_table,
-       r.configuration, r.state, r.enabled, r.created_at
+       r.configuration, r.state, r.enabled, r.created_at, r.id AS revision_id
 FROM atlas_etl.sources s
 JOIN atlas_etl.datasets d ON d.id = s.dataset_id
 JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
@@ -104,6 +104,7 @@ type CatalogSourcesRow struct {
 	State             pgtype.Text
 	Enabled           bool
 	CreatedAt         pgtype.Timestamptz
+	RevisionID        int64
 }
 
 func (q *Queries) CatalogSources(ctx context.Context) ([]CatalogSourcesRow, error) {
@@ -124,6 +125,7 @@ func (q *Queries) CatalogSources(ctx context.Context) ([]CatalogSourcesRow, erro
 			&i.State,
 			&i.Enabled,
 			&i.CreatedAt,
+			&i.RevisionID,
 		); err != nil {
 			return nil, err
 		}

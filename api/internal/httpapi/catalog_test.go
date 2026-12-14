@@ -156,7 +156,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		case tc.code == 200:
 			var sources []SourceRead
 			err := json.Unmarshal(recorder.Body.Bytes(), &sources)
-			if err != nil || len(sources) != 1 || sources[0].Id != 301 || sources[0].State != nil ||
+			if err != nil || len(sources) != 1 || sources[0].RevisionId < 1 || sources[0].Id != 301 || sources[0].State != nil ||
 				sources[0].AccessType != "file" || sources[0].Format != "GPKG" || !sources[0].IsEnabled {
 				t.Fatalf("unexpected source response: %s %v", recorder.Body, err)
 			}
@@ -200,16 +200,29 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	request(http.MethodPost, "/api/v1/reference/sources", operator, payload, 403)
 	added := request(http.MethodPost, "/api/v1/reference/sources", maintainer, payload, 201)
 	var created SourceRead
-	if err := json.Unmarshal(added.Body.Bytes(), &created); err != nil || created.Id == 301 ||
+	if err := json.Unmarshal(added.Body.Bytes(), &created); err != nil || created.RevisionId < 1 || created.Id == 301 ||
 		created.IsEnabled || created.License == nil || *created.License != "fixture" {
 		t.Fatalf("unexpected inserted source: %s %v", added.Body, err)
 	}
-	updated := request(http.MethodPatch, fmt.Sprintf("/api/v1/reference/sources/%d", created.Id),
-		maintainer, `{"license":null,"is_enabled":true}`, 200)
+	sourcePath := fmt.Sprintf("/api/v1/reference/sources/%d", created.Id)
+	for _, invalid := range []string{`{"license":null}`, `{"revision_id":null}`, `{"revision_id":0}`, `{"revision_id":"1"}`} {
+		request(http.MethodPatch, sourcePath, maintainer, invalid, 422)
+	}
+	updated := request(http.MethodPatch, sourcePath, maintainer,
+		fmt.Sprintf(`{"revision_id":%d,"license":null,"is_enabled":true}`, created.RevisionId), 200)
 	var patched SourceRead
 	if err := json.Unmarshal(updated.Body.Bytes(), &patched); err != nil || patched.Id != created.Id ||
-		!patched.IsEnabled || patched.License != nil || patched.DownloadUrl != created.DownloadUrl {
+		patched.RevisionId <= created.RevisionId || !patched.IsEnabled || patched.License != nil || patched.DownloadUrl != created.DownloadUrl {
 		t.Fatalf("unexpected source patch: %s %v", updated.Body, err)
+	}
+
+	request(http.MethodPatch, sourcePath, maintainer,
+		fmt.Sprintf(`{"revision_id":%d,"license":"fixture","is_enabled":false}`, created.RevisionId), 409)
+	list := request(http.MethodGet, "/api/v1/reference/sources", viewer, "", 200)
+	var sources []SourceRead
+	if err := json.Unmarshal(list.Body.Bytes(), &sources); err != nil || len(sources) != 2 ||
+		sources[1].Id != created.Id || sources[1].RevisionId != patched.RevisionId || !sources[1].IsEnabled || sources[1].License != nil {
+		t.Fatalf("stale patch changed source: %s %v", list.Body, err)
 	}
 
 	if _, err := reference.Exec(ctx, `

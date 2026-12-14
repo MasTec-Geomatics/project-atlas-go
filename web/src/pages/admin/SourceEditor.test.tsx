@@ -39,3 +39,48 @@ it("creates a configured source and refreshes the catalog after save", async () 
     keep: { STATEFP: ["48"] },
   });
 });
+
+it("keeps the original revision and draft when another maintainer saves first", async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({}, { status: 409 }));
+  vi.stubGlobal("fetch", fetch);
+  const query = new QueryClient();
+  const close = vi.fn();
+  const source = {
+    id: 42,
+    revision_id: 71,
+    layer: "hydro.wetlands",
+    state: null,
+    download_url: "https://data.example.org/features.gpkg",
+    format: "GPKG",
+    access_type: "file",
+    source_layer: null,
+    file_name: null,
+    license: null,
+    attribution: null,
+    keep: null,
+    clip_to_state: false,
+    is_enabled: true,
+    is_heavy: false,
+    updated_at: "2026-05-01T00:00:00Z",
+  };
+  const editor = (revision: number) => (
+    <QueryClientProvider client={query}>
+      <SourceEditor source={{ ...source, revision_id: revision }} close={close} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(editor(71));
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("License"), "draft");
+  rerender(editor(72));
+  await user.click(screen.getByRole("button", { name: "Save source" }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  const options = fetch.mock.calls[0]?.[1] as RequestInit;
+  expect(options.method).toBe("PATCH");
+  expect(JSON.parse(typeof options.body === "string" ? options.body : "null")).toMatchObject({
+    revision_id: 71,
+    license: "draft",
+  });
+  expect(await screen.findByText(/reopen/i)).toBeInTheDocument();
+  expect(screen.getByLabelText("License")).toHaveValue("draft");
+  expect(close).not.toHaveBeenCalled();
+});

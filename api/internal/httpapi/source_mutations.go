@@ -59,12 +59,21 @@ func (s server) ReferenceUpdateSource(w http.ResponseWriter, r *http.Request, id
 		sourceError(w, registry.ErrSourceConfiguration, id)
 		return
 	}
+	var expected int64
+	if err := json.Unmarshal(patch["revision_id"], &expected); err != nil || expected < 1 {
+		sourceError(w, fmt.Errorf("%w: a positive revision_id is required", registry.ErrSourceConfiguration), id)
+		return
+	}
 	row, err := access.Index.ActiveSource(r.Context(), id)
 	if err != nil {
 		sourceError(w, err, id)
 		return
 	}
-	current, err := sourceRead(sourceRow(row))
+	if row.RevisionID != expected {
+		sourceError(w, registry.ErrStaleRevision, id)
+		return
+	}
+	current, err := sourceRead(registrydb.CatalogSourcesRow(row))
 	if err != nil {
 		sourceUnavailable(w)
 		return
@@ -85,7 +94,7 @@ func (s server) ReferenceUpdateSource(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	config.FieldMapping = original.FieldMapping
-	_, err = access.Store.Revise(r.Context(), actor.Subject, row.ID, row.RevisionID, updated.State, stateEnabled(updated.IsEnabled), config)
+	_, err = access.Store.Revise(r.Context(), actor.Subject, row.ID, expected, updated.State, stateEnabled(updated.IsEnabled), config)
 	if err != nil {
 		sourceError(w, err, id)
 		return
@@ -124,20 +133,13 @@ func mergeSourcePatch(current SourceRead, patch map[string]json.RawMessage) (Sou
 	return result, nil
 }
 
-func sourceRow(row registrydb.ActiveSourceRow) registrydb.CatalogSourcesRow {
-	return registrydb.CatalogSourcesRow{
-		ID: row.ID, ApiSourceID: row.ApiSourceID, PublicationSchema: row.PublicationSchema, PublicationTable: row.PublicationTable,
-		Configuration: row.Configuration, State: row.State, Enabled: row.Enabled, CreatedAt: row.CreatedAt,
-	}
-}
-
 func respondSource(w http.ResponseWriter, r *http.Request, access SourceAccess, id int64, status int) {
 	row, err := access.Index.ActiveSource(r.Context(), id)
 	if err != nil {
 		sourceError(w, err, id)
 		return
 	}
-	result, err := sourceRead(sourceRow(row))
+	result, err := sourceRead(registrydb.CatalogSourcesRow(row))
 	if err != nil {
 		sourceUnavailable(w)
 		return
