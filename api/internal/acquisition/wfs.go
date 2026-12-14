@@ -50,10 +50,8 @@ func (h *HTTP) AcquireWFS(ctx context.Context, endpoint string, params WFSReques
 	switch params.Version {
 	case "1.1.0":
 		query.Set("typeName", params.Layer)
-
 	case "2.0.0":
 		query.Set("typeNames", params.Layer)
-
 	default:
 		return artifact.Artifact{}, &Failure{Kind: InvalidRequest}
 	}
