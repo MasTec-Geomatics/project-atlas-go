@@ -21,7 +21,7 @@ In `reference`, grant `USAGE` on `atlas_etl` and `SELECT` on its `datasets`, `so
 - For catalog edits, grant `SELECT` on `providers`, `INSERT` on `source_revisions` and `UPDATE (active_revision_id)` on `sources`. Creation also needs `INSERT` on `datasets` and `sources` and `USAGE` on the `api_source_ids` sequence.
 - For load history and progress, grant `SELECT` on `executions`, `execution_sources`, `publications`, `artifact_checkpoints` and `stage_runs`. Source-check summaries also read `providers`, `source_observations` and `source_check_batches`.
 - For load submission, grant `SELECT` on `providers`, `INSERT` on `executions` and `execution_sources` and `UPDATE (job_id)` on `executions`. Cancellation also updates execution and stage status and timestamps, records stage failures and needs `SELECT (execution_id)` and `DELETE` on `staged_features`.
-- For manual checks, grant `SELECT` and `INSERT` on `source_check_batches` and `source_check_targets` and `UPDATE (job_id, total, status, finished_at)` on `source_check_batches`.
+- For manual checks, grant `SELECT` on `publications` and `executions` to pin the installed targets, then grant `SELECT` and `INSERT` on `source_check_batches` and `source_check_targets` and `UPDATE (job_id, total, status, finished_at)` on `source_check_batches`.
 - Queue operations need `USAGE` on `atlas_jobs` and `SELECT` on `atlas_jobs.river_job`. Grant `INSERT` and sequence `USAGE` for enqueueing and `UPDATE` for cancellation. Keep migration and worker privileges separate.
 
 ## Rehearse source catalog adoption
