@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os/exec"
@@ -73,12 +74,54 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	pipeline, err := New(pool, files, logger, Limits{
+	limits := Limits{
 		WorkDir: filepath.Join(root, "work"), OGRBinary: gdal, ExtractBytes: 8192, FeatureBytes: 8192, ArchiveFiles: 10,
+	}
+	t.Run("provider budget leaves database writes available", func(t *testing.T) {
+		cfg := pool.Config()
+		cfg.MaxConns = 1
+		small, err := pgxpool.NewWithConfig(ctx, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer small.Close()
+		worker, err := New(ctx, small, files, logger, limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer worker.Close()
+		release, err := worker.ProviderPermit(1, 0)(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release(0)
+		write, cancelWrite := context.WithTimeout(ctx, time.Second)
+		defer cancelWrite()
+		if _, err := small.Exec(write, "UPDATE atlas_etl.providers SET name = name WHERE id = 1"); err != nil {
+			t.Fatalf("active provider permit blocked worker writes: %v", err)
+		}
+		wait, cancelWait := context.WithTimeout(ctx, 30*time.Millisecond)
+		defer cancelWait()
+		if stop, err := worker.ProviderPermit(1, 0)(wait); err == nil {
+			stop(0)
+			t.Fatal("duplicate permit granted")
+		} else if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("waiting for a permit lost deadline: %v", err)
+		}
+		release(0)
+		again, cancelAgain := context.WithTimeout(ctx, time.Second)
+		defer cancelAgain()
+		stop, err := worker.ProviderPermit(1, 0)(again)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stop(0)
 	})
+	pipeline, err := New(ctx, pool, files, logger, limits)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer pipeline.Close()
 	// Separate pools use independent PostgreSQL sessions, as two worker processes would.
 	secondPool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
@@ -89,13 +132,16 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondWorker := &Pipeline{pool: secondPool, logger: logger}
+	secondWorker := &Pipeline{providerPool: secondPool, logger: logger}
 	blocked, stopBlocked := context.WithTimeout(ctx, 30*time.Millisecond)
-	_, blockedErr := secondWorker.ProviderPermit(1, 0)(blocked)
+	unexpected, blockedErr := secondWorker.ProviderPermit(1, 0)(blocked)
 	stopBlocked()
+	if unexpected != nil {
+		unexpected(0)
+	}
 	first(80 * time.Millisecond)
-	if blockedErr == nil {
-		t.Fatal("second worker acquired an occupied provider slot")
+	if !errors.Is(blockedErr, context.DeadlineExceeded) {
+		t.Fatalf("expected deadline waiting for occupied provider slot, got %v", blockedErr)
 	}
 	before := time.Now()
 	second, err := secondWorker.ProviderPermit(1, 0)(ctx)

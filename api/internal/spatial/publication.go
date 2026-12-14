@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/geography"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/spatial/spatialdb"
 	"github.com/jackc/pgx/v5"
 )
@@ -19,9 +20,7 @@ func PublishState(ctx context.Context, tx pgx.Tx, executionID int64, attempt int
 	if err != nil {
 		return err
 	}
-	if !slices.Contains([]string{
-		"boundaries", "hydro", "cultural", "environment", "energy", "utilities", "land", "soils", "transportation", "storage",
-	}, target.PublicationSchema) || len(target.PublicationTable) > 60 || !columnIdentifier.MatchString(target.PublicationTable) {
+	if !registry.ValidLayer(target.PublicationSchema + "." + target.PublicationTable) {
 		return ErrValidation
 	}
 	if _, ok := geography.Lookup(target.State); !ok {

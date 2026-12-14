@@ -40,15 +40,16 @@ type Limits struct {
 }
 
 type Pipeline struct {
-	pool     *pgxpool.Pool
-	store    *artifact.Store
-	logger   *slog.Logger
-	limits   Limits
-	stages   metric.Int64Counter
-	duration metric.Float64Histogram
+	pool         *pgxpool.Pool
+	providerPool *pgxpool.Pool
+	store        *artifact.Store
+	logger       *slog.Logger
+	limits       Limits
+	stages       metric.Int64Counter
+	duration     metric.Float64Histogram
 }
 
-func New(pool *pgxpool.Pool, store *artifact.Store, logger *slog.Logger, limits Limits) (*Pipeline, error) {
+func New(ctx context.Context, pool *pgxpool.Pool, store *artifact.Store, logger *slog.Logger, limits Limits) (*Pipeline, error) {
 	if !filepath.IsAbs(limits.WorkDir) || !filepath.IsAbs(limits.OGRBinary) ||
 		limits.ExtractBytes <= 0 || limits.FeatureBytes <= 0 || limits.ArchiveFiles <= 0 {
 		return nil, errors.New("invalid pipeline limits")
@@ -65,7 +66,23 @@ func New(pool *pgxpool.Pool, store *artifact.Store, logger *slog.Logger, limits 
 	if err != nil {
 		return nil, err
 	}
-	return &Pipeline{pool: pool, store: store, logger: logger, limits: limits, stages: count, duration: duration}, nil
+	// Session advisory locks span provider waits and response reads. Keep those
+	// sessions separate so River and stage updates can always use the worker pool.
+	cfg := pool.Config()
+	cfg.MinConns, cfg.MinIdleConns = 0, 0
+	providerPool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &Pipeline{
+		pool: pool, providerPool: providerPool, store: store, logger: logger,
+		limits: limits, stages: count, duration: duration,
+	}, nil
+}
+
+// Close releases provider sessions after workers drain. The caller owns the worker pool.
+func (p *Pipeline) Close() {
+	p.providerPool.Close()
 }
 
 type source struct {

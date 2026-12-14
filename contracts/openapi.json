@@ -388,6 +388,12 @@
               "null"
             ]
           },
+          "revision_id": {
+            "description": "Active revision when the source was read. Send this unchanged when saving edits.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
           "source_layer": {
             "title": "Source Layer",
             "type": [
@@ -423,7 +429,8 @@
           "attribution",
           "is_enabled",
           "is_heavy",
-          "updated_at"
+          "updated_at",
+          "revision_id"
         ],
         "title": "SourceRead",
         "type": "object"
@@ -508,6 +515,12 @@
               "null"
             ]
           },
+          "revision_id": {
+            "description": "Active revision when the source was read. Send this unchanged when saving edits.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
           "source_layer": {
             "title": "Source Layer",
             "type": [
@@ -517,7 +530,10 @@
           }
         },
         "title": "SourceUpdate",
-        "type": "object"
+        "type": "object",
+        "required": [
+          "revision_id"
+        ]
       },
       "SourceUpdateRead": {
         "description": "A loaded layer whose last change check found a newer file or an error.\n\nAttributes:\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, such as ``TX``.\n    last_pulled: When the layer last loaded successfully for the state.\n    federal_only: Whether that load left out the state's own sources, and so did the\n        check. Loading the pair again the same way needs ``federal_only`` too.\n    error: Why the source couldn't be checked, or ``None`` when it has a newer file.",
@@ -1081,7 +1097,7 @@
     },
     "/api/v1/reference/sources/{source_id}": {
       "patch": {
-        "description": "Change a source. Only the fields sent are changed.\n\nArgs:\n    source_id: The source's id.\n    body: The fields to change.\n    engine: Engine for the reference database.\n    request: Request carrying the maintainer credential for Heavy changes.\n\nReturns:\n    The updated source.\n\nRaises:\n    HTTPException: 404 when there is no source with that id.",
+        "description": "Change only the fields sent. Supply revision_id from the source being edited. If another edit has already changed the source, reload it and reconcile changes before retrying.",
         "operationId": "reference-update_source",
         "parameters": [
           {

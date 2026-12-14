@@ -1,9 +1,17 @@
 import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { renderRoute } from "@/test/render";
 
 describe("HomePage", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(["1.2.3", "v1.2.3"])("shows one version prefix for %s", async (version) => {
+    vi.stubEnv("VITE_APP_VERSION", version);
+    renderRoute("/");
+    expect(await screen.findByText("v1.2.3")).toBeInTheDocument();
+  });
+
   it("shows the Atlas heading", async () => {
     renderRoute("/");
 

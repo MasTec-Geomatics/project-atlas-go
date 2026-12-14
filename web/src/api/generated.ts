@@ -255,6 +255,11 @@ export interface SourceRead {
   layer: string;
   /** @nullable */
   license: string | null;
+  /**
+   * Active revision when the source was read. Send this unchanged when saving edits.
+   * @minimum 1
+   */
+  revision_id: number;
   /** @nullable */
   source_layer: string | null;
   /** @nullable */
@@ -312,6 +317,11 @@ export interface SourceUpdate {
   keep?: SourceUpdateKeep;
   /** @nullable */
   license?: string | null;
+  /**
+   * Active revision when the source was read. Send this unchanged when saving edits.
+   * @minimum 1
+   */
+  revision_id: number;
   /** @nullable */
   source_layer?: string | null;
 }
@@ -2090,19 +2100,7 @@ export const getReferenceUpdateSourceUrl = (sourceId: number) => {
 };
 
 /**
- * Change a source. Only the fields sent are changed.
- *
- * Args:
- *     source_id: The source's id.
- *     body: The fields to change.
- *     engine: Engine for the reference database.
- *     request: Request carrying the maintainer credential for Heavy changes.
- *
- * Returns:
- *     The updated source.
- *
- * Raises:
- *     HTTPException: 404 when there is no source with that id.
+ * Change only the fields sent. Supply revision_id from the source being edited. If another edit has already changed the source, reload it and reconcile changes before retrying.
  * @summary Update Source
  */
 export const referenceUpdateSource = async (
@@ -2164,19 +2162,7 @@ export type ReferenceUpdateSourceMutationError = ErrorType<void | HTTPValidation
 export type ReferenceUpdateSourceMutationVariables = { sourceId: number; data: SourceUpdate };
 
 /**
- * Change a source. Only the fields sent are changed.
- *
- * Args:
- *     source_id: The source's id.
- *     body: The fields to change.
- *     engine: Engine for the reference database.
- *     request: Request carrying the maintainer credential for Heavy changes.
- *
- * Returns:
- *     The updated source.
- *
- * Raises:
- *     HTTPException: 404 when there is no source with that id.
+ * Change only the fields sent. Supply revision_id from the source being edited. If another edit has already changed the source, reload it and reconcile changes before retrying.
  * @summary Update Source
  */
 export const useReferenceUpdateSource = <

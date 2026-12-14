@@ -81,7 +81,14 @@ const flags = [
   { name: "is_heavy", label: "Heavy" },
 ] as const;
 
-export function SourceEditor({ source, close }: { source: SourceRead | null; close: () => void }) {
+export function SourceEditor({
+  source: initialSource,
+  close,
+}: {
+  source: SourceRead | null;
+  close: () => void;
+}) {
+  const [source] = useState(initialSource);
   const query = useQueryClient();
   const create = useReferenceCreateSource();
   const revise = useReferenceUpdateSource();
@@ -102,7 +109,10 @@ export function SourceEditor({ source, close }: { source: SourceRead | null; clo
       };
       try {
         if (source) {
-          await revise.mutateAsync({ sourceId: source.id, data });
+          await revise.mutateAsync({
+            sourceId: source.id,
+            data: { ...data, revision_id: source.revision_id },
+          });
         } else {
           await create.mutateAsync({ data: { ...data, layer, state: state || null } });
         }
@@ -112,6 +122,13 @@ export function SourceEditor({ source, close }: { source: SourceRead | null; clo
         ]);
         close();
       } catch (error) {
+        if (source && error instanceof ApiError && error.status === 409) {
+          setMessage(
+            "This source changed while you were editing. Copy your edits, then reopen the source to review the latest version.",
+          );
+          await query.invalidateQueries({ queryKey: getReferenceListSourcesQueryKey() });
+          return;
+        }
         if (
           error instanceof ApiError &&
           typeof error.body === "object" &&

@@ -251,6 +251,7 @@ The repository contains independent language-specific development projects.
 - Use Git for version control.
 - Use GitHub CLI for GitHub operations.
 - Follow Conventional Commits.
+- Sign every commit, including merge commits. Add a Co-authored-by trailer for each AI that contributed to the change.
 - Keep commits focused on a single logical change.
 - Develop changes on appropriately named feature branches.
 - Do not push directly to protected branches.

@@ -96,7 +96,7 @@ func sourceRead(row registrydb.CatalogSourcesRow) (SourceRead, error) {
 		return SourceRead{}, errors.New("unknown source adapter")
 	}
 	read := SourceRead{
-		Id: row.ApiSourceID, Layer: row.PublicationSchema + "." + row.PublicationTable, DownloadUrl: config.Endpoint,
+		Id: row.ApiSourceID, RevisionId: row.RevisionID, Layer: row.PublicationSchema + "." + row.PublicationTable, DownloadUrl: config.Endpoint,
 		AccessType: access, Format: config.Format, SourceLayer: optional(config.Layer), FileName: optional(config.ArchiveMember),
 		ClipToState: config.ClipToState, License: optional(config.License), Attribution: optional(config.Attribution),
 		IsEnabled: row.Enabled, IsHeavy: config.Heavy, UpdatedAt: row.CreatedAt.Time,

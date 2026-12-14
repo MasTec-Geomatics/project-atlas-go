@@ -64,7 +64,7 @@ ORDER BY d.publication_schema, d.publication_table;
 
 -- name: CatalogSources :many
 SELECT s.id, s.api_source_id, d.publication_schema, d.publication_table,
-       r.configuration, r.state, r.enabled, r.created_at
+       r.configuration, r.state, r.enabled, r.created_at, r.id AS revision_id
 FROM atlas_etl.sources s
 JOIN atlas_etl.datasets d ON d.id = s.dataset_id
 JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
