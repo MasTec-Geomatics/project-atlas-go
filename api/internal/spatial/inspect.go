@@ -114,18 +114,13 @@ func inspectFile(ctx context.Context, file *os.File, size int64, directory strin
 		suffix = ".osm"
 	}
 	dataset := filepath.Join(directory, "input"+suffix)
-	out, err := os.OpenFile(dataset, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return "", "", err
-	}
-	_, copyErr := io.CopyN(out, cancelReader{ctx, io.NewSectionReader(file, 0, size)}, size)
-	return dataset, hint, errors.Join(copyErr, out.Close())
+	return dataset, hint, CopyDataset(ctx, file, size, dataset)
 }
 
 func readMetadata(ctx context.Context, binary, dataset, driver string) (inspection.Result, error) {
 	cmd := exec.CommandContext(ctx, binary, "-ro", "-json", "-so", "-al", "-nomd", "-nocount", "-noextent", "-if", driver, dataset)
 	cmd.Dir = filepath.Dir(dataset)
-	cmd.Env = []string{"PROJ_NETWORK=OFF", "GDAL_PAM_ENABLED=NO", "LC_ALL=C", "GML_SKIP_RESOLVE_ELEMS=ALL", "GML_DOWNLOAD_SCHEMA=NO", "GML_DOWNLOAD_WFS_SCHEMA=NO", "GML_USE_SCHEMA_IMPORT=NO", "GML_EXPOSE_GML_ID=YES"}
+	cmd.Env = offlineGDALEnv()
 	if driver == "OSM" {
 		config, err := os.CreateTemp(cmd.Dir, ".atlas-osm-")
 		if err != nil {
@@ -146,8 +141,8 @@ func readMetadata(ctx context.Context, binary, dataset, driver string) (inspecti
 	switch {
 	case ctx.Err() != nil:
 		return inspection.Result{}, ctx.Err()
-	case output.overflow:
-		return inspection.Result{}, ErrTransformSize
+	case output.writeErr != nil:
+		return inspection.Result{}, output.writeErr
 	case err != nil:
 		return inspection.Result{}, ErrTransform
 	}

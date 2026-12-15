@@ -482,12 +482,7 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 			return nil, errors.New("source requires an archive")
 		}
 		dataset = filepath.Join(directory, "input"+extension[driver])
-		local, err := os.OpenFile(dataset, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err != nil {
-			return nil, err
-		}
-		_, copyErr := io.Copy(local, file)
-		if err := errors.Join(copyErr, local.Close()); err != nil {
+		if err := spatial.CopyDataset(ctx, file, size, dataset); err != nil {
 			return nil, err
 		}
 	}

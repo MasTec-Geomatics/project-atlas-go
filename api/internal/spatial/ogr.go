@@ -46,10 +46,10 @@ func TransformInExtent(ctx context.Context, binary, dataset, driver, layer strin
 	args := []string{
 		"-if", driver, "-f", "GeoJSONSeq", "-lco", "RS=NO", "-lco", "COORDINATE_PRECISION=15", "-dim", "XY", "-t_srs", "EPSG:4326",
 	}
-	if extent != nil {
-		if !extent.valid() {
-			return ErrMissingOutline
-		}
+	if extent != nil && !extent.valid() {
+		return ErrMissingOutline
+	}
+	if extent != nil && safeExtentFilter(ctx, binary, dataset, driver, layer, *extent) {
 		args = append(args, "-spat")
 		for _, coordinate := range extent {
 			args = append(args, strconv.FormatFloat(coordinate, 'f', -1, 64))
@@ -61,11 +61,8 @@ func TransformInExtent(ctx context.Context, binary, dataset, driver, layer strin
 		args = append(args, layer)
 	}
 	command := exec.CommandContext(ctx, binary, args...)
-	command.Env = []string{"PROJ_NETWORK=OFF", "GDAL_PAM_ENABLED=NO", "LC_ALL=C"}
+	command.Env = offlineGDALEnv()
 	command.Dir = filepath.Dir(dataset)
-	if driver == "GML" {
-		command.Env = append(command.Env, "GML_EXPOSE_GML_ID=YES")
-	}
 	if driver == "OSM" {
 		configuration, err := os.CreateTemp(command.Dir, ".atlas-osm-")
 		if err != nil {
@@ -88,8 +85,12 @@ func TransformInExtent(ctx context.Context, binary, dataset, driver, layer strin
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
-	case bounded.overflow:
-		return ErrTransformSize
+	case bounded.writeErr != nil:
+		// Run prioritizes an unsuccessful exit over a concurrent stdout copy error.
+		if errors.Is(bounded.writeErr, ErrTransformSize) {
+			return ErrTransformSize
+		}
+		return fmt.Errorf("%w: write features: %w", ErrTransform, bounded.writeErr)
 	case err != nil:
 		return fmt.Errorf("%w: execute ogr2ogr%s: %w", ErrTransform, diagnostic.code(), err)
 	default:
@@ -100,16 +101,20 @@ func TransformInExtent(ctx context.Context, binary, dataset, driver, layer strin
 type boundedWriter struct {
 	output    io.Writer
 	remaining int64
-	overflow  bool
+	writeErr  error
 }
 
 func (w *boundedWriter) Write(data []byte) (int, error) {
 	if int64(len(data)) > w.remaining {
-		w.overflow = true
+		w.writeErr = ErrTransformSize
 		return 0, ErrTransformSize
 	}
 	n, err := w.output.Write(data)
 	w.remaining -= int64(n)
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+	w.writeErr = err
 	return n, err
 }
 
