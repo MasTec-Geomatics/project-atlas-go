@@ -6,6 +6,8 @@ The reference operations require the Atlas load operator permission. Readers can
 
 `POST /api/v1/reference/loads` accepts a JSON array of up to 10,000 selections within 4 MiB. Each needs a catalog layer and uppercase state code. Omit `federal_only` for the normal selection, which prefers enabled state-specific definitions. Set it to true for federal definitions only. Omit `expected_publication_id` for a manual load. Send the exact positive decimal publication ID as a string for a conditional refresh. Neither optional property accepts explicit null.
 
+Atlas decodes every entry first. If an entry has an invalid type, an explicit null option, or a missing or empty layer or state, the response lists only invalid entries by position. Conflict detection and source selection run only after all entries pass this step.
+
 Identical pairs collapse into the first occurrence. Conflicting modes or publication IDs reject the batch. The response groups conflicts first, then invalid or unsupported selections in input order. If the plan is valid, Atlas reports already active pairs in input order. Concurrent changes can still produce a conflict during transactional submission. The whole batch rolls back on a conflict.
 
 The Go contract returns HTTP 422 with a string array in `detail`, including for malformed JSON. FastAPI may instead return structured validation objects. Go uses strict JSON booleans and preserves the catalog allowlist for HTTPS endpoints. A successful HTTP 202 lists accepted selections and does not imply that publication has completed.

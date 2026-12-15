@@ -218,6 +218,16 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	for _, invalid := range []string{"[]", "null", "{", batch + "null", `[{"layer":"boundaries.counties","state":"TX","federal_only":null}]`, `[{"layer":"boundaries.counties","state":"TX","expected_publication_id":null}]`, `[{"layer":"boundaries.counties","state":"tx"}]`} {
 		request(http.MethodPost, loadsPath, operator, invalid, 422)
 	}
+	const mixed = `[
+		{"layer":"boundaries.counties","state":"TX"},
+		{"layer":"boundaries.counties","state":"TX","federal_only":true},
+		{"layer":"boundaries.counties","state":"AL","federal_only":null}
+	]`
+	rejected := request(http.MethodPost, loadsPath, operator, mixed, 422)
+	var problems struct{ Detail []string }
+	if err := json.Unmarshal(rejected.Body.Bytes(), &problems); err != nil || len(problems.Detail) != 1 || !strings.HasPrefix(problems.Detail[0], "Invalid load at position 3.") {
+		t.Fatalf("expected only the invalid entry before conflict checks: %s", rejected.Body)
+	}
 	started := request(http.MethodPost, "/api/v1/reference/loads", operator, batch, 202)
 	if body := strings.TrimSpace(started.Body.String()); body != `{"loads":[{"federal_only":false,"layer":"boundaries.counties","state":"TX"}]}` {
 		t.Fatalf("unexpected submitted batch: %s", body)
