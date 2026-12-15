@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 
@@ -125,11 +126,13 @@ func (h *HTTP) acquireShareOnce(ctx context.Context, rawURL, filename string, st
 		return Result{}, classify(ctx, err)
 	}
 	contentType := http.DetectContentType(prefix)
+	// County archives may be listed without an extension.
+	ext := path.Ext(filename)
 	if strings.HasPrefix(contentType, "text/html") ||
-		(strings.HasSuffix(strings.ToLower(filename), ".zip") && contentType != "application/zip") {
+		((ext == "" || strings.EqualFold(ext, ".zip")) && contentType != "application/zip") {
 		return Result{}, &Failure{Kind: InvalidResponse}
 	}
-	file, err := store.Persist(ctx, &nonEmptyReader{reader: body})
+	file, err := store.Persist(ctx, h.download(body, response.ContentLength))
 	if err != nil {
 		return Result{}, classify(ctx, err)
 	}
@@ -185,7 +188,7 @@ func shareFileAction(page []byte, token, filename string) (string, string, *Fail
 			if err != nil {
 				return "", "", &Failure{Kind: InvalidResponse}
 			}
-			if requested := listing.files[filename]; requested != "" {
+			if requested := listing.selectFile(filename); requested != "" {
 				if click != "" {
 					return "", "", &Failure{Kind: InvalidResponse}
 				}
@@ -260,3 +263,26 @@ func sameOrigin(left, right *url.URL) bool {
 	}
 	return left.Scheme == right.Scheme && strings.EqualFold(left.Hostname(), right.Hostname()) && port(left) == port(right)
 }
+
+// selectFile keeps load selection exact. Only inspection can leave an
+// unresolved county placeholder, which matches the first filename in name order.
+func (listing shareListing) selectFile(filename string) string {
+	prefix, suffix, template := strings.Cut(filename, "{county}")
+	if !template {
+		return listing.files[filename]
+	}
+	var first string
+	for name := range listing.files {
+		county, ok := strings.CutPrefix(name, prefix)
+		if !ok {
+			continue
+		}
+		county, ok = strings.CutSuffix(county, suffix)
+		if ok && shareCounty.MatchString(county) && (first == "" || name < first) {
+			first = name
+		}
+	}
+	return listing.files[first]
+}
+
+var shareCounty = regexp.MustCompile(`^[A-Za-z0-9]+$`)

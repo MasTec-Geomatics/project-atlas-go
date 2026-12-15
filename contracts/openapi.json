@@ -16,6 +16,13 @@
             "title": "Name",
             "type": "string"
           },
+          "state_codes": {
+            "description": "States with enabled state-specific sources. Federal coverage is reported separately.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -31,7 +38,7 @@
         "type": "object"
       },
       "LoadRead": {
-        "description": "The last load of one layer and state.\n\nAttributes:\n    id: The load's run id, for canceling it.\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, such as ``TX``.\n    federal_only: Whether the load left out the state's own sources.\n    status: ``queued``, ``running``, ``reconciling``, ``succeeded``, ``failed``, or ``canceled``.\n    stage: While running: ``downloading``, ``unzipping``, ``copying``, or ``swapping``.\n    progress_done: How far along the stage is: bytes while downloading or unzipping,\n        percent while copying.\n    progress_total: The stage's total, in the same units. Empty while downloading\n        when the source doesn't say the file's size, and while swapping.\n    rows_loaded: Rows in the layer for the state after the load, once it succeeded.\n    source_version: Strong ETag for a successful load with a single comparable checkpoint, otherwise null.\n    error: Why the load failed.\n    started_at: When the load started, or when it was asked for while it's queued.\n    finished_at: When the load ended, or ``None`` while it's running.",
+        "description": "The last load of one layer and state.\n\nAttributes:\n    id: The load's run id, for canceling it.\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, such as ``TX``.\n    federal_only: Whether the load left out the state's own sources.\n    status: ``queued``, ``running``, ``reconciling``, ``succeeded``, ``failed``, or ``canceled``.\n    stage: While running: ``downloading``, ``unzipping``, ``transforming``, ``copying``, or ``swapping``.\n    progress_done: How far along the stage is: bytes while downloading, unzipping or writing transformed data,\n        percent of transformed input consumed while copying to staging.\n    progress_total: The stage's total, in the same units. Empty while downloading\n        when the source omits the size, while transforming and while swapping.\n    rows_loaded: Rows in the layer for the state after the load, once it succeeded.\n    source_version: Strong ETag for a successful load with a single comparable checkpoint, otherwise null.\n    error: Failure reason for a failed load or its queued retry.\n    started_at: When the load started, or when it was asked for while it's queued.\n    finished_at: When the load ended, or ``None`` while it's running.",
         "properties": {
           "error": {
             "title": "Error",
@@ -223,7 +230,7 @@
         "type": "object"
       },
       "SourceCreate": {
-        "description": "A new source, usually a state source from the **Add source** form.\n\nAttributes:\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, or ``None`` for a federal source.\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name, such as ``GPKG``.\n    source_layer: Layer name inside the dataset, or ``None`` for its only layer.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.\n    keep: Provider field to the values to keep, or ``None`` to keep every row.\n    clip_to_state: Whether to cut the data at the state line.\n    license: Source license.\n    attribution: Required attribution text.\n    is_enabled: Whether loads use this source.\n    is_heavy: Whether loads using this source count toward the heavy load limit.",
+        "description": "A new source, usually a state source from the **Add source** form.\n\nAttributes:\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, or ``None`` for a federal source.\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name, such as ``GPKG``.\n    source_layer: Layer name inside the dataset, or ``None`` for its only layer.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.\n    keep: Provider field to the values to keep, or ``None`` to keep every row.\n    clip_to_state: Optional for state sources. Federal data is always clipped except for the state outline itself.\n    license: Source license.\n    attribution: Required attribution text.\n    is_enabled: Whether loads use this source.\n    is_heavy: Whether loads using this source count toward the heavy load limit.",
         "properties": {
           "access_type": {
             "pattern": "^(file|service|share)$",
@@ -319,7 +326,7 @@
         "type": "object"
       },
       "SourceRead": {
-        "description": "A ``public.sources`` row.\n\nAttributes:\n    id: Row id.\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, or ``None`` for a federal source.\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name.\n    source_layer: Layer name inside the dataset.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.\n    keep: Provider field to the values to keep.\n    clip_to_state: Whether the data is cut at the state line.\n    license: Source license.\n    attribution: Required attribution text.\n    is_enabled: Whether loads use this source.\n    is_heavy: Whether loads using this source count toward the heavy load limit.\n    updated_at: When the row was last changed.",
+        "description": "A ``public.sources`` row.\n\nAttributes:\n    id: Row id.\n    layer: Layer name, such as ``hydro.wetlands``.\n    state: Two-letter state code, or ``None`` for a federal source.\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name.\n    source_layer: Layer name inside the dataset.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.\n    keep: Provider field to the values to keep.\n    clip_to_state: Whether the data is clipped, including automatic federal clipping except for the state outline.\n    license: Source license.\n    attribution: Required attribution text.\n    is_enabled: Whether loads use this source.\n    is_heavy: Whether loads using this source count toward the heavy load limit.\n    updated_at: When the row was last changed.",
         "properties": {
           "access_type": {
             "title": "Access Type",
@@ -436,7 +443,7 @@
         "type": "object"
       },
       "SourceUpdate": {
-        "description": "Changes to a source from the **Edit source** form. Only the fields sent change.\n\nAttributes:\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name, such as ``GPKG``.\n    source_layer: Layer name inside the dataset, or ``None`` for its only layer.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.\n    keep: Provider field to the values to keep, or ``None`` to keep every row.\n    clip_to_state: Whether to cut the data at the state line.\n    license: Source license.\n    attribution: Required attribution text.\n    is_enabled: Whether loads use this source.\n    is_heavy: Whether loads using this source count toward the heavy load limit.",
+        "description": "Changes to a source from the **Edit source** form. Only the fields sent change.\n\nAttributes:\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name, such as ``GPKG``.\n    source_layer: Layer name inside the dataset, or ``None`` for its only layer.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.\n    keep: Provider field to the values to keep, or ``None`` to keep every row.\n    clip_to_state: Optional for state sources. Federal data is always clipped except for the state outline itself.\n    license: Source license.\n    attribution: Required attribution text.\n    is_enabled: Whether loads use this source.\n    is_heavy: Whether loads using this source count toward the heavy load limit.",
         "properties": {
           "access_type": {
             "pattern": "^(file|service|share)$",
@@ -713,6 +720,142 @@
           "checked_at",
           "last_pulled"
         ]
+      },
+      "CheckEvent": {
+        "description": "One line of a link check's streamed answer.\n\nThe lines come in order: ``downloading`` (repeated as the file arrives) and\n``unzipping`` (repeated as a zip is unzipped) for a file link, ``reading`` while the\nfields are read, then ``done`` with the result or ``failed`` with the reason.\n\nAttributes:\n    stage: ``downloading``, ``unzipping``, ``reading``, ``done``, or ``failed``.\n    progress_done: Bytes downloaded or unzipped so far.\n    progress_total: The total bytes to download or unzip. Empty while downloading\n        when the source doesn't say the file's size.\n    result: What the link holds, when done.\n    error: Why the link couldn't be checked, when failed.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "progress_done": {
+            "title": "Progress Done",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "progress_total": {
+            "title": "Progress Total",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/CheckResult"
+          },
+          "stage": {
+            "enum": [
+              "downloading",
+              "unzipping",
+              "reading",
+              "done",
+              "failed"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage"
+        ],
+        "title": "CheckEvent",
+        "type": "object"
+      },
+      "CheckedLayer": {
+        "description": "One layer found in the link.\n\nAttributes:\n    name: The layer's name.\n    fields: The layer's field names.",
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "fields"
+        ],
+        "title": "CheckedLayer",
+        "type": "object"
+      },
+      "CheckRequest": {
+        "description": "A link to open before saving it, from the **Check link** button.\n\nAttributes:\n    layer: Layer name, such as ``boundaries.places``.\n    state: Two-letter state code used to fill ``{state}`` and ``{fips}``.\n    download_url: Link, which may hold ``{state}`` and ``{fips}``.\n    access_type: ``file``, ``service``, or ``share``.\n    format: GDAL format name, such as ``ESRIJSON``. Services need it to be read.\n    file_name: For a share, the files to load, such as ``pipeline{county}.zip``.",
+        "properties": {
+          "access_type": {
+            "default": "file",
+            "pattern": "^(file|service|share)$",
+            "title": "Access Type",
+            "type": "string"
+          },
+          "download_url": {
+            "pattern": "^https://",
+            "title": "Download Url",
+            "type": "string"
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "default": "",
+            "title": "Format",
+            "type": "string"
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "state": {
+            "pattern": "^[A-Z]{2}$",
+            "title": "State",
+            "type": "string"
+          },
+          "source_layer": {
+            "description": "Layer to sample for a WFS service.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "layer",
+          "state",
+          "download_url"
+        ],
+        "title": "CheckRequest",
+        "type": "object"
+      },
+      "CheckResult": {
+        "description": "What the link holds.\n\nAttributes:\n    format: GDAL format name, such as ``GPKG``.\n    layers: Every layer in the link, with its fields. A load keeps every field.",
+        "properties": {
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/CheckedLayer"
+            },
+            "title": "Layers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "layers"
+        ],
+        "title": "CheckResult",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -1226,6 +1369,62 @@
         "summary": "List States",
         "tags": [
           "reference"
+        ]
+      }
+    },
+    "/api/v1/reference/sources/check": {
+      "post": {
+        "description": "Inspect a draft source using a registered provider without modifying the catalog or publishing data. Requires an Atlas maintainer or administrator. Progress and the final result stream as NDJSON.",
+        "operationId": "reference-check_source",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One CheckEvent per line, ending with done or failed.",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas reference role required"
+          },
+          "503": {
+            "description": "Service unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Source",
+        "tags": [
+          "reference"
+        ],
+        "security": [
+          {
+            "ClerkSession": []
+          }
         ]
       }
     }

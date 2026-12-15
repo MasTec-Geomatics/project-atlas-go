@@ -41,6 +41,8 @@ export interface LayerRead {
   group: string;
   has_federal_source: boolean;
   name: string;
+  /** States with enabled state-specific sources. Federal coverage is reported separately. */
+  state_codes?: string[];
   title: string;
 }
 
@@ -53,14 +55,14 @@ export interface LayerRead {
  *     state: Two-letter state code, such as ``TX``.
  *     federal_only: Whether the load left out the state's own sources.
  *     status: ``queued``, ``running``, ``reconciling``, ``succeeded``, ``failed``, or ``canceled``.
- *     stage: While running: ``downloading``, ``unzipping``, ``copying``, or ``swapping``.
- *     progress_done: How far along the stage is: bytes while downloading or unzipping,
- *         percent while copying.
+ *     stage: While running: ``downloading``, ``unzipping``, ``transforming``, ``copying``, or ``swapping``.
+ *     progress_done: How far along the stage is: bytes while downloading, unzipping or writing transformed data,
+ *         percent of transformed input consumed while copying to staging.
  *     progress_total: The stage's total, in the same units. Empty while downloading
- *         when the source doesn't say the file's size, and while swapping.
+ *         when the source omits the size, while transforming and while swapping.
  *     rows_loaded: Rows in the layer for the state after the load, once it succeeded.
  *     source_version: Strong ETag for a successful load with a single comparable checkpoint, otherwise null.
- *     error: Why the load failed.
+ *     error: Failure reason for a failed load or its queued retry.
  *     started_at: When the load started, or when it was asked for while it's queued.
  *     finished_at: When the load ended, or ``None`` while it's running.
  */
@@ -200,7 +202,7 @@ export type SourceCreateKeep = { [key: string]: string[] } | null;
  *     source_layer: Layer name inside the dataset, or ``None`` for its only layer.
  *     file_name: For a share, the files to load, such as ``pipeline{county}.zip``.
  *     keep: Provider field to the values to keep, or ``None`` to keep every row.
- *     clip_to_state: Whether to cut the data at the state line.
+ *     clip_to_state: Optional for state sources. Federal data is always clipped except for the state outline itself.
  *     license: Source license.
  *     attribution: Required attribution text.
  *     is_enabled: Whether loads use this source.
@@ -252,7 +254,7 @@ export type SourceReadKeep = { [key: string]: string[] } | null;
  *     source_layer: Layer name inside the dataset.
  *     file_name: For a share, the files to load, such as ``pipeline{county}.zip``.
  *     keep: Provider field to the values to keep.
- *     clip_to_state: Whether the data is cut at the state line.
+ *     clip_to_state: Whether the data is clipped, including automatic federal clipping except for the state outline.
  *     license: Source license.
  *     attribution: Required attribution text.
  *     is_enabled: Whether loads use this source.
@@ -303,7 +305,7 @@ export type SourceUpdateKeep = { [key: string]: string[] } | null;
  *     source_layer: Layer name inside the dataset, or ``None`` for its only layer.
  *     file_name: For a share, the files to load, such as ``pipeline{county}.zip``.
  *     keep: Provider field to the values to keep, or ``None`` to keep every row.
- *     clip_to_state: Whether to cut the data at the state line.
+ *     clip_to_state: Optional for state sources. Federal data is always clipped except for the state outline itself.
  *     license: Source license.
  *     attribution: Required attribution text.
  *     is_enabled: Whether loads use this source.
@@ -391,6 +393,92 @@ export interface LoadValidationError {
 
 export interface SourceValidationError {
   detail: string;
+}
+
+export type CheckEventStage = (typeof CheckEventStage)[keyof typeof CheckEventStage];
+
+export const CheckEventStage = {
+  downloading: "downloading",
+  unzipping: "unzipping",
+  reading: "reading",
+  done: "done",
+  failed: "failed",
+} as const;
+
+/**
+ * One layer found in the link.
+ *
+ * Attributes:
+ *     name: The layer's name.
+ *     fields: The layer's field names.
+ */
+export interface CheckedLayer {
+  fields: string[];
+  name: string;
+}
+
+/**
+ * What the link holds.
+ *
+ * Attributes:
+ *     format: GDAL format name, such as ``GPKG``.
+ *     layers: Every layer in the link, with its fields. A load keeps every field.
+ */
+export interface CheckResult {
+  format: string;
+  layers: CheckedLayer[];
+}
+
+/**
+ * One line of a link check's streamed answer.
+ *
+ * The lines come in order: ``downloading`` (repeated as the file arrives) and
+ * ``unzipping`` (repeated as a zip is unzipped) for a file link, ``reading`` while the
+ * fields are read, then ``done`` with the result or ``failed`` with the reason.
+ *
+ * Attributes:
+ *     stage: ``downloading``, ``unzipping``, ``reading``, ``done``, or ``failed``.
+ *     progress_done: Bytes downloaded or unzipped so far.
+ *     progress_total: The total bytes to download or unzip. Empty while downloading
+ *         when the source doesn't say the file's size.
+ *     result: What the link holds, when done.
+ *     error: Why the link couldn't be checked, when failed.
+ */
+export interface CheckEvent {
+  /** @nullable */
+  error?: string | null;
+  /** @nullable */
+  progress_done?: number | null;
+  /** @nullable */
+  progress_total?: number | null;
+  result?: CheckResult;
+  stage: CheckEventStage;
+}
+
+/**
+ * A link to open before saving it, from the **Check link** button.
+ *
+ * Attributes:
+ *     layer: Layer name, such as ``boundaries.places``.
+ *     state: Two-letter state code used to fill ``{state}`` and ``{fips}``.
+ *     download_url: Link, which may hold ``{state}`` and ``{fips}``.
+ *     access_type: ``file``, ``service``, or ``share``.
+ *     format: GDAL format name, such as ``ESRIJSON``. Services need it to be read.
+ *     file_name: For a share, the files to load, such as ``pipeline{county}.zip``.
+ */
+export interface CheckRequest {
+  /** @pattern ^(file|service|share)$ */
+  access_type?: string;
+  /** @pattern ^https:// */
+  download_url: string;
+  /** @nullable */
+  file_name?: string | null;
+  format?: string;
+  layer: string;
+  /** @pattern ^[A-Z]{2}$ */
+  state: string;
+  /** Layer to sample for a WFS service. */
+  source_layer?: string;
 }
 
 export type HealthHealthCheck200 = { [key: string]: string };
@@ -2319,3 +2407,135 @@ export function useReferenceListStates<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export type referenceCheckSourceResponse200 = {
+  stream: TypedResponse<string>;
+  status: 200;
+};
+
+export type referenceCheckSourceResponse401 = {
+  data: void;
+  status: 401;
+};
+
+export type referenceCheckSourceResponse403 = {
+  data: void;
+  status: 403;
+};
+
+export type referenceCheckSourceResponse422 = {
+  data: SourceValidationError;
+  status: 422;
+};
+
+export type referenceCheckSourceResponse503 = {
+  data: void;
+  status: 503;
+};
+
+export type referenceCheckSourceResponseSuccess = referenceCheckSourceResponse200 & {
+  headers: Headers;
+};
+export type referenceCheckSourceResponseError = (
+  | referenceCheckSourceResponse401
+  | referenceCheckSourceResponse403
+  | referenceCheckSourceResponse422
+  | referenceCheckSourceResponse503
+) & {
+  headers: Headers;
+};
+
+export type referenceCheckSourceResponse =
+  | referenceCheckSourceResponseSuccess
+  | referenceCheckSourceResponseError;
+
+export const getReferenceCheckSourceUrl = () => {
+  return `/api/v1/reference/sources/check`;
+};
+
+/**
+ * Inspect a draft source using a registered provider without modifying the catalog or publishing data. Requires an Atlas maintainer or administrator. Progress and the final result stream as NDJSON.
+ * @summary Check Source
+ */
+export const referenceCheckSource = async (
+  checkRequest: CheckRequest,
+  options?: Parameters<typeof customFetch>[1],
+): Promise<referenceCheckSourceResponse> => {
+  return customFetch<referenceCheckSourceResponse>(getReferenceCheckSourceUrl(), {
+    ...options,
+    method: "POST",
+    body: JSON.stringify(checkRequest),
+  });
+};
+
+export const getReferenceCheckSourceMutationKey = () => ["referenceCheckSource"] as const;
+
+export const getReferenceCheckSourceMutationOptions = <
+  TError = ErrorType<void | SourceValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof referenceCheckSource>>,
+    TError,
+    ReferenceCheckSourceMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof referenceCheckSource>>,
+  TError,
+  ReferenceCheckSourceMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReferenceCheckSourceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof referenceCheckSource>>,
+    ReferenceCheckSourceMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return referenceCheckSource(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReferenceCheckSourceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof referenceCheckSource>>
+>;
+export type ReferenceCheckSourceMutationBody = CheckRequest;
+export type ReferenceCheckSourceMutationError = ErrorType<void | SourceValidationError>;
+export type ReferenceCheckSourceMutationVariables = { data: CheckRequest };
+
+/**
+ * Inspect a draft source using a registered provider without modifying the catalog or publishing data. Requires an Atlas maintainer or administrator. Progress and the final result stream as NDJSON.
+ * @summary Check Source
+ */
+export const useReferenceCheckSource = <
+  TError = ErrorType<void | SourceValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof referenceCheckSource>>,
+      TError,
+      ReferenceCheckSourceMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof referenceCheckSource>>,
+  TError,
+  ReferenceCheckSourceMutationVariables,
+  TContext
+> => {
+  return useMutation(getReferenceCheckSourceMutationOptions(options), queryClient);
+};

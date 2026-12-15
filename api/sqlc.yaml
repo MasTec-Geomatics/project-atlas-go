@@ -2,7 +2,7 @@ version: "2"
 sql:
   - engine: postgresql
     schema: internal/migrations/reference
-    queries: internal/execution/queries.sql
+    queries: [internal/execution/queries.sql, internal/execution/admission.sql]
     gen:
       go:
         package: executiondb

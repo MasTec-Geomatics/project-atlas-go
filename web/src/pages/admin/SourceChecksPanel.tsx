@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Group, Stack, Table, Text, Title } from "@mantine/core";
+import { Alert, Anchor, Button, Group, Progress, Stack, Table, Text, Title } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -12,11 +12,12 @@ import { runSourceChecks } from "@/api/sourceChecks";
 import { useDateSettings } from "@/dates/dateSettings";
 import { formatDate } from "@/dates/formatDate";
 
-export function SourceChecksPanel() {
+export function SourceChecksPanel({ selectedState }: { selectedState?: string | null }) {
   const summary = useReferenceListSourceChecks();
   const load = useReferenceStartLoads();
   const query = useQueryClient();
   const [running, setRunning] = useState(false);
+  const [percent, setPercent] = useState(0);
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -25,8 +26,9 @@ export function SourceChecksPanel() {
   useEffect(() => () => active.current?.abort(), []);
 
   const data = summary.data?.status === 200 ? summary.data.data : undefined;
-  const updates = data?.updates ?? [];
-  const history = data?.mode_history ?? [];
+  const visible = (entry: { state: string }) => !selectedState || entry.state === selectedState;
+  const updates = (data?.updates ?? []).filter(visible);
+  const history = (data?.mode_history ?? []).filter(visible);
   const eligible = updates.filter(
     (update) => update.error === null && Boolean(update.publication_id),
   );
@@ -36,15 +38,21 @@ export function SourceChecksPanel() {
     active.current = controller;
     setError(false);
     setRunning(true);
+    setPercent(0);
     setMessage("Waiting for the source check worker.");
     try {
       await runSourceChecks(controller.signal, (event) => {
+        if (event.total && event.checked != null) {
+          setPercent((event.checked / event.total) * 100);
+        }
         if (event.stage === "checking") {
           setMessage(
             `Checked ${event.checked ?? 0} of ${event.total ?? 0} · ${event.layer} · ${event.state}`,
           );
         } else {
-          setMessage(`Check finished for ${event.checked ?? 0} layer and state pairs.`);
+          setMessage(
+            `Check finished for ${event.checked ?? 0} layer and state pairs across all states.`,
+          );
         }
       });
       await query.invalidateQueries({ queryKey: getReferenceListSourceChecksQueryKey() });
@@ -81,28 +89,46 @@ export function SourceChecksPanel() {
     <Stack gap="sm">
       <Group>
         <Title order={2}>Source updates</Title>
-        <Button loading={running} onClick={() => void check()}>
+        <Button loading={running} disabled={load.isPending} onClick={() => void check()}>
           Check for updates
         </Button>
         {eligible.length > 0 && (
-          <Button variant="light" loading={load.isPending} onClick={() => void refresh()}>
+          <Button
+            variant="light"
+            disabled={running}
+            loading={load.isPending}
+            onClick={() => void refresh()}
+          >
             Load available updates
           </Button>
         )}
       </Group>
+      {running && <Progress value={percent} animated aria-label="Check for updates progress" />}
       {message && <Alert color={error ? "red" : "blue"}>{message}</Alert>}
       {summary.isError && (
         <Alert color="red">Could not load source updates. {summary.error.message}</Alert>
       )}
       {data && (
         <Text size="sm">
+          {selectedState && "All states · "}
           {data.checked_count} checked · {data.unchecked_count} unchecked
-          {data.checked_at && ` · Last checked ${formatDate(data.checked_at, dates)}`}
+          {data.checked_at
+            ? ` · Last checked ${formatDate(data.checked_at, dates)}`
+            : " · Not checked for updates yet"}
+        </Text>
+      )}
+      {data && data.checked_count > 0 && data.updates.length === 0 && (
+        <Text size="sm">The latest source checks found no updates.</Text>
+      )}
+      {data && data.unchecked_count > 0 && (
+        <Text size="sm">
+          Unchecked loads need a new check or use a source without a file to check, such as a
+          service or share.
         </Text>
       )}
       {updates.length > 0 && (
         <Table.ScrollContainer minWidth={550}>
-          <Table striped>
+          <Table striped aria-label="Updates">
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Layer</Table.Th>
@@ -119,7 +145,17 @@ export function SourceChecksPanel() {
                   <Table.Td>
                     {update.last_pulled ? formatDate(update.last_pulled, dates) : "—"}
                   </Table.Td>
-                  <Table.Td>{update.error ?? "New version available"}</Table.Td>
+                  <Table.Td>
+                    {update.error === null
+                      ? "New version available"
+                      : `Could not check · ${update.error}`}
+                    {update.federal_only && (
+                      <Text size="sm">
+                        Loaded from federal sources only. Loading {update.state} separately uses its
+                        state source when available.
+                      </Text>
+                    )}
+                  </Table.Td>
                 </Table.Tr>
               ))}
             </Table.Tbody>

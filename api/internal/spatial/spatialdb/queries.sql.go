@@ -131,7 +131,12 @@ func (q *Queries) PublicationRelation(ctx context.Context, arg PublicationRelati
 }
 
 const publicationTarget = `-- name: PublicationTarget :one
-SELECT d.id, d.publication_schema, d.publication_table, e.state
+SELECT d.id, d.publication_schema, d.publication_table, e.state,
+       (e.federal_only OR EXISTS (
+           SELECT 1 FROM atlas_etl.execution_sources es
+           JOIN atlas_etl.source_revisions r ON r.id=es.source_revision_id
+           WHERE es.execution_id=e.id AND r.state IS NULL
+       ))::boolean AS federal
 FROM atlas_etl.executions e JOIN atlas_etl.datasets d ON d.id = e.dataset_id
 WHERE e.id = $1 AND e.owner_attempt = $2 AND e.status = 'running' AND e.cancel_requested_at IS NULL
 `
@@ -146,6 +151,7 @@ type PublicationTargetRow struct {
 	PublicationSchema string
 	PublicationTable  string
 	State             string
+	Federal           bool
 }
 
 func (q *Queries) PublicationTarget(ctx context.Context, arg PublicationTargetParams) (PublicationTargetRow, error) {
@@ -156,6 +162,7 @@ func (q *Queries) PublicationTarget(ctx context.Context, arg PublicationTargetPa
 		&i.PublicationSchema,
 		&i.PublicationTable,
 		&i.State,
+		&i.Federal,
 	)
 	return i, err
 }

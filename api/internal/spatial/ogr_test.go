@@ -35,6 +35,9 @@ func TestOGRTransformsKnownCRS(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := Transform(ctx, bin, input, "GeoJSON", "", 4096, fullDisk{}); !errors.Is(err, ErrTransform) {
+		t.Fatalf("failed feature write must abort transformation, got %v", err)
+	}
 	if err := Transform(ctx, bin, input+".missing", "GeoJSON", "", 4096, &output); !errors.Is(err, os.ErrNotExist) || !errors.Is(err, ErrTransform) {
 		t.Errorf("lost filesystem cause: %v", err)
 	}
@@ -88,3 +91,7 @@ func TestTransformDiagnosticIsBoundedAndRedacted(t *testing.T) {
 		t.Fatalf("unsafe or incomplete diagnostic: %d bytes copied, %d retained, code %q, %v", n, len(diagnostic), diagnostic.code(), err)
 	}
 }
+
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, errors.New("no space left") }

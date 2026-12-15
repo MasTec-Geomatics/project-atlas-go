@@ -61,3 +61,53 @@ func TestDatasetDiscoveryRejectsAmbiguousArchives(t *testing.T) {
 		t.Fatalf("selected %s, err %v", got, err)
 	}
 }
+
+func TestZipProgressCountsWrittenBytesAcrossMembers(t *testing.T) {
+	var input bytes.Buffer
+	writer := zip.NewWriter(&input)
+	const size = 256 << 10
+	for _, name := range []string{"a", "b"} {
+		entry, err := writer.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := entry.Write(make([]byte, size)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	limits := ZipLimits{Entries: 2, Bytes: size * 2}
+	var last int64
+	var intermediate bool
+	_, err := ExtractZIPWithProgress(t.Context(), bytes.NewReader(input.Bytes()), int64(input.Len()), t.TempDir(), limits, func(done, total int64) {
+		if total != size*2 || done < last || done > total {
+			t.Fatalf("invalid progress %d of %d after %d", done, total, last)
+		}
+		intermediate = intermediate || (done > 0 && done < size)
+		last = done
+	})
+	if err != nil || !intermediate || last != size*2 {
+		t.Fatalf("expected progress within and across entries, got %d, intermediate=%v, %v", last, intermediate, err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	_, err = ExtractZIPWithProgress(ctx, bytes.NewReader(input.Bytes()), int64(input.Len()), t.TempDir(), limits, func(done, _ int64) {
+		if done > 0 {
+			cancel()
+		}
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+
+	limits.Bytes--
+	_, err = ExtractZIPWithProgress(t.Context(), bytes.NewReader(input.Bytes()), int64(input.Len()), t.TempDir(), limits, func(_, _ int64) {
+		t.Fatal("reported progress before checking cumulative size")
+	})
+	if !errors.Is(err, ErrArchiveSize) {
+		t.Fatalf("expected cumulative size error, got %v", err)
+	}
+}

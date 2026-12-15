@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -40,9 +41,50 @@ func TestHTTPRetryAndInterruptedTransfer(t *testing.T) {
 		client: server.Client(), policy: Policy{Attempts: 3, InitialBackoff: time.Millisecond, MaxBackoff: time.Millisecond, MaxRetryAfter: time.Second},
 		validate: func(string) error { return nil },
 	}
+	var progress [][2]int64
+	client.Progress = func(done, total int64) {
+		progress = append(progress, [2]int64{done, total})
+	}
 	result, err := client.Acquire(context.Background(), server.URL, root)
 	if err != nil || result.Artifact.Size != 8 || requests.Load() != 3 {
 		t.Fatalf("unexpected acquisition: %v, %v, requests=%d", result, err, requests.Load())
+	}
+	if !slices.Contains(progress, [2]int64{7, 20}) || !slices.Contains(progress, [2]int64{0, 8}) ||
+		progress[len(progress)-1] != [2]int64{8, 8} {
+		t.Fatalf("download progress did not reset for the retry: %v", progress)
+	}
+}
+
+func TestHTTPProgressStreamsWithoutContentLength(t *testing.T) {
+	const size = 128 << 10
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Trailer", "X-End")
+		_, _ = w.Write(make([]byte, size))
+	}))
+	defer server.Close()
+	store, err := artifact.New(t.TempDir(), size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	var last int64
+	var intermediate bool
+	client := &HTTP{client: server.Client(), policy: Policy{Attempts: 1}, validate: func(string) error { return nil }}
+	client.Progress = func(done, total int64) {
+		if done < last || total != -1 {
+			t.Errorf("unexpected progress %d of %d after %d", done, total, last)
+		}
+		last = done
+		intermediate = intermediate || (done > 0 && done < size)
+	}
+	client = client.WithPermit(func(context.Context) (func(time.Duration) error, error) {
+		return func(time.Duration) error { return nil }, nil
+	})
+	if _, err := client.Acquire(t.Context(), server.URL, store); err != nil {
+		t.Fatal(err)
+	}
+	if !intermediate || last != size {
+		t.Fatalf("expected intermediate and final progress, got intermediate=%t, last=%d", intermediate, last)
 	}
 }
 
@@ -175,5 +217,12 @@ func TestResourceScopedETagAndUnsupportedProbe(t *testing.T) {
 	var failure *Failure
 	if !errors.As(err, &failure) || failure.Kind != "unsupported_probe" {
 		t.Errorf("unexpected HEAD classification: %v", err)
+	}
+}
+
+func TestArtifactLimitHasSpecificFailure(t *testing.T) {
+	failure := classify(t.Context(), fmt.Errorf("download: %w", artifact.ErrTooLarge))
+	if failure.Kind != ArtifactTooLarge || failure.Retryable {
+		t.Fatalf("unexpected size failure: %v", failure)
 	}
 }

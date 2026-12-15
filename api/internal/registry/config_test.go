@@ -85,3 +85,9 @@ func TestMappingKeysAreUniqueAfterNormalization(t *testing.T) {
 		t.Fatal("ambiguous field mapping accepted")
 	}
 }
+
+func TestFederalClip(t *testing.T) {
+	if FederalClip("boundaries.states") || !FederalClip("boundaries.counties") || !FederalClip("hydro.states") {
+		t.Fatal("only the authoritative state outline can bypass federal clipping")
+	}
+}

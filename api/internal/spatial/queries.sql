@@ -7,7 +7,12 @@ INSERT INTO atlas_etl.staged_features (execution_id, attempt, source_ordinal, cl
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8);
 
 -- name: PublicationTarget :one
-SELECT d.id, d.publication_schema, d.publication_table, e.state
+SELECT d.id, d.publication_schema, d.publication_table, e.state,
+       (e.federal_only OR EXISTS (
+           SELECT 1 FROM atlas_etl.execution_sources es
+           JOIN atlas_etl.source_revisions r ON r.id=es.source_revision_id
+           WHERE es.execution_id=e.id AND r.state IS NULL
+       ))::boolean AS federal
 FROM atlas_etl.executions e JOIN atlas_etl.datasets d ON d.id = e.dataset_id
 WHERE e.id = $1 AND e.owner_attempt = $2 AND e.status = 'running' AND e.cancel_requested_at IS NULL;
 

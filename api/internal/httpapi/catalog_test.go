@@ -21,6 +21,7 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/inspection"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
@@ -184,7 +185,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 			var sources []SourceRead
 			err := json.Unmarshal(recorder.Body.Bytes(), &sources)
 			if err != nil || len(sources) != 1 || sources[0].RevisionId < 1 || sources[0].Id != 301 || sources[0].State != nil ||
-				sources[0].AccessType != "file" || sources[0].Format != "GPKG" || !sources[0].IsEnabled {
+				sources[0].AccessType != "file" || sources[0].Format != "GPKG" || !sources[0].IsEnabled || !sources[0].ClipToState {
 				t.Fatalf("unexpected source response: %s %v", recorder.Body, err)
 			}
 		}
@@ -229,6 +230,12 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	}
 
 	maintainer := "Bearer " + token("maintainer")
+	const checkPath = "/api/v1/reference/sources/check"
+	const draft = `{"layer":"soils.fixture","state":"TX","download_url":"https://data.example.org/inventory"}`
+	request(http.MethodPost, checkPath, operator, draft, 403)
+	for _, invalid := range []string{"{", strings.Replace(draft, "TX", "XX", 1), strings.Replace(draft, "soils.fixture", "invalid", 1), strings.Replace(draft, "https:", "http:", 1), strings.Replace(draft, "data.example.org", "unregistered.invalid", 1), strings.Replace(draft, "inventory", "inventory?token=private", 1)} {
+		request(http.MethodPost, checkPath, maintainer, invalid, 422)
+	}
 	payload := `{"layer":"soils.fixture","state":"TX","download_url":"https://data.example.org/inventory","access_type":"file","format":"GPKG","license":"fixture","is_enabled":false}`
 	request(http.MethodPost, "/api/v1/reference/sources", operator, payload, 403)
 	added := request(http.MethodPost, "/api/v1/reference/sources", maintainer, payload, 201)
@@ -237,18 +244,29 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		created.IsEnabled || created.License == nil || *created.License != "fixture" {
 		t.Fatalf("unexpected inserted source: %s %v", added.Body, err)
 	}
+	checkStateCoverage := func(want string) {
+		t.Helper()
+		reply := request(http.MethodGet, "/api/v1/reference/layers", viewer, "", 200)
+		var layers []LayerRead
+		if err := json.Unmarshal(reply.Body.Bytes(), &layers); err != nil || len(layers) != 2 || layers[1].HasFederalSource || layers[1].StateCodes == nil || strings.Join(*layers[1].StateCodes, ",") != want {
+			t.Fatalf("unexpected enabled state coverage: %s %v", reply.Body, err)
+		}
+	}
+	checkStateCoverage("")
 	sourcePath := fmt.Sprintf("/api/v1/reference/sources/%d", created.Id)
 	for _, invalid := range []string{`{"revision_id":null}`, `{"revision_id":0}`, `{"revision_id":"1"}`} {
 		request(http.MethodPatch, sourcePath, maintainer, invalid, 422)
 	}
+	request(http.MethodPatch, sourcePath, operator, `{"is_heavy":true}`, 403)
 	updated := request(http.MethodPatch, sourcePath, maintainer,
-		fmt.Sprintf(`{"revision_id":%d,"license":null,"is_enabled":true}`, created.RevisionId), 200)
+		fmt.Sprintf(`{"revision_id":%d,"license":null,"is_enabled":true,"is_heavy":true}`, created.RevisionId), 200)
 	var patched SourceRead
 	if err := json.Unmarshal(updated.Body.Bytes(), &patched); err != nil || patched.Id != created.Id ||
-		patched.RevisionId <= created.RevisionId || !patched.IsEnabled || patched.License != nil || patched.DownloadUrl != created.DownloadUrl {
+		patched.RevisionId <= created.RevisionId || !patched.IsHeavy || !patched.IsEnabled || patched.License != nil || patched.DownloadUrl != created.DownloadUrl {
 		t.Fatalf("unexpected source patch: %s %v", updated.Body, err)
 	}
 
+	checkStateCoverage("TX")
 	request(http.MethodPatch, sourcePath, maintainer,
 		fmt.Sprintf(`{"revision_id":%d,"license":"fixture","is_enabled":false}`, created.RevisionId), 409)
 	list := request(http.MethodGet, "/api/v1/reference/sources", viewer, "", 200)
@@ -323,10 +341,28 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 			return func(time.Duration) error { return nil }, nil
 		}
 	}
-	worker, err := execution.NewWorker(reference, logger, time.Minute, 1,
+	stopped := make(chan struct{})
+	inspect := func(ctx context.Context, req inspection.Request, progress inspection.Progress) (inspection.Result, error) {
+		if req.Config.Endpoint == "https://data.example.org/slow" {
+			progress("downloading", 0, -1)
+			select {
+			case <-ctx.Done():
+				close(stopped)
+			case <-time.After(8 * time.Second):
+			}
+			return inspection.Result{}, fmt.Errorf("interrupted")
+		}
+		if _, ok := ctx.Deadline(); !ok || req.State != "TX" || req.ProviderID < 1 || req.Config.Format != "" || req.Config.Endpoint != "https://data.example.org/inventory" {
+			return inspection.Result{}, fmt.Errorf("sensitive provider response")
+		}
+		progress("downloading", 10, 10)
+		progress("reading", -1, -1)
+		return inspection.Result{Format: "GPKG", Layers: []inspection.Layer{{Name: "roads", Fields: []string{"name"}}}}, nil
+	}
+	worker, err := execution.NewWorker(reference, logger, time.Minute, execution.LoadLimits{Total: 1, Heavy: 1, PerHost: 3},
 		func(context.Context, execution.Run) (execution.Publish, error) {
 			return func(context.Context, pgx.Tx) error { return nil }, nil
-		}, checks.Register(acquisition.Policy{}, permit, logger))
+		}, checks.Register(acquisition.Policy{}, permit, logger), checks.RegisterInspection(inspect))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,6 +376,22 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	interrupted := httptest.NewRequest(http.MethodPost, checkPath, strings.NewReader(strings.Replace(draft, "inventory", "slow", 1))).WithContext(ctx)
+	interrupted.Header.Set("Authorization", maintainer)
+	handler.ServeHTTP(&deadlineRecorder{ResponseRecorder: httptest.NewRecorder(), rejectDeadline: true}, interrupted)
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("inspection kept running after failed stream write")
+	}
+	checked := request(http.MethodPost, checkPath, maintainer, draft, 200)
+	if checked.Header().Get("Content-Type") != "application/x-ndjson" || !strings.Contains(checked.Body.String(), `"stage":"reading"`) || !strings.Contains(checked.Body.String(), `"stage":"done"`) || !strings.Contains(checked.Body.String(), `"fields":["name"]`) {
+		t.Fatalf("unexpected draft inspection %s", checked.Body)
+	}
+	failed := request(http.MethodPost, checkPath, maintainer, strings.Replace(draft, "inventory", "other", 1), 200)
+	if !strings.Contains(failed.Body.String(), `"stage":"failed"`) || strings.Contains(failed.Body.String(), "sensitive") {
+		t.Fatalf("unsafe inspection failure %s", failed.Body)
+	}
 	events := request(http.MethodPost, "/api/v1/reference/sources/checks", operator, "", 200)
 	if contentType := events.Header().Get("Content-Type"); contentType != "application/x-ndjson" {
 		t.Fatalf("unexpected stream type %q", contentType)
@@ -426,4 +478,26 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 
 	request(http.MethodPost, "/api/v1/reference/loads", operator, `[{"layer":"boundaries.counties","state":"TX","expected_publication_id":"0"}]`, 422)
 	request(http.MethodPost, "/api/v1/reference/loads", operator, fmt.Sprintf(`[{"layer":"boundaries.counties","state":"TX","federal_only":true,"expected_publication_id":"%s"}]`, modes.Updates[0].PublicationId), 202)
+	t.Run("editing a legacy federal flag preserves retrieval identity", func(t *testing.T) {
+		original, err := registrydb.New(reference).ActiveSource(ctx, 301)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, payload := range []string{`{"is_heavy":true}`, `{"clip_to_state":false}`, `{"clip_to_state":true}`} {
+			reply := request(http.MethodPatch, "/api/v1/reference/sources/301", maintainer, payload, 200)
+			var effective SourceRead
+			if err := json.Unmarshal(reply.Body.Bytes(), &effective); err != nil || !effective.ClipToState {
+				t.Fatalf("federal clipping lost: %v", err)
+			}
+		}
+		revisions, err := store.History(ctx, original.ID)
+		if err != nil || len(revisions) < 2 {
+			t.Fatalf("federal revision history: %v", err)
+		}
+		for _, revision := range revisions {
+			if revision.Fingerprint != revisions[0].Fingerprint {
+				t.Fatal("metadata edit changed the retrieval fingerprint")
+			}
+		}
+	})
 }

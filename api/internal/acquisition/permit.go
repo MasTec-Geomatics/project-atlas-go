@@ -16,7 +16,9 @@ type Permit func(context.Context) (release func(time.Duration) error, err error)
 func (h *HTTP) WithPermit(permit Permit) *HTTP {
 	client := *h.client
 	client.Transport = permittedTransport{next: client.Transport, permit: permit}
-	return &HTTP{client: &client, policy: h.policy, validate: h.validate}
+	limited := *h
+	limited.client = &client
+	return &limited
 }
 
 type permittedTransport struct {

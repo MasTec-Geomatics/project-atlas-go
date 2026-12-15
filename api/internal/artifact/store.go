@@ -42,6 +42,8 @@ func New(directory string, limit int64) (*Store, error) {
 	return &Store{root: root, limit: limit}, nil
 }
 
+func (s *Store) Limit() int64 { return s.limit }
+
 func (s *Store) Close() error { return s.root.Close() }
 
 func (s *Store) Persist(ctx context.Context, source io.Reader) (Artifact, error) {

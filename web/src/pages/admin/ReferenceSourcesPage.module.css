@@ -38,13 +38,13 @@
   --state-width: 7rem;
   --link-width: 28rem;
   --format-width: 10rem;
-  --enabled-width: 6rem;
+  --flag-width: 6rem;
   --edit-width: 6rem;
 
   table-layout: fixed;
   width: calc(
-    var(--layer-width) + var(--state-width) + var(--link-width) + var(--format-width) +
-      var(--enabled-width) + var(--edit-width)
+    var(--layer-width) + var(--state-width) + var(--link-width) + var(--format-width) + 2 *
+      var(--flag-width) + var(--edit-width)
   );
   background-color: var(--color-white);
 }
@@ -65,8 +65,8 @@
   width: var(--format-width);
 }
 
-.enabledColumn {
-  width: var(--enabled-width);
+.flagColumn {
+  width: var(--flag-width);
 }
 
 .editColumn {
@@ -93,4 +93,16 @@
 /* The dataset's field names wrap inside the panel. */
 .fields {
   overflow-wrap: anywhere;
+}
+
+.sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font: inherit;
+}
+
+.sort:hover,
+.headRow th[aria-sort] .sort {
+  color: var(--color-mastec-blue);
 }

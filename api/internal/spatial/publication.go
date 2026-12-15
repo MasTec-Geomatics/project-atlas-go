@@ -20,7 +20,8 @@ func PublishState(ctx context.Context, tx pgx.Tx, executionID int64, attempt int
 	if err != nil {
 		return err
 	}
-	if !registry.ValidLayer(target.PublicationSchema + "." + target.PublicationTable) {
+	layer := target.PublicationSchema + "." + target.PublicationTable
+	if !registry.ValidLayer(layer) {
 		return ErrValidation
 	}
 	if _, ok := geography.Lookup(target.State); !ok {
@@ -31,7 +32,13 @@ func PublishState(ctx context.Context, tx pgx.Tx, executionID int64, attempt int
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", target.PublicationSchema+"."+target.PublicationTable); err != nil {
 		return err
 	}
-	if err := prepareCandidate(ctx, tx, executionID, attempt, target.State); err != nil {
+	// ADR 0017 selects one coverage set. Use the pinned revisions even
+	// when a state request fell back to federal sources or the catalog changed.
+	var clipOverride *bool
+	if target.Federal {
+		clipOverride = new(registry.FederalClip(layer))
+	}
+	if err := prepareCandidate(ctx, tx, executionID, attempt, target.State, clipOverride); err != nil {
 		return err
 	}
 	table := pgx.Identifier{target.PublicationSchema, target.PublicationTable}.Sanitize()
@@ -95,7 +102,7 @@ func PublishState(ctx context.Context, tx pgx.Tx, executionID int64, attempt int
 	return q.ClearStagedExecution(ctx, spatialdb.ClearStagedExecutionParams{ExecutionID: executionID, Attempt: attempt})
 }
 
-func prepareCandidate(ctx context.Context, tx pgx.Tx, executionID int64, attempt int32, state string) error {
+func prepareCandidate(ctx context.Context, tx pgx.Tx, executionID int64, attempt int32, state string, clipOverride *bool) error {
 	var conflicts bool
 	if err := tx.QueryRow(ctx, `
 		SELECT EXISTS (
@@ -119,7 +126,7 @@ func prepareCandidate(ctx context.Context, tx pgx.Tx, executionID int64, attempt
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO pg_temp.atlas_candidate
-		SELECT ST_Force2D(ST_GeomFromGeoJSON(geometry)), attributes, clip_to_state
+		SELECT ST_Force2D(ST_GeomFromGeoJSON(geometry)), attributes, COALESCE($3::boolean, clip_to_state)
 		FROM (
 			SELECT geometry, attributes, clip_to_state FROM atlas_etl.staged_features
 			WHERE execution_id = $1 AND attempt = $2 AND partition_scope IS NULL
@@ -128,7 +135,7 @@ func prepareCandidate(ctx context.Context, tx pgx.Tx, executionID int64, attempt
 			FROM atlas_etl.staged_features
 			WHERE execution_id = $1 AND attempt = $2 AND partition_scope IS NOT NULL
 		) candidate
-	`, executionID, attempt); err != nil {
+	`, executionID, attempt, clipOverride); err != nil {
 		return fmt.Errorf("%w: geometry could not be read", ErrValidation)
 	}
 	var invalid, clip bool

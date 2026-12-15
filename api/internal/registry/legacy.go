@@ -51,6 +51,10 @@ func ValidLayer(layer string) bool {
 }
 
 func (source LegacySource) prepare() (legacyEntry, error) {
+	return source.prepareSource(false)
+}
+
+func (source LegacySource) prepareSource(detectFormat bool) (legacyEntry, error) {
 	if source.State != nil {
 		if _, valid := geography.Lookup(*source.State); !valid {
 			return legacyEntry{}, errors.New("invalid state code")
@@ -98,7 +102,7 @@ func (source LegacySource) prepare() (legacyEntry, error) {
 			config.SortField = query.Get("orderByFields")
 		}
 	}
-	if err := config.Validate(); err != nil {
+	if err := config.validate(detectFormat); err != nil {
 		return legacyEntry{}, err
 	}
 	return legacyEntry{source: source, config: config, host: strings.ToLower(endpoint.Hostname()), schema: schema, table: table}, nil
