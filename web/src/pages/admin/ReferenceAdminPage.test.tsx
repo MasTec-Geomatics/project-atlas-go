@@ -405,6 +405,7 @@ it("tracks an interrupted update check and refreshes the summary after a success
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   await user.click(button);
   await screen.findByText(/found no updates/i);
+  expect(screen.getByText(/checks cover direct file downloads only/i)).toBeVisible();
   expect(screen.getByText(/1 checked · 1 unchecked/)).toBeVisible();
   expect(screen.queryByText(/stream ended before completion/i)).not.toBeInTheDocument();
 });

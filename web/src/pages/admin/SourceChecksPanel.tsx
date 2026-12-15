@@ -117,6 +117,12 @@ export function SourceChecksPanel({ selectedState }: { selectedState?: string | 
             : " · Not checked for updates yet"}
         </Text>
       )}
+      {data && data.checked_count > 0 && (
+        <Text size="sm">
+          Checks cover direct file downloads only. Services and managed shares in the same load are
+          excluded.
+        </Text>
+      )}
       {data && data.checked_count > 0 && data.updates.length === 0 && (
         <Text size="sm">The latest source checks found no updates.</Text>
       )}
