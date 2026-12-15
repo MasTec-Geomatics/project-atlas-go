@@ -30,16 +30,18 @@ func TestOGRWetlandsExcludesOversizedRiverBeforeConversion(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		field, value string
+		layer        string
 		want         error
 	}{
-		{"WETLAND_TYPE", "Freshwater Forested/Shrub Wetland", nil},
-		{"WETLAND_TYPE", "Riverine", ErrTransformSize},
-		{"missing", "Riverine", ErrTransformSize},
-		{"WETLAND_TYPE", "Riverine' OR 1=1 --", ErrTransformSize},
+		{"WETLAND_TYPE", "Freshwater Forested/Shrub Wetland", "sample", nil},
+		{"WETLAND_TYPE", "Freshwater Forested/Shrub Wetland", "SAMPLE", nil},
+		{"WETLAND_TYPE", "Riverine", "sample", ErrTransformSize},
+		{"missing", "Riverine", "sample", ErrTransformSize},
+		{"WETLAND_TYPE", "Riverine' OR 1=1 --", "sample", ErrTransformSize},
 	} {
 		var out bytes.Buffer
 		keep := map[string][]string{tc.field: {tc.value}}
-		err := TransformInExtent(t.Context(), bin, gpkg, "GPKG", "sample", 1024, &out, nil, keep)
+		err := TransformInExtent(t.Context(), bin, gpkg, "GPKG", tc.layer, 1024, &out, nil, keep)
 		if !errors.Is(err, tc.want) {
 			t.Errorf("filter %v: got %v, want %v", keep, err, tc.want)
 		}

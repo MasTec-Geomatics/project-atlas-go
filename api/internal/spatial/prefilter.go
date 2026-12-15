@@ -61,7 +61,7 @@ func textPrefilter(data []byte, layer string, keep map[string][]string) string {
 		}
 	}
 	if json.Unmarshal(data, &info) != nil || info.DriverShortName != "GPKG" ||
-		len(info.Layers) != 1 || info.Layers[0].Name != layer {
+		len(info.Layers) != 1 || !strings.EqualFold(info.Layers[0].Name, layer) {
 		return ""
 	}
 	for _, field := range info.Layers[0].Fields {
