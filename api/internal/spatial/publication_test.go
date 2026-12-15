@@ -64,6 +64,8 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 			want error
 		}{
 			{strings.Repeat("x", 16<<20), ErrFeatureSize},
+			// USFWS Alabama 93894 after the historical seven-decimal conversion.
+			{`{"type":"Feature","properties":{},"geometry":{"type":"MultiPolygon","coordinates":[[[[-86.7257602,35.0000957],[-86.7252553,35.0000959],[-86.7252553,35.0000959],[-86.7257602,35.0000957],[-86.7257602,35.0000957]]]]}}`, ErrInvalidGeometry},
 			{`{"type":"Feature","properties":{"NAME":"wetland"},"geometry":null}`, ErrMissingGeometry},
 			{"", ErrEmptyResult},
 		} {

@@ -88,17 +88,17 @@ func TestOGRProjectedExtentPrefilter(t *testing.T) {
 	}
 	var out bytes.Buffer
 	extent := Extent{0, -1, 10, 1}
-	if err := TransformInExtent(t.Context(), bin, input, "GeoJSON", "", 4096, &out, &extent); err != nil {
+	if err := TransformInExtent(t.Context(), bin, input, "GeoJSON", "", 4096, &out, &extent, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "crossing") || !strings.Contains(out.String(), "edge") || strings.Contains(out.String(), "outside") {
 		t.Fatalf("wrong selection %s", out.Bytes())
 	}
-	if err := TransformInExtent(t.Context(), bin, input, "GeoJSON", "", 16, &out, &extent); !errors.Is(err, ErrTransformSize) {
+	if err := TransformInExtent(t.Context(), bin, input, "GeoJSON", "", 16, &out, &extent, nil); !errors.Is(err, ErrTransformSize) {
 		t.Fatalf("output limit bypassed: %v", err)
 	}
 	for _, bad := range []Extent{{1, 2, 1, 3}, {0, -91, 1, 2}, {99, 1, 98, 4}, {0, 0, 181, 80}} {
-		if err := TransformInExtent(t.Context(), bin, input, "GeoJSON", "", 4096, &out, &bad); !errors.Is(err, ErrMissingOutline) {
+		if err := TransformInExtent(t.Context(), bin, input, "GeoJSON", "", 4096, &out, &bad, nil); !errors.Is(err, ErrMissingOutline) {
 			t.Fatalf("invalid bounds %v: %v", bad, err)
 		}
 	}

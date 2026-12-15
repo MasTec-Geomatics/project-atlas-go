@@ -494,7 +494,7 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 	counter := &byteCounter{report: progress.transforming}
 	// Go must observe every feature write error before publication.
 	sink := io.MultiWriter(output, counter)
-	if err := spatial.TransformInExtent(ctx, p.limits.OGRBinary, dataset, driver, layer, p.limits.FeatureBytes, sink, extent); err != nil {
+	if err := spatial.TransformInExtent(ctx, p.limits.OGRBinary, dataset, driver, layer, p.limits.FeatureBytes, sink, extent, config.Keep); err != nil {
 		_ = output.Close()
 		return nil, err
 	}

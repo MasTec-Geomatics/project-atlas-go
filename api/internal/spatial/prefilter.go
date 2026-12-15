@@ -47,6 +47,41 @@ func safeExtentFilter(ctx context.Context, binary, dataset, driver, layer string
 
 var geometryColumn = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]{0,127}$`)
 
+// Excluded river polygons can exceed the per-feature staging budget. Push
+// down only simple text selections confirmed by the GeoPackage schema.
+// Stage still applies the original filter and validates every retained row.
+var filterLabel = regexp.MustCompile(`^[a-zA-Z0-9 /_-]{1,128}$`)
+
+func textPrefilter(data []byte, layer string, keep map[string][]string) string {
+	var info struct {
+		DriverShortName string
+		Layers          []struct {
+			Name   string
+			Fields []struct{ Name, Type, SubType string }
+		}
+	}
+	if json.Unmarshal(data, &info) != nil || info.DriverShortName != "GPKG" ||
+		len(info.Layers) != 1 || info.Layers[0].Name != layer {
+		return ""
+	}
+	for _, field := range info.Layers[0].Fields {
+		values := keep[field.Name]
+		if len(values) == 0 || len(values) > 64 || field.Type != "String" || field.SubType != "" || !geometryColumn.MatchString(field.Name) {
+			continue
+		}
+		for _, value := range values {
+			if !filterLabel.MatchString(value) {
+				return ""
+			}
+		}
+		// SQLite compares embedded NULs literally but GDAL can truncate them.
+		// Leave ambiguous values to the existing Go filter.
+		column := `"` + field.Name + `"`
+		return column + ` IN ('` + strings.Join(values, "','") + `') OR typeof(` + column + `) <> 'text' OR instr(` + column + `, char(0)) > 0`
+	}
+	return ""
+}
+
 func extentMetadata(ctx context.Context, binary, dataset, driver, layer, predicate string) []byte {
 	args := []string{"-ro", "-json", "-al", "-so", "-nomd", "-noextent", "-if", driver}
 	if predicate == "" {
