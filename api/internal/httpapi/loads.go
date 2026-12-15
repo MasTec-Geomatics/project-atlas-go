@@ -64,18 +64,7 @@ func (s server) ReferenceListLoads(w http.ResponseWriter, r *http.Request) {
 		if run.FailureCategory.Valid {
 			item.Error = optional(execution.FailureMessage(run.FailureCategory.String))
 		}
-		switch run.CurrentStage {
-		case "extract", "persist":
-			item.Stage = optional("downloading")
-		case "transform":
-			item.Stage = optional("unzipping")
-		case "transforming":
-			item.Stage = optional("transforming")
-		case "stage", "validate":
-			item.Stage = optional("copying")
-		case "publish", "record":
-			item.Stage = optional("swapping")
-		}
+		item.Stage = loadStage(run.CurrentStage)
 		result = append(result, item)
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -332,4 +321,20 @@ func loadProblems(w http.ResponseWriter, problems []string) {
 
 func loadUnavailable(w http.ResponseWriter) {
 	writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Reference load service unavailable"})
+}
+
+func loadStage(stage string) *string {
+	switch stage {
+	case "extract", "persist":
+		return optional("downloading")
+	case "transform":
+		return optional("unzipping")
+	case "transforming":
+		return optional("transforming")
+	case "stage", "validate", "record":
+		return optional("copying")
+	case "publish":
+		return optional("swapping")
+	}
+	return nil
 }

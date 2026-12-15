@@ -38,3 +38,11 @@ func TestBatchValidationReportsOrderedProblems(t *testing.T) {
 		t.Fatalf("federal source incorrectly rejected: %v %v", problems, err)
 	}
 }
+
+func TestCheckpointBeforePublication(t *testing.T) {
+	for stage, want := range map[string]string{"record": "copying", "stage": "copying", "publish": "swapping", "transforming": "transforming"} {
+		if got := loadStage(stage); got == nil || *got != want {
+			t.Errorf("%s should report %s", stage, want)
+		}
+	}
+}
