@@ -1,6 +1,6 @@
 # Implementation status
 
-The verified Python reference revision is `f9ecbeffbfdd7888c0f72036a7f2966cd1cf532b`. The [Python parity project](https://github.com/orgs/MasTec-Geomatics/projects/4) tracks the issues for this revision. PR #31 merged the source checker, state filtering and loader scheduling. Follow-up changes still need review and release. The [parity matrix](parity-matrix.md) tracks supported behavior, evidence and gaps.
+The verified Python reference revision is `f9ecbeffbfdd7888c0f72036a7f2966cd1cf532b`. The [Python parity project](https://github.com/orgs/MasTec-Geomatics/projects/4) tracks the issues for this revision. PRs #31 and #32 merged inspection, state filtering, scheduling, cache recovery and publication safeguards. The final cycle covers inspection feedback, interrupted update streams, large loads and provider compatibility. The [parity matrix](parity-matrix.md) tracks supported behavior, evidence and gaps.
 
 | Phase | Status | Exit evidence required |
 | --- | --- | --- |
