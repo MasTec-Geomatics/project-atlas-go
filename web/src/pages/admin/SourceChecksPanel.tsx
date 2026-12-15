@@ -55,14 +55,17 @@ export function SourceChecksPanel({ selectedState }: { selectedState?: string | 
           );
         }
       });
-      await query.invalidateQueries({ queryKey: getReferenceListSourceChecksQueryKey() });
     } catch (error) {
       if (!controller.signal.aborted) {
         setError(true);
         setMessage(error instanceof Error ? error.message : "The source check failed.");
       }
     } finally {
-      if (!controller.signal.aborted) setRunning(false);
+      if (!controller.signal.aborted) {
+        // Completed observations can survive an interrupted progress stream.
+        await query.invalidateQueries({ queryKey: getReferenceListSourceChecksQueryKey() });
+        setRunning(false);
+      }
     }
   }
 
