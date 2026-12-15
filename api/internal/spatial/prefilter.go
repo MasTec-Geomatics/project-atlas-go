@@ -24,7 +24,8 @@ func safeExtentFilter(ctx context.Context, binary, dataset, driver, layer string
 	}
 	// A spatial predicate drops null geometries before the staging validator
 	// sees them. Require a zero count, otherwise let staging see the full input.
-	predicate := "OGR_GEOMETRY IS NULL OR OGR_GEOM_WKT LIKE '% EMPTY'"
+	// A collection can contain EMPTY before its closing parentheses.
+	predicate := "OGR_GEOMETRY IS NULL OR OGR_GEOM_WKT LIKE '%EMPTY%'"
 	if driver == "GPKG" {
 		// GeoPackage evaluates -where in SQLite, without OGR virtual fields.
 		// Identify the geometry column before using a native emptiness check.

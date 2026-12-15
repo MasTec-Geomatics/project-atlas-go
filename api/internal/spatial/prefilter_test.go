@@ -86,7 +86,11 @@ func TestOGRGeoPackageFilterAndEmptyGeometry(t *testing.T) {
 	dir := t.TempDir()
 	extent := Extent{-106, 25, -93, 37}
 	for _, tc := range []struct{ column, extra string }{
-		{"geom", ""}, {"SHAPE", ""}, {"geom", `,{"type":"Feature","properties":{"name":"missing"},"geometry":null}`}, {"geom", `,{"type":"Feature","properties":{"name":"missing"},"geometry":{"type":"Polygon","coordinates":[]}}`},
+		{"geom", ""},
+		{"SHAPE", ""},
+		{"geom", `,{"type":"Feature","properties":{"name":"missing"},"geometry":null}`},
+		{"geom", `,{"type":"Feature","properties":{"name":"missing"},"geometry":{"type":"Polygon","coordinates":[]}}`},
+		{"geom", `,{"type":"Feature","properties":{"name":"missing"},"geometry":{"type":"GeometryCollection","geometries":[{"type":"Polygon","coordinates":[]}]}}`},
 	} {
 		input := filepath.Join(dir, "source.geojson")
 		data := `{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"inside"},"geometry":{"type":"Polygon","coordinates":[[[-95,31],[-96,31],[-96,30],[-95,31]]]}},{"type":"Feature","properties":{"name":"outside"},"geometry":{"type":"Polygon","coordinates":[[[10,31],[11,31],[11,30],[10,31]]]}}` + tc.extra + `]}`
