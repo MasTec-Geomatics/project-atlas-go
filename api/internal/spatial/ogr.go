@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -27,6 +28,11 @@ var (
 // Transform streams local vector features as WGS84 GeoJSON sequence. The caller
 // treats the output as provisional until the command exits successfully.
 func Transform(ctx context.Context, binary, dataset, driver, layer string, limit int64, output io.Writer) error {
+	return TransformInExtent(ctx, binary, dataset, driver, layer, limit, output, nil)
+}
+
+// TransformInExtent limits GDAL input in the layer's own CRS using an optional WGS84 extent.
+func TransformInExtent(ctx context.Context, binary, dataset, driver, layer string, limit int64, output io.Writer, extent *Extent) error {
 	drivers := []string{"ESRI Shapefile", "GPKG", "OpenFileGDB", "OSM", "GeoJSON", "FlatGeobuf", "ESRIJSON", "GML"}
 	if !filepath.IsAbs(binary) || !filepath.IsAbs(dataset) || !slices.Contains(drivers, driver) ||
 		strings.HasPrefix(layer, "-") || strings.ContainsFunc(layer, unicode.IsControl) || limit <= 0 {
@@ -35,10 +41,22 @@ func Transform(ctx context.Context, binary, dataset, driver, layer string, limit
 	if _, err := os.Stat(dataset); err != nil {
 		return fmt.Errorf("%w: stat dataset: %w", ErrTransform, err)
 	}
+	// The GeoJSONSeq default of seven decimals collapses narrow polygon
+	// rings before PostGIS can validate them. Match the published XY schema.
 	args := []string{
-		"-if", driver, "-f", "GeoJSONSeq", "-lco", "RS=NO", "-t_srs", "EPSG:4326",
-		"/vsistdout/", dataset,
+		"-if", driver, "-f", "GeoJSONSeq", "-lco", "RS=NO", "-lco", "COORDINATE_PRECISION=15", "-dim", "XY", "-t_srs", "EPSG:4326",
 	}
+	if extent != nil {
+		if !extent.valid() {
+			return ErrMissingOutline
+		}
+		args = append(args, "-spat")
+		for _, coordinate := range extent {
+			args = append(args, strconv.FormatFloat(coordinate, 'f', -1, 64))
+		}
+		args = append(args, "-spat_srs", "EPSG:4326")
+	}
+	args = append(args, "/vsistdout/", dataset)
 	if layer != "" {
 		args = append(args, layer)
 	}

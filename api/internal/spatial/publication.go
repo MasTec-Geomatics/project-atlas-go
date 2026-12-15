@@ -86,7 +86,7 @@ func PublishState(ctx context.Context, tx pgx.Tx, executionID int64, attempt int
 		return err
 	}
 	if inserted.RowsAffected() < 1 {
-		return ErrValidation
+		return ErrEmptyResult
 	}
 	viewName := target.PublicationTable + "_" + strings.ToLower(target.State)
 	view := pgx.Identifier{target.PublicationSchema, viewName}.Sanitize()
@@ -138,16 +138,19 @@ func prepareCandidate(ctx context.Context, tx pgx.Tx, executionID int64, attempt
 	`, executionID, attempt, clipOverride); err != nil {
 		return fmt.Errorf("%w: geometry could not be read", ErrValidation)
 	}
-	var invalid, clip bool
+	var invalid, clip, empty bool
 	if err := tx.QueryRow(ctx, `
-		SELECT COALESCE(bool_or(geom IS NULL OR ST_IsEmpty(geom) OR NOT ST_IsValid(geom)), true),
+		SELECT count(*)=0, COALESCE(bool_or(geom IS NULL OR ST_IsEmpty(geom) OR NOT ST_IsValid(geom)), true),
 		       COALESCE(bool_or(clip_to_state), false)
 		FROM pg_temp.atlas_candidate
-	`).Scan(&invalid, &clip); err != nil {
+	`).Scan(&empty, &invalid, &clip); err != nil {
 		return err
 	}
+	if empty {
+		return ErrEmptyResult
+	}
 	if invalid {
-		return ErrValidation
+		return ErrInvalidGeometry
 	}
 	if !clip {
 		return nil
@@ -159,7 +162,7 @@ func prepareCandidate(ctx context.Context, tx pgx.Tx, executionID int64, attempt
 		return err
 	}
 	if !usable {
-		return fmt.Errorf("%w: missing usable state outline", ErrValidation)
+		return ErrMissingOutline
 	}
 	if _, err := tx.Exec(ctx, `
 		WITH boundary AS (SELECT ST_Union(geom) AS geom FROM boundaries.states WHERE state = $1)
@@ -173,13 +176,16 @@ func prepareCandidate(ctx context.Context, tx pgx.Tx, executionID int64, attempt
 		return err
 	}
 	if err := tx.QueryRow(ctx, `
-		SELECT COALESCE(bool_or(geom IS NULL OR NOT ST_IsValid(geom)), true)
+		SELECT count(*)=0, COALESCE(bool_or(geom IS NULL OR NOT ST_IsValid(geom)), true)
 		FROM pg_temp.atlas_candidate
-	`).Scan(&invalid); err != nil {
+	`).Scan(&empty, &invalid); err != nil {
 		return err
 	}
+	if empty {
+		return ErrEmptyResult
+	}
 	if invalid {
-		return ErrValidation
+		return ErrInvalidGeometry
 	}
 	return nil
 }

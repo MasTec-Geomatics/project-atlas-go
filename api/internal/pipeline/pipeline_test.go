@@ -454,6 +454,12 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 			break
 		}
 	}
+	// The fixture has two features. Only the one inside the state should
+	// reach staging, even when the request fell back to federal coverage.
+	var staged int
+	if err := pool.QueryRow(wait, "SELECT count(*) FROM atlas_etl.staged_features WHERE execution_id=$1", ids[0]).Scan(&staged); err != nil || staged != 1 {
+		t.Fatalf("federal prefilter staged %d rows: %v", staged, err)
+	}
 	if err := blocker.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}

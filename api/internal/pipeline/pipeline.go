@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -93,6 +94,7 @@ func (p *Pipeline) Close() {
 }
 
 type source struct {
+	extent           *spatial.Extent
 	wfsShorthandBBox bool
 	bounds           *[4]float64
 	revision         int64
@@ -115,14 +117,22 @@ type acquired struct {
 
 func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Publish, error) {
 	q := pipelinedb.New(p.pool)
+	var extent *spatial.Extent
 	planned, err := stage(ctx, p, q, run, source{}, "plan", func(ctx context.Context, _ *stageProgress) ([]source, metadata, error) {
 		sources, err := p.plan(ctx, run)
+		if err == nil && slices.ContainsFunc(sources, func(s source) bool { return s.config.Adapter == registry.DirectHTTP }) {
+			extent, err = spatial.FederalExtent(ctx, p.pool, run.ID, run.Attempt)
+		}
 		return sources, metadata{"sources": len(sources)}, err
 	})
 	if err != nil {
 		return nil, err
 	}
 	for _, item := range planned {
+		// Preserve the paging and identity rules for partitioned services.
+		if item.config.Adapter == registry.DirectHTTP {
+			item.extent = extent
+		}
 		if err := p.prepareSource(ctx, run, item); err != nil {
 			return nil, err
 		}
@@ -136,6 +146,11 @@ func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Pu
 	}
 	return func(ctx context.Context, tx pgx.Tx) error {
 		_, err := runStage(ctx, p, pipelinedb.New(tx), run, source{}, "publish", id, func(ctx context.Context, _ *stageProgress) (struct{}, metadata, error) {
+			if extent != nil {
+				if err := extent.Confirm(ctx, tx, run.State); err != nil {
+					return struct{}{}, nil, err
+				}
+			}
 			return struct{}{}, nil, spatial.PublishState(ctx, tx, run.ID, run.Attempt)
 		})
 		return err
@@ -237,7 +252,7 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	transformed, err := stage(ctx, p, q, run, item, "transform", func(ctx context.Context, progress *stageProgress) (*os.File, metadata, error) {
-		output, err := p.transform(ctx, dir, file, download.Size, item.config, progress)
+		output, err := p.transform(ctx, dir, file, download.Size, item.config, progress, item.extent)
 		return output, nil, err
 	})
 	if err != nil {
@@ -394,7 +409,7 @@ func (p *Pipeline) saveCheckpoint(ctx context.Context, run execution.Run, item s
 	return tx.Commit(ctx)
 }
 
-func (p *Pipeline) transform(ctx context.Context, directory string, file *os.File, size int64, config registry.Config, progress *stageProgress) (*os.File, error) {
+func (p *Pipeline) transform(ctx context.Context, directory string, file *os.File, size int64, config registry.Config, progress *stageProgress, extent *spatial.Extent) (*os.File, error) {
 	driver := config.Format
 	layer := config.Layer
 	switch config.Adapter {
@@ -450,7 +465,7 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 	counter := &byteCounter{report: progress.transforming}
 	// Go must observe every feature write error before publication.
 	sink := io.MultiWriter(output, counter)
-	if err := spatial.Transform(ctx, p.limits.OGRBinary, dataset, driver, layer, p.limits.FeatureBytes, sink); err != nil {
+	if err := spatial.TransformInExtent(ctx, p.limits.OGRBinary, dataset, driver, layer, p.limits.FeatureBytes, sink, extent); err != nil {
 		_ = output.Close()
 		return nil, err
 	}

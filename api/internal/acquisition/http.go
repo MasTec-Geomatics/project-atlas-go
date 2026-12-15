@@ -200,6 +200,9 @@ func (h *HTTP) acquireOnce(ctx context.Context, rawURL string, store *artifact.S
 	if store == nil {
 		return Result{}, &Failure{Kind: ArtifactFailure}
 	}
+	if resp.ContentLength > store.Limit() {
+		return Result{}, &Failure{Kind: ArtifactTooLarge}
+	}
 	file, err := store.Persist(ctx, h.download(resp.Body, resp.ContentLength))
 	if err != nil {
 		return Result{}, classify(ctx, err)

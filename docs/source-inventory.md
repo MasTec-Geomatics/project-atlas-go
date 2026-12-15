@@ -116,3 +116,9 @@ Captured from a fresh PostGIS database after applying all Alembic migrations at 
 | 110 | `land.submerged_tract_numbers` | TX | ArcGIS REST | ESRIJSON | Awaiting representative verification |
 | 111 | `land.coastal_boundary_survey` | TX | ArcGIS REST | ESRIJSON | Awaiting representative verification |
 | 112 | `land.critical_erosion_areas` | TX | ArcGIS REST | ESRIJSON | Awaiting representative verification |
+
+### Large file qualification
+
+The observed national archive size of 21,912,902,433 bytes exceeds the 16 GiB development artifact ceiling. The downloader rejects oversized Content-Length headers before consuming the body. The store also bounds streams with unknown lengths. See `TestNationalArchiveLimitBeforeTransfer`. Mark large sources Heavy and qualify one at a time in an isolated environment. Before raising `ATLAS_MAX_ARTIFACT_BYTES`, budget space for the retained archive, extracted members, transformed output and PostGIS staging and indexes. Check `ATLAS_MAX_EXTRACT_BYTES`, `ATLAS_MAX_TRANSFORM_BYTES` and the job deadline separately. A larger job deadline does not extend the worker's two-hour HTTP request timeout.
+
+The worker supports ZIP methods 20 and 93 through the already locked klauspost/compress dependency with a 64 MiB decoder window. Federal file reads use a coarse state extent before exact clipping at publication. Synthetic narrow-polygon tests cover precision loss on conversion. They do not establish the cause of historical provider failures or the capacity needed for an entire release.

@@ -226,3 +226,22 @@ func TestArtifactLimitHasSpecificFailure(t *testing.T) {
 		t.Fatalf("unexpected size failure: %v", failure)
 	}
 }
+
+func TestNationalArchiveLimitBeforeTransfer(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "21912902433")
+		w.WriteHeader(200)
+	}))
+	defer server.Close()
+	store, err := artifact.New(t.TempDir(), 16<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	client := &HTTP{client: server.Client(), policy: Policy{Attempts: 1}, validate: func(string) error { return nil }, Progress: func(int64, int64) { t.Error("started oversized transfer") }}
+	_, err = client.Acquire(t.Context(), server.URL, store)
+	var failure *Failure
+	if !errors.As(err, &failure) || failure.Kind != ArtifactTooLarge || failure.Retryable {
+		t.Fatalf("expected size refusal, got %v", err)
+	}
+}

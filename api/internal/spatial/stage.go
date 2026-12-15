@@ -2,6 +2,7 @@ package spatial
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,8 +18,15 @@ import (
 )
 
 var (
-	ErrStage      = errors.New("invalid spatial staging input")
-	ErrValidation = errors.New("publication candidate did not pass validation")
+	ErrStage           = errors.New("invalid spatial staging input")
+	ErrValidation      = errors.New("publication candidate did not pass validation")
+	ErrMissingField    = fmt.Errorf("%w: filter field missing", ErrStage)
+	ErrFieldConflict   = fmt.Errorf("%w: conflicting or incompatible field", ErrStage)
+	ErrFeatureSize     = fmt.Errorf("%w: transformed feature exceeds staging limit", ErrStage)
+	ErrMissingGeometry = fmt.Errorf("%w: feature has no geometry", ErrValidation)
+	ErrMissingOutline  = fmt.Errorf("%w: missing usable state outline", ErrValidation)
+	ErrInvalidGeometry = fmt.Errorf("%w: invalid or empty geometry", ErrValidation)
+	ErrEmptyResult     = fmt.Errorf("%w: no publishable features", ErrValidation)
 )
 
 var columnIdentifier = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
@@ -42,7 +50,7 @@ func Stage(ctx context.Context, pool *pgxpool.Pool, transformed io.Reader, optio
 	for key, value := range options.FieldMapping {
 		key = strings.ToLower(key)
 		if _, ok := mapping[key]; ok {
-			return 0, fmt.Errorf("%w: duplicate mapping key", ErrStage)
+			return 0, ErrFieldConflict
 		}
 		mapping[key] = strings.ToLower(value)
 	}
@@ -61,9 +69,13 @@ func Stage(ctx context.Context, pool *pgxpool.Pool, transformed io.Reader, optio
 	line := bufio.NewScanner(cancelReader{ctx: ctx, Reader: transformed})
 	line.Buffer(make([]byte, 64<<10), 16<<20)
 	rows := make([]spatialdb.CopyStagedFeaturesParams, 0, 256)
+	// Limit retained data as well as row count. A single complex polygon
+	// can approach the per-feature cap, even when the batch is nearly empty.
+	const batchBytes = 4 << 20
+	var pending int
 	var total int64
 	for line.Scan() {
-		if len(strings.TrimSpace(line.Text())) == 0 {
+		if len(bytes.TrimSpace(line.Bytes())) == 0 {
 			continue
 		}
 		row, kept, err := stageFeature(line.Bytes(), options)
@@ -74,14 +86,20 @@ func Stage(ctx context.Context, pool *pgxpool.Pool, transformed io.Reader, optio
 			continue
 		}
 		rows = append(rows, row)
-		if len(rows) == cap(rows) {
+		pending += len(row.Geometry) + len(row.Attributes)
+		if len(rows) == cap(rows) || pending >= batchBytes {
 			copied, err := q.CopyStagedFeatures(ctx, rows)
 			if err != nil {
 				return 0, err
 			}
 			total += copied
+			clear(rows)
+			pending = 0
 			rows = rows[:0]
 		}
+	}
+	if errors.Is(line.Err(), bufio.ErrTooLong) {
+		return 0, ErrFeatureSize
 	}
 	if err := line.Err(); err != nil {
 		return 0, fmt.Errorf("read transformed features: %w", err)
@@ -117,14 +135,14 @@ func stageFeature(data []byte, options StageOptions) (spatialdb.CopyStagedFeatur
 	for name, value := range feature.Properties {
 		key := strings.ToLower(name)
 		if _, exists := byName[key]; exists {
-			return spatialdb.CopyStagedFeaturesParams{}, false, ErrStage
+			return spatialdb.CopyStagedFeaturesParams{}, false, ErrFieldConflict
 		}
 		byName[key] = value
 	}
 	for field, accepted := range options.Keep {
 		raw, exists := byName[strings.ToLower(field)]
 		if !exists {
-			return spatialdb.CopyStagedFeaturesParams{}, false, fmt.Errorf("%w: filter field missing", ErrStage)
+			return spatialdb.CopyStagedFeaturesParams{}, false, ErrMissingField
 		}
 		var value string
 		if err := json.Unmarshal(raw, &value); err != nil {
@@ -147,12 +165,12 @@ func stageFeature(data []byte, options StageOptions) (spatialdb.CopyStagedFeatur
 			name = "source_" + name
 		}
 		if _, exists := properties[name]; exists || !columnIdentifier.MatchString(name) {
-			return spatialdb.CopyStagedFeaturesParams{}, false, ErrStage
+			return spatialdb.CopyStagedFeaturesParams{}, false, ErrFieldConflict
 		}
 		properties[name] = value
 	}
 	if len(feature.Geometry) == 0 || string(feature.Geometry) == "null" {
-		return spatialdb.CopyStagedFeaturesParams{}, false, ErrValidation
+		return spatialdb.CopyStagedFeaturesParams{}, false, ErrMissingGeometry
 	}
 	values, err := json.Marshal(properties)
 	if err != nil {
