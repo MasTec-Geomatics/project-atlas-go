@@ -50,6 +50,11 @@ func (s *Store) Persist(ctx context.Context, source io.Reader) (Artifact, error)
 	if err := ctx.Err(); err != nil {
 		return Artifact{}, err
 	}
+	lease, err := s.Lease(ctx)
+	if err != nil {
+		return Artifact{}, err
+	}
+	defer func() { _ = lease.Close() }()
 	temporary := ".pending-" + rand.Text()
 	file, err := s.root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -94,10 +99,15 @@ func (s *Store) Persist(ctx context.Context, source io.Reader) (Artifact, error)
 			return Artifact{}, fmt.Errorf("publish artifact file: %w", err)
 		}
 		existing, err := s.OpenVerified(ctx, artifact)
-		if err != nil {
+		// Repair a damaged object atomically. The new bytes hash to exactly
+		// this name and open readers retain their existing file descriptor.
+		if errors.Is(err, ErrCorrupt) {
+			if err := s.root.Rename(temporary, key(artifact.Digest)); err != nil {
+				return Artifact{}, fmt.Errorf("repair artifact: %w", err)
+			}
+		} else if err != nil {
 			return Artifact{}, err
-		}
-		if err := existing.Close(); err != nil {
+		} else if err := existing.Close(); err != nil {
 			return Artifact{}, fmt.Errorf("close reused artifact: %w", err)
 		}
 	}
