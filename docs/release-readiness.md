@@ -14,9 +14,11 @@ The branch is a development candidate. Functional parity and production cutover 
 - The API, migration, worker and web images built and the local Compose stack started. Traefik served the frontend and API under one origin. A Chromium smoke test verified that the protected route refused access when the browser's Clerk setup was absent.
 - A deliberate local database interruption returned HTTP 503. The request log and corresponding error trace were located through Grafana in Loki and Tempo, and the 503 metric was available in Prometheus. A separate authenticated load through Traefik produced an isolated DNS failure. Grafana showed the worker log, matching extract span and failed-stage metric.
 
+- Isolated [history](legacy-history.md), [publication grants and QGIS](grants-rehearsal.md), [loader recovery](reference-load-behavior.md) and [provider family](source-inventory.md) rehearsals cover the Python reference workflows. These fixtures do not qualify live national releases or production role assignments.
+
 ## Outstanding release criteria
 
-- Source inspection, advanced provider and dataset administration, service-specific health and version monitoring, configurable freshness policy and authorized automatic refresh. Manual and opt-in scheduled direct-HTTP checks, NDJSON progress and strong-ETag artifact reuse are implemented.
+- Live provider inspection, advanced provider and dataset administration, service-specific health and version monitoring, configurable freshness policy and authorized automatic refresh. Manual and opt-in scheduled direct-HTTP checks, NDJSON progress and strong-ETag artifact reuse are implemented.
 - Representative end-to-end provider verification for USDA completeness, GoAnywhere county shares, large ArcGIS workloads and the USGS archive. The USGS release exceeds the default development artifact byte limit. Download checkpoints cover run retries. Direct HTTP can also reuse bytes across runs after a strong validator check. Concurrent first downloads, retention, transfer resumption and broader uncertain retry recovery need additional work.
 - Complete stage progress and cancellation recovery, operator links to correlated diagnostics, and dashboard coverage across worker queues, provider health, publication, artifacts, dataset freshness and database performance. The current dashboards cover API health and ETL stages.
 - Production-grade database privilege grants, Clerk and Doppler provisioning, deploy-time topology, notification destinations, telemetry budgets, and enterprise network access.
