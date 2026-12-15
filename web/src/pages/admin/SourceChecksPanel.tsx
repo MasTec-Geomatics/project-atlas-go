@@ -98,7 +98,7 @@ export function SourceChecksPanel({ selectedState }: { selectedState?: string | 
         {eligible.length > 0 && (
           <Button
             variant="light"
-            disabled={running}
+            disabled={running || summary.isFetching || summary.isError}
             loading={load.isPending}
             onClick={() => void refresh()}
           >

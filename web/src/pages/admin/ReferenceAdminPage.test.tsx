@@ -456,7 +456,7 @@ it("reconciles partial results when a check stream ends early and preserves fede
         unchecked_count: 1,
         updates: started
           ? [{ ...observation, federal_only: true, publication_id: "235", error: null }]
-          : [],
+          : [{ ...observation, federal_only: false, publication_id: "145", error: null }],
       });
     }
     if (url.endsWith("/loads") && options.method === "POST") queued(options.body);
@@ -464,13 +464,15 @@ it("reconciles partial results when a check stream ends early and preserves fede
   });
   renderRoute("/admin/reference/sources");
   const user = userEvent.setup();
-  await screen.findByText(/found no updates/i);
+  const load = await screen.findByRole("button", { name: "Load available updates" });
   await user.click(screen.getByRole("button", { name: "Check for updates" }));
   await screen.findByText(/stream ended before completion/i);
   expect(summaries).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Check for updates" })).toBeEnabled();
+  expect(load).toBeDisabled();
   release();
+  await waitFor(() => expect(load).toBeEnabled());
   await user.click(await screen.findByRole("button", { name: "Load available updates" }));
   expect(queued).toHaveBeenCalledExactlyOnceWith(
     JSON.stringify([
