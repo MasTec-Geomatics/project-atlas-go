@@ -167,9 +167,31 @@ func TestExactShareFileOnFullPage(t *testing.T) {
 		fmt.Fprintf(&page, `<a onclick="send('fileTable:%d:link')">well%03d.zip</a>`, i, i)
 	}
 	page.WriteString(`]]></update></changes></partial-response>`)
-	listing, err := parseSharePage([]byte(page.String()), "fixture")
-	if err != nil || listing.selectFile("well999.zip") != "fileTable:999:link" {
-		t.Fatalf("exact file rejected: %v", err)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = fmt.Fprint(w, `<form id="fileList" action="/files"><input name="javax.faces.ViewState" value="first"></form>`)
+		} else {
+			_, _ = fmt.Fprint(w, page.String())
+		}
+	}))
+	defer server.Close()
+	client := &HTTP{client: server.Client(), policy: Policy{Attempts: 1}, validate: func(string) error { return nil }}
+	store, err := artifact.New(t.TempDir(), 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	_, listErr := client.ShareCounties(t.Context(), server.URL, "well{county}.zip")
+	_, sampleErr := client.AcquireShare(t.Context(), server.URL, "well{county}.zip", store)
+	for _, failure := range []error{listErr, sampleErr} {
+		var reason *Failure
+		if !errors.As(failure, &reason) || reason.Kind != Incomplete {
+			t.Fatalf("expected incomplete listing: %v", failure)
+		}
+	}
+	listing, parseFailure := parseSharePage([]byte(page.String()), "fixture")
+	if parseFailure != nil || listing.selectFile("well999.zip") != "fileTable:999:link" {
+		t.Fatalf("exact file rejected: %v", parseFailure)
 	}
 	if codes := listing.counties("well{county}.zip"); len(codes) != 0 {
 		t.Fatal("used possibly truncated listing for discovery")
