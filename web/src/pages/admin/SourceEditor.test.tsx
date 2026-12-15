@@ -385,3 +385,19 @@ it("keeps a manual layer override while discarding a discovered format after the
   expect(layer).toHaveValue("custom");
   expect(screen.getByLabelText("Format")).toHaveValue("OSM");
 });
+
+it("retains explicit dropdown choices after changing the format and sample state", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(streamed(discovered)));
+  openEditor(source);
+  const user = userEvent.setup();
+  const sample = screen.getByLabelText("Check with", { selector: "input" });
+  await user.type(sample, "tx");
+  await user.click(screen.getByRole("button", { name: "Check link" }));
+  await user.click(await screen.findByLabelText("Dataset layer", { selector: "input" }));
+  await user.click(await screen.findByRole("option", { name: "dry001" }));
+  await user.clear(screen.getByLabelText("Format"));
+  await user.type(screen.getByLabelText("Format"), "OpenFileGDB");
+  await user.clear(sample);
+  expect(screen.getByLabelText("Internal layer")).toHaveValue("dry001");
+  expect(screen.getByLabelText("Format")).toHaveValue("OpenFileGDB");
+});

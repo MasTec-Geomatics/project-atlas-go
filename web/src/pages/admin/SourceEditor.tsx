@@ -472,7 +472,10 @@ export function SourceEditor({
                     <Discovery
                       values={values}
                       result={progress.result}
-                      select={(name) => form.setFieldValue("source_layer", name)}
+                      select={(name) => {
+                        if (beforeDiscovery.current) beforeDiscovery.current.source_layer = name;
+                        form.setFieldValue("source_layer", name);
+                      }}
                     />
                   )}
                 </>
