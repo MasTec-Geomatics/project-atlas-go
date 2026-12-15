@@ -20,7 +20,9 @@ For the Python comparison, use the baseline's `src.reference.load.stage` and `sw
 | Empty layer | Swaps in zero rows for this ordinary layer. | Rejects with `ErrEmptyResult`. |
 | Nonspatial table and null feature | Each publishes one row with null geometry. | Rejects both with `ErrMissingGeometry`. |
 
-## Owner decisions before cutover
+## Accepted behavior and cutover checks
 
-- Confirm the required geometry type for unclipped targets and downstream QGIS projects. Python promotes single geometries to multipart. Go preserves single geometry types on this path. The [database design evidence](reference-db.dbml) includes Point destinations such as `cultural.markers`, so unconditional promotion could break writes. Check numeric column types against inherited tables and downstream readers during restore.
+The owner accepted the Go behavior above for this reference loader cycle (#18). Keep the current geometry and numeric types and continue to reject null geometry, nonspatial features and unverified empty replacements.
+
+- Verify the required geometry type for unclipped targets and downstream QGIS projects. Python promotes single geometries to multipart. Go preserves single geometry types on this path. The [database design evidence](reference-db.dbml) includes Point destinations such as `cultural.markers`, so unconditional promotion could break writes. Check numeric column types against inherited tables and downstream readers during restore.
 - Confirm whether any relied-upon source needs a nonspatial table, null geometry or legitimate empty replacement. [ADR 0024](adr/0024-dataset-validation-and-schema-management.md) requires validation and evidence before replacing a slice with zero rows. Preserve the previous slice on rejection. Any exception needs an approved dataset-specific contract and tests.

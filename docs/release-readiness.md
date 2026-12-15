@@ -25,7 +25,7 @@ The branch is a development candidate. Functional parity and production cutover 
 
 - Issues #5–8 and #24 have local coverage for authorized draft inspection, provider sampling, offline layer and field discovery, stale results, state and mode guidance, interrupted streams and conditional refresh. Rehearse the signed-in workflow with approved providers before cutover.
 - The [large-load qualification](large-loads.md) covers archive capacity and deadlines (#16). The [Wetlands replay](wetlands-replay.md) identifies the Arkansas staging limit and Alabama precision loss (#17). Full publication of both releases remains a release check.
-- The [seven-fixture comparison](provider-compatibility.md) records the Python and Go differences for #18. Confirm destination geometry and numeric types, null and nonspatial behavior and empty replacement policy before cutover.
+- The [seven-fixture comparison](provider-compatibility.md) records the Python and Go differences for #18. The owner accepted current Go behavior for this cycle. Verify compatibility with restored target columns and downstream consumers before cutover.
 
 ## Outstanding release criteria
 
