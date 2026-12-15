@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/inspection"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry/registrydb"
@@ -116,7 +117,11 @@ func (w *inspectionWorker) Work(ctx context.Context, job *river.Job[inspectionJo
 		terminal = InspectionEvent{Stage: "failed", Error: "Dataset metadata exceeds the inspection limit."}
 	}
 	if err != nil {
-		terminal = InspectionEvent{Stage: "failed", Error: "Unable to inspect this link. Check the provider, sample state, format and file or layer name."}
+		message := "Unable to inspect this link. Check the provider, sample state, format and file or layer name."
+		if category := execution.FailureCategory(err, ""); category != "" {
+			message = execution.FailureMessage(category)
+		}
+		terminal = InspectionEvent{Stage: "failed", Error: message}
 	}
 	return river.RecordOutput(ctx, append(events, terminal))
 }
