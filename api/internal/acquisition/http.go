@@ -40,6 +40,7 @@ const (
 	InvalidResponse      FailureKind = "invalid_response"
 	Incomplete           FailureKind = "incomplete_acquisition"
 	ArtifactTooLarge     FailureKind = "artifact_too_large"
+	StorageFull          FailureKind = "storage_full"
 	ArtifactFailure      FailureKind = "artifact_failure"
 	Canceled             FailureKind = "cancellation"
 	Deadline             FailureKind = "deadline_expiration"
@@ -296,6 +297,8 @@ func classify(ctx context.Context, err error) *Failure {
 	var signedName x509.HostnameError
 	var alert tls.AlertError
 	switch {
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+		return &Failure{Kind: StorageFull}
 	case errors.Is(err, artifact.ErrTooLarge):
 		return &Failure{Kind: ArtifactTooLarge}
 	case errors.As(err, &known):

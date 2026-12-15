@@ -214,6 +214,10 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	request(http.MethodPatch, "/api/v1/reference/sources/bad", viewer, "", 400)
 	operator := "Bearer " + token("operator")
 	request(http.MethodPost, "/api/v1/reference/loads", viewer, batch, 403)
+	const loadsPath = "/api/v1/reference/loads"
+	for _, invalid := range []string{"[]", "null", "{", batch + "null", `[{"layer":"boundaries.counties","state":"TX","federal_only":null}]`, `[{"layer":"boundaries.counties","state":"TX","expected_publication_id":null}]`, `[{"layer":"boundaries.counties","state":"tx"}]`} {
+		request(http.MethodPost, loadsPath, operator, invalid, 422)
+	}
 	started := request(http.MethodPost, "/api/v1/reference/loads", operator, batch, 202)
 	if body := strings.TrimSpace(started.Body.String()); body != `{"loads":[{"federal_only":false,"layer":"boundaries.counties","state":"TX"}]}` {
 		t.Fatalf("unexpected submitted batch: %s", body)
@@ -224,7 +228,11 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	if err := json.Unmarshal(recent.Body.Bytes(), &runs); err != nil || len(runs) != 1 || runs[0].Status != "queued" {
 		t.Fatalf("unexpected recent loads: %s %v", recent.Body, err)
 	}
-	canceled := request(http.MethodPost, fmt.Sprintf("/api/v1/reference/loads/%d/cancel", runs[0].Id), operator, "", 202)
+	cancelPath := fmt.Sprintf("/api/v1/reference/loads/%d/cancel", runs[0].Id)
+	request(http.MethodPost, cancelPath, viewer, "", 403)
+	request(http.MethodPost, loadsPath+"/999999/cancel", operator, "", 404)
+	canceled := request(http.MethodPost, cancelPath, operator, "", 202)
+	request(http.MethodPost, cancelPath, operator, "", 409)
 	if strings.TrimSpace(canceled.Body.String()) != "null" {
 		t.Fatalf("cancel response differs from baseline: %s", canceled.Body)
 	}
@@ -253,6 +261,24 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		}
 	}
 	checkStateCoverage("")
+	t.Run("ordered problems and atomic batch", func(t *testing.T) {
+		rejected := request(http.MethodPost, loadsPath, operator, `[
+ {"layer":"boundaries.counties","state":"AL"},
+ {"layer":"soils.fixture","state":"TX"},
+ {"layer":"not a layer","state":"TX"},
+ {"layer":"soils.fixture","state":"OK","federal_only":true},
+ {"layer":"boundaries.counties","state":"AL","federal_only":true},
+ {"layer":"boundaries.counties","state":"AL","federal_only":true}
+ ]`, 422)
+		want := `{"detail":["boundaries.counties in AL is asked for both with and without federal_only","No enabled source for soils.fixture in TX","No layer named 'not a layer'","No enabled federal source for soils.fixture in OK"]}`
+		if strings.TrimSpace(rejected.Body.String()) != want {
+			t.Fatalf("unexpected rejection %s", rejected.Body)
+		}
+		recent := request(http.MethodGet, loadsPath, viewer, "", 200)
+		if strings.Contains(recent.Body.String(), `"status":"queued"`) {
+			t.Fatal("partially accepted invalid batch")
+		}
+	})
 	sourcePath := fmt.Sprintf("/api/v1/reference/sources/%d", created.Id)
 	for _, invalid := range []string{`{"revision_id":null}`, `{"revision_id":0}`, `{"revision_id":"1"}`} {
 		request(http.MethodPatch, sourcePath, maintainer, invalid, 422)

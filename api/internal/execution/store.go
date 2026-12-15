@@ -219,8 +219,6 @@ func (s *Store) Cancel(ctx context.Context, id int64) error {
 		return err
 	}
 	switch execution.Status {
-	case "canceled":
-		return nil
 	case "queued", "running":
 	default:
 		return ErrNotCancelable

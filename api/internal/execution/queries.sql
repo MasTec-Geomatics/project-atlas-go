@@ -81,8 +81,19 @@ WHERE id = sqlc.arg(execution_id) AND job_id = sqlc.arg(job_id)
   AND status IN ('queued','running')
   AND cancel_requested_at IS NOT NULL;
 
--- name: DatasetByName :one
-SELECT id FROM atlas_etl.datasets WHERE publication_schema = $1 AND publication_table = $2;
+-- name: BatchTargets :many
+-- Preflight only. Submit validates pinned revisions again in the transaction.
+SELECT d.id AS dataset_id, d.publication_schema, d.publication_table,
+       COALESCE(r.state, '')::text AS state, r.configuration
+FROM atlas_etl.datasets d
+JOIN atlas_etl.sources s ON d.id = s.dataset_id
+JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
+WHERE s.retired_at IS NULL AND r.enabled
+ORDER BY d.id, s.id;
+
+-- name: ActiveLoadScopes :many
+SELECT dataset_id, state FROM atlas_etl.executions
+WHERE status IN ('queued','running','reconciling');
 
 -- name: RecentExecutions :many
 SELECT DISTINCT ON (d.publication_schema, d.publication_table, e.state, e.federal_only)

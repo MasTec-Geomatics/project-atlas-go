@@ -11,6 +11,36 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activeLoadScopes = `-- name: ActiveLoadScopes :many
+SELECT dataset_id, state FROM atlas_etl.executions
+WHERE status IN ('queued','running','reconciling')
+`
+
+type ActiveLoadScopesRow struct {
+	DatasetID int64
+	State     string
+}
+
+func (q *Queries) ActiveLoadScopes(ctx context.Context) ([]ActiveLoadScopesRow, error) {
+	rows, err := q.db.Query(ctx, activeLoadScopes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ActiveLoadScopesRow
+	for rows.Next() {
+		var i ActiveLoadScopesRow
+		if err := rows.Scan(&i.DatasetID, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const attachJob = `-- name: AttachJob :exec
 UPDATE atlas_etl.executions SET job_id = $2 WHERE id = $1
 `
@@ -23,6 +53,51 @@ type AttachJobParams struct {
 func (q *Queries) AttachJob(ctx context.Context, arg AttachJobParams) error {
 	_, err := q.db.Exec(ctx, attachJob, arg.ID, arg.JobID)
 	return err
+}
+
+const batchTargets = `-- name: BatchTargets :many
+SELECT d.id AS dataset_id, d.publication_schema, d.publication_table,
+       COALESCE(r.state, '')::text AS state, r.configuration
+FROM atlas_etl.datasets d
+JOIN atlas_etl.sources s ON d.id = s.dataset_id
+JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
+WHERE s.retired_at IS NULL AND r.enabled
+ORDER BY d.id, s.id
+`
+
+type BatchTargetsRow struct {
+	DatasetID         int64
+	PublicationSchema string
+	PublicationTable  string
+	State             string
+	Configuration     []byte
+}
+
+// Preflight only. Submit validates pinned revisions again in the transaction.
+func (q *Queries) BatchTargets(ctx context.Context) ([]BatchTargetsRow, error) {
+	rows, err := q.db.Query(ctx, batchTargets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BatchTargetsRow
+	for rows.Next() {
+		var i BatchTargetsRow
+		if err := rows.Scan(
+			&i.DatasetID,
+			&i.PublicationSchema,
+			&i.PublicationTable,
+			&i.State,
+			&i.Configuration,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const claimExecution = `-- name: ClaimExecution :one
@@ -67,22 +142,6 @@ DELETE FROM atlas_etl.staged_features WHERE execution_id = $1
 func (q *Queries) ClearStagedFeatures(ctx context.Context, executionID int64) error {
 	_, err := q.db.Exec(ctx, clearStagedFeatures, executionID)
 	return err
-}
-
-const datasetByName = `-- name: DatasetByName :one
-SELECT id FROM atlas_etl.datasets WHERE publication_schema = $1 AND publication_table = $2
-`
-
-type DatasetByNameParams struct {
-	PublicationSchema string
-	PublicationTable  string
-}
-
-func (q *Queries) DatasetByName(ctx context.Context, arg DatasetByNameParams) (int64, error) {
-	row := q.db.QueryRow(ctx, datasetByName, arg.PublicationSchema, arg.PublicationTable)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
 }
 
 const finishOpenStages = `-- name: FinishOpenStages :exec

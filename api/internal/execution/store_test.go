@@ -297,6 +297,10 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		check(countyPlan, false)
 	})
 
+	if _, err := pool.Exec(ctx, "CREATE TABLE public.publication_fixture (execution_id bigint PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("deadline and failed status recovery", func(t *testing.T) { testRecovery(t, ctx, store) })
 	federal := tx
 	federal.FederalOnly = true
 	if _, err := store.Submit(ctx, "fixture", []Request{tx, federal}); !errors.Is(err, ErrConflictingMode) {
@@ -330,9 +334,6 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		t.Fatalf("reconciliation left the occupied scope %s: %v", status, err)
 	}
 
-	if _, err := pool.Exec(ctx, "CREATE TABLE public.publication_fixture (execution_id bigint PRIMARY KEY)"); err != nil {
-		t.Fatal(err)
-	}
 	failed, err := store.Submit(ctx, "fixture", []Request{{DatasetID: 1, State: "FL"}})
 	if err != nil {
 		t.Fatal(err)
@@ -395,6 +396,9 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	verifyTerminal(t, wait, pool, ids[0], "succeeded", "completed", true)
+	t.Run("lost commit acknowledgement", func(t *testing.T) {
+		testLostCommit(t, ctx, store, ids[0])
+	})
 	verifyTerminal(t, wait, pool, failed[0], "failed", "discarded", false)
 	verifyTerminal(t, wait, pool, running[0], "canceled", "cancelled", false)
 	var stage string

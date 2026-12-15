@@ -579,14 +579,7 @@ func stageStatus(ctx context.Context, name string, err error) (string, pgtype.Te
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return "failed", pgtype.Text{String: "deadline_expiration", Valid: true}
 	}
-	var failure *acquisition.Failure
-	if errors.As(err, &failure) {
-		return "failed", pgtype.Text{String: string(failure.Kind), Valid: true}
-	}
-	category := fmt.Sprintf("%s_failure", strings.TrimSpace(name))
-	if errors.Is(err, spatial.ErrValidation) {
-		category = "validation_failure"
-	}
+	category := execution.FailureCategory(err, name+"_failure")
 	return "failed", pgtype.Text{String: category, Valid: true}
 }
 
