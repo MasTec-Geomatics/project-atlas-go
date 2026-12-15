@@ -402,7 +402,7 @@ web-test:
 test: _ready api-unit web-test workflow-test
 
 test-integration: _ready
-    docker compose -f deploy/local/compose.yaml config --quiet
+    bash tests/local-compose.sh
     docker info >/dev/null
     ogr2ogr --version
     cd api && go test -race -cover -count=1 -run '{{ integration }}' ./...
@@ -425,7 +425,7 @@ verify-web: _ready web-deps web-contract web-format-check web-lint web-test web-
 verify: _ready validate deps api-contract web-contract format-check lint test test-integration test-acceptance build api-security
 
 local-up:
-    docker compose -f deploy/local/compose.yaml up --build --wait
+    docker compose --env-file deploy/local/doppler.env.example -f deploy/local/compose.yaml up --build --wait
 
 local-down:
-    docker compose -f deploy/local/compose.yaml down
+    docker compose --env-file deploy/local/doppler.env.example -f deploy/local/compose.yaml down

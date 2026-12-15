@@ -1,18 +1,33 @@
 # Local API and observability
 
-Run `just local-up` from the repository root. The frontend and API share `http://127.0.0.1:18000` through Traefik. The direct development API listens on `127.0.0.1:18080` and Grafana listens on `127.0.0.1:13000`. Grafana provisions Prometheus, Loki, Tempo and the Atlas API health dashboard. The Compose file defines local-only fixture credentials and environment overrides for ports, signal retention, memory budgets, trace sampling and metrics collection.
+## Doppler development configuration
+
+Import [doppler.env.example](doppler.env.example) into a dedicated **development** config in Doppler. Fill in the blank credentials there. Keep the example free of secrets and never put a populated environment file in the checkout. The local Just recipes load the example as a baseline. Doppler values take precedence.
+
+- Set `POSTGRES_PASSWORD` and `ATLAS_GRAFANA_PASSWORD` to separate, generated passwords for new volumes. Both are required. With existing volumes, supply the existing database credentials and Grafana login. Bootstrap settings do not change accounts or rotate passwords on initialized volumes. Keep the volumes intact.
+- For sign-in, set `VITE_CLERK_PUBLISHABLE_KEY`, `CLERK_ISSUER` and `CLERK_JWT_KEY` from the same development instance. See the sign-in instructions below. The public key needs actual PEM line breaks. Keep Clerk secret keys out of the frontend.
+- Keep the database names `atlas` and `reference`, the Compose hostname `postgis` and the internal API port 8000. The Go clients read `PGUSER` and `PGPASSWORD` from the Postgres settings. Leave credentials out of the two URLs. Never point this stack at a shared or production database. Startup applies migrations automatically.
+- Use `ATLAS_API_PORT` for the host API port. Keep `ATLAS_WEB_ORIGIN` in sync with `ATLAS_WEB_PORT`. The published ports are restricted to loopback. The default Grafana login name is `admin`.
+
+From the repository root, substitute your project and config names. Use the same config for every local command.
+
+```bash
+doppler run --project YOUR_PROJECT --config dev -- just local-up
+# When finished, stop services and retain their volumes.
+doppler run --project YOUR_PROJECT --config dev -- just local-down
+```
+
+Open [Atlas](http://localhost:18000/admin/reference/sources) and [Grafana](http://localhost:13000). The direct API listens on `127.0.0.1:18080`. Grafana provisions Prometheus, Loki, Tempo and the Atlas API health dashboard. Only the public Clerk publishable key and application version enter the web build. Avoid printing resolved Compose configuration because it contains passwords.
 
 The API uses separate connections to `atlas` and `reference`. Check `GET /api/health` for process liveness and `GET /api/ready` for database connectivity. On an isolated stack, stop PostGIS briefly, call readiness and capture the `X-Request-ID` from the 503 response. In Grafana Explore, query Loki with `{service_name="atlas-api"} | request_id="<id>"`, open the corresponding `trace_id` in Tempo and check `atlas_http_requests_total{http_response_status_code="503"}` in Prometheus. Start PostGIS and verify readiness returns 200 again.
 
 This exercise was run locally. Grafana returned the correlated Loki log and Tempo error span, the Prometheus series for the 503 and the provisioned API dashboard. A deliberate DNS failure in an isolated queued load was also verified through the Loki worker event, matching Tempo extract span and Prometheus stage metric. Broader dashboard coverage is tracked in the implementation status.
 
-Run `just local-down` to stop the stack while retaining volumes.
-
 The collector configuration follows Grafana's [Alloy OTLP pipeline](https://grafana.com/docs/alloy/latest/collect/opentelemetry-to-lgtm-stack/) and [Loki OTLP ingestion](https://grafana.com/docs/loki/latest/send-data/alloy/examples/alloy-otel-logs/) guidance.
 
 ## Local database migrations
 
-Use `docker compose -f deploy/local/compose.yaml run --build --rm migrate atlas` and then the same command with `reference`. Each database maintains its own Goose version history. The reference target also migrates River in `atlas_jobs`. The executable checks the connected database name before writing and applies only forward migrations. It is separate from the HTTP startup path.
+Use `doppler run --project YOUR_PROJECT --config dev -- docker compose --env-file deploy/local/doppler.env.example -f deploy/local/compose.yaml run --build --rm migrate atlas` and then the same command with `reference`. Each database maintains its own Goose version history. The reference target also migrates River in `atlas_jobs`. The executable checks the connected database name before writing and applies only forward migrations. It is separate from the HTTP startup path.
 
 To exercise fresh-volume startup after building the migration image, run `deploy/local/test-startup.sh`. It delays initialization in a disposable Compose project, runs both migrations, checks the resulting tables over TCP and removes only that project’s volumes. Local migrations and the API use the same fixture account. A separate API role needs `CONNECT` to both databases. In `atlas`, grant `USAGE` on `atlas_auth` and `SELECT` on `atlas_auth.reference_roles` for authorization.
 
@@ -42,21 +57,44 @@ COMMIT;
 Apply reference migrations to the isolated Go candidate. Validate without a database write, then import through the migration image.
 
 ```sh
-docker compose -f deploy/local/compose.yaml run --rm -T --entrypoint /usr/local/bin/atlas-catalog-import migrate < catalog.json
-docker compose -f deploy/local/compose.yaml run --rm -T --entrypoint /usr/local/bin/atlas-catalog-import migrate --apply --actor migration-fixture < catalog.json
+doppler run --project YOUR_PROJECT --config dev -- docker compose --env-file deploy/local/doppler.env.example -f deploy/local/compose.yaml run --rm -T --entrypoint /usr/local/bin/atlas-catalog-import migrate < catalog.json
+doppler run --project YOUR_PROJECT --config dev -- docker compose --env-file deploy/local/doppler.env.example -f deploy/local/compose.yaml run --rm -T --entrypoint /usr/local/bin/atlas-catalog-import migrate --apply --actor migration-fixture < catalog.json
 ```
 
 A validation failure identifies legacy IDs and leaves the candidate catalog unchanged. Existing mappings are retained on repeat runs to preserve subsequent edits. The isolated seed rehearsal is documented in [Source inventory](../../docs/source-inventory.md).
 
 ## Reference catalog authorization
 
-To enable sign-in, supply the Clerk development instance's public verification key as `CLERK_JWT_KEY`, its exact HTTPS issuer as `CLERK_ISSUER` and its browser publishable key as `VITE_CLERK_PUBLISHABLE_KEY`. Rebuild the web image and recreate the API with `just local-up`. Run both database migrations above. Grant the Clerk issuer and user ID a viewer role in the local `atlas_auth.reference_roles` table of the operational database for read access.
+To enable sign-in, supply the Clerk development instance's public verification key as `CLERK_JWT_KEY`, its exact HTTPS issuer as `CLERK_ISSUER` and its browser publishable key as `VITE_CLERK_PUBLISHABLE_KEY`. Rebuild the web image and recreate the API with the Doppler startup command above. Run both database migrations above. Grant the Clerk issuer and user ID a viewer role in the local `atlas_auth.reference_roles` table of the operational database for read access.
 
-Open `http://127.0.0.1:18000/admin/reference/sources` and sign in. Compose defaults `ATLAS_WEB_ORIGIN` to the loopback ingress origin, including any `ATLAS_WEB_PORT` override. For localhost, use the configured ingress port in both the origin and browser URL. For example, set `ATLAS_WEB_PORT=18001` and `ATLAS_WEB_ORIGIN=http://localhost:18001` before running `just local-up`, then open `http://localhost:18001/admin/reference/sources`. The API compares the signed session's authorized party against that single origin. HTTP is allowed only in development for localhost, 127.0.0.1 or [::1]. All other origins and the Clerk issuer require HTTPS.
+Open `http://localhost:18000/admin/reference/sources` and sign in. For localhost, use the configured ingress port in both the origin and browser URL. For example, set `ATLAS_WEB_PORT=18001` and `ATLAS_WEB_ORIGIN=http://localhost:18001` in Doppler before starting the stack, then open `http://localhost:18001/admin/reference/sources`. The API compares the signed session's authorized party against that single origin. HTTP is allowed only in development for localhost, 127.0.0.1 or [::1]. All other origins and the Clerk issuer require HTTPS.
 
 Atlas enforces its own permissions. Viewers may read the catalog. Ingestion and registry changes require higher roles. Production role assignments and key rotation need operator procedures.
 
 The local Compose worker starts after the reference migration service completes. It uses a named artifact volume and configurable concurrency. The API and worker can be built and released separately. The default local stack serves the home page and keeps protected routes closed until sign-in is configured.
+
+### State coverage and clipping
+
+On **Reference Sources**, use **Filter by state** to see that state's sources together with federal sources. Disabled entries remain available for editing. Select a column heading to sort, then select it again to reverse the order. The filter also narrows update history and **Load available updates** to the selected state. **Check for updates** still scans all installed states.
+
+On **Reference Loaders**, a state offers layers with enabled state or federal coverage. Atlas uses the state sources when available and falls back to the federal set. **All states (Federal only)** always uses federal sources. Load `boundaries.states` first or include it in the batch. Federal loads intersect features with the published outline for the target state before publication, even for older sources with clipping disabled. The state outline defines the mask and is never clipped against the previous outline. State-specific sources retain their own clipping setting. Missing or invalid outlines block clipped publication and leave the prior data in place.
+
+### Reference load limits and progress
+
+In **Reference Sources**, mark a source **Heavy** to limit simultaneous loads of large datasets. Maintainers and administrators can edit this setting. One heavy source makes the entire state load heavy. An existing job uses its original source configuration. Marking a source heavy also protects waiting jobs at their next admission. Clearing the flag does not remove protection from jobs already submitted as heavy. In-flight work continues.
+
+Set the following worker settings in Doppler. The local example uses the Python scheduler limits.
+
+| Setting | Example | Scope |
+| --- | --- | --- |
+| `ATLAS_WORKER_CONCURRENCY` | `4` | Total concurrent loads, 1–16. A value of 1 serializes all loads. |
+| `ATLAS_MAX_HEAVY_LOADS` | `1` | Heavy loads within the total |
+| `ATLAS_LOADS_PER_HOST` | `3` | Loads using each distinct source host |
+| `ATLAS_HOST_LOAD_LIMITS` | `{"mft.rrc.texas.gov":1}` | JSON overrides by lowercase hostname. Use `{}` for none. |
+
+Keep settings identical across workers sharing a reference database. Limits apply across workers. A job waiting for capacity frees its slot for eligible work. Provider requests still obey their own serialization and cooldown rules. Review source flags and storage headroom before increasing concurrency. Recreate the worker after draining active loads to apply environment changes.
+
+On **Reference Loaders**, the all-states row counts finished states separately from queued, running, failed and canceled states. It shows active state codes, downloaded, unzipped and transformed bytes, and the percentage of transformed input read for PostGIS staging. Unknown totals show a spinner. Counters restart for a new source, transfer attempt or operation. A queued retry can show the prior stage failure. Counts cover the loads followed by the current page. Reloading attaches to active work and does not recover prior batch totals.
 
 Each worker process uses two connection pools to the reference database. Downloads and version checks share a dedicated pool for provider advisory locks, so waits and long transfers leave connections available for River and stage updates. Both pools use the reference DSN's `pool_max_conns` limit (or the pgx default). Budget up to twice that limit per worker process. The provider pool opens connections on demand.
 

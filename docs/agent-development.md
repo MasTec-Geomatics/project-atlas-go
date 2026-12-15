@@ -20,7 +20,7 @@ does not guarantee Bun filtering. Keep native checksum verification enabled.
 Stop on a block. Keep both manifests and locks intact during verification.
 Atlas requires no Python project or uv environment.
 
-Use `just local-up` and `just local-down` on the host for the independent
+Use `doppler run -- just local-up` and `doppler run -- just local-down` with the development config on the host for the independent
 [local stack](../deploy/local/README.md). The [quality gates](quality-gates.md)
 use disposable test databases and require no running Atlas stack.
 

@@ -14,7 +14,7 @@
 
 > **Development Status:** Project Atlas is in early development. This repository represents the Go-based implementation of the platform. The existing Python/FastAPI implementation remains independent and operational during development. Features and technologies described below represent the target system unless otherwise stated.
 
-The local Go stack starts with `just local-up`. See the [local environment guide](deploy/local/README.md), [parity matrix](docs/parity-matrix.md) and [release readiness record](docs/release-readiness.md) for verified behavior and open work.
+Import the [development template](deploy/local/doppler.env.example) into Doppler and run `doppler run -- just local-up` with the development config selected. See the [local environment guide](deploy/local/README.md), [parity matrix](docs/parity-matrix.md) and [release readiness record](docs/release-readiness.md) for verified behavior and open work.
 
 ## Overview
 
