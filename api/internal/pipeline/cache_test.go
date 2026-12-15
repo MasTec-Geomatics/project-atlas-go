@@ -3,11 +3,14 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/acquisition"
@@ -161,6 +164,13 @@ func verifyConcurrentResource(t *testing.T, p *Pipeline, run execution.Run) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer owner.close()
+	permit := p.ProviderPermit(item.provider, 0)
+	finish, err := permit(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = finish(0) }()
 	expired, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
 	defer cancel()
 	if release, err := p.leaseResource(expired, item); !errors.Is(err, context.DeadlineExceeded) {
@@ -168,6 +178,17 @@ func verifyConcurrentResource(t *testing.T, p *Pipeline, run execution.Run) {
 			release.close()
 		}
 		t.Fatalf("waiter: %v", err)
+	}
+	// The owner loses the response mid-transfer. Hand off the provider
+	// cooldown before releasing its resource lease without a cache entry.
+	partial := io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(io.ErrUnexpectedEOF))
+	if _, err := p.store.Persist(ctx, partial); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("expected interrupted owner transfer: %v", err)
+	}
+	const cooldown = 250 * time.Millisecond
+	notBefore := time.Now().Add(cooldown)
+	if err := finish(cooldown); err != nil {
+		t.Fatal(err)
 	}
 	get := func(item source) (artifact.Artifact, error) {
 		release, err := p.leaseResource(ctx, item)
@@ -178,6 +199,18 @@ func verifyConcurrentResource(t *testing.T, p *Pipeline, run execution.Run) {
 		result, hit, err := p.reuseResource(ctx, q, run, item, nil)
 		if err != nil || hit {
 			return result.Artifact, err
+		}
+		done, err := permit(ctx)
+		if err != nil {
+			return artifact.Artifact{}, err
+		}
+		defer func() {
+			if err := done(0); err != nil {
+				t.Errorf("release replacement permit: %v", err)
+			}
+		}()
+		if time.Now().Before(notBefore) {
+			return artifact.Artifact{}, errors.New("replacement bypassed provider cooldown")
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
 		if err != nil {
@@ -210,8 +243,7 @@ func verifyConcurrentResource(t *testing.T, p *Pipeline, run execution.Run) {
 			results <- a
 		}()
 	}
-	// Simulate an unsuccessful owner leaving no checkpoint.
-	owner.close()
+	owner.releaseTransfer()
 	if first, second := <-results, <-results; first != second || first.Size == 0 || transfers.Load() != 1 {
 		t.Fatalf("transfers %d: %v / %v", transfers.Load(), first, second)
 	}
