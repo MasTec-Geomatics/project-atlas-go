@@ -105,6 +105,7 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		t.Fatalf("expected one active publication, got %d", len(success))
 	}
 	id := <-success
+	checkLoadMetrics(t, store, 1, 0, 0)
 	var sourceID int64
 	if err := pool.QueryRow(ctx, "SELECT source_revision_id FROM atlas_etl.execution_sources WHERE execution_id=$1", id).Scan(&sourceID); err != nil || sourceID != 2 {
 		t.Fatalf("selected revision = %d, err = %v", sourceID, err)
@@ -120,6 +121,7 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		t.Fatalf("cancellation did not transition both records: %q %q %v", status, jobStatus, err)
 	}
 
+	checkLoadMetrics(t, store, 0, 0, 1)
 	t.Run("missing queue job frees its scope and cleans interrupted stage", func(t *testing.T) {
 		ids, err := store.Submit(ctx, "fixture", []Request{tx})
 		if err != nil {

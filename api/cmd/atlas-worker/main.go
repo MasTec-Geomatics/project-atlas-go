@@ -112,6 +112,11 @@ func run() (result error) {
 	if err != nil {
 		return errors.New("initialize reference reconciler")
 	}
+	registration, err := store.ObserveLoads()
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, registration.Unregister()) }()
 	if err := worker.Start(context.Background()); err != nil {
 		return errors.New("start reference queue")
 	}
