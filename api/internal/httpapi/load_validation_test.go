@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
@@ -44,5 +45,18 @@ func TestCheckpointBeforePublication(t *testing.T) {
 		if got := loadStage(stage); got == nil || *got != want {
 			t.Errorf("%s should report %s", stage, want)
 		}
+	}
+}
+
+func TestLoadOptionalPropertyCase(t *testing.T) {
+	const start = `{"layer":"boundaries.counties","state":"TX",`
+	for _, field := range []string{`"EXPECTED_PUBLICATION_ID":null`, `"Federal_Only":null`, `"Expected_Publication_Id":"2","EXPECTED_PUBLICATION_ID":null`} {
+		if _, invalid := decodeLoadPairs([]json.RawMessage{[]byte(start + field + "}")}); len(invalid) != 1 {
+			t.Errorf("accepted %s", field)
+		}
+	}
+	pairs, invalid := decodeLoadPairs([]json.RawMessage{[]byte(start + `"Federal_Only":true,"EXPECTED_PUBLICATION_ID":"2"}`)})
+	if len(invalid) != 0 || pairs[0].FederalOnly == nil || !*pairs[0].FederalOnly || pairs[0].ExpectedPublicationId == nil || *pairs[0].ExpectedPublicationId != "2" {
+		t.Fatalf("lost conditional request: %v %v", pairs, invalid)
 	}
 }

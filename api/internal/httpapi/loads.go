@@ -144,11 +144,14 @@ func decodeLoadPairs(raw []json.RawMessage) ([]LoadRequest, []string) {
 	pairs := make([]LoadRequest, len(raw))
 	var invalid []string
 	for i, body := range raw {
-		var fields map[string]json.RawMessage
+		var fields struct {
+			ExpectedPublicationID json.RawMessage `json:"expected_publication_id"`
+			FederalOnly           json.RawMessage `json:"federal_only"`
+		}
 		if json.Unmarshal(body, &fields) != nil || json.Unmarshal(body, &pairs[i]) != nil ||
 			pairs[i].Layer == "" || pairs[i].State == "" ||
-			(pairs[i].ExpectedPublicationId == nil && fields["expected_publication_id"] != nil) ||
-			(pairs[i].FederalOnly == nil && fields["federal_only"] != nil) {
+			(pairs[i].ExpectedPublicationId == nil && fields.ExpectedPublicationID != nil) ||
+			(pairs[i].FederalOnly == nil && fields.FederalOnly != nil) {
 			invalid = append(invalid, fmt.Sprintf("Invalid load at position %d. Check the layer, state, federal_only flag and expected publication ID.", i+1))
 		}
 	}
