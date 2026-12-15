@@ -199,6 +199,11 @@ function Discovery({
       ? result.layers[0]
       : undefined) ??
     result.layers.find((layer) => matchesTemplate(layer.name, values.source_layer)) ??
+    (values.access_type === "file"
+      ? result.layers.find(
+          (layer) => layer.name.toLowerCase() === values.source_layer.toLowerCase(),
+        )
+      : undefined) ??
     (!values.source_layer ? result.layers[0] : undefined);
   return (
     <>
@@ -451,13 +456,10 @@ export function SourceEditor({
                           }
                           if (
                             values.access_type === "file" &&
-                            !values.source_layer.includes("{") &&
-                            !result.layers.some((layer) => layer.name === values.source_layer)
+                            !values.source_layer &&
+                            result.layers.length > 1
                           ) {
-                            form.setFieldValue(
-                              "source_layer",
-                              result.layers.length > 1 ? result.layers[0].name : "",
-                            );
+                            form.setFieldValue("source_layer", result.layers[0].name);
                           }
                         });
                       }}

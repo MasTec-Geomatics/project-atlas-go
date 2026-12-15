@@ -335,7 +335,17 @@ it("discards a delayed result after an edit and drops discovered defaults when t
   expect(screen.getByLabelText("License")).toHaveValue("public");
 });
 
-it("replaces an obsolete file layer during inspection before saving the revised source", async () => {
+it("keeps a differently cased file layer and displays its matching fields", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(streamed(discovered)));
+  openEditor({ ...source, state: "TX", source_layer: "DRY001" });
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Check link" }));
+  await screen.findByText(/Found GPKG/);
+  expect(screen.getByLabelText("Internal layer")).toHaveValue("DRY001");
+  expect(screen.getByText("DRY_ID")).toBeVisible();
+});
+
+it("lets a maintainer explicitly replace a layer missing from the sample before saving", async () => {
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(streamed(discovered))
@@ -345,6 +355,10 @@ it("replaces an obsolete file layer during inspection before saving the revised 
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Check link" }));
   await screen.findByText(/Found GPKG/);
+  expect(screen.getByLabelText("Internal layer")).toHaveValue("retired");
+  expect(screen.getByText(/Check the internal layer/)).toBeVisible();
+  await user.click(screen.getByLabelText("Dataset layer", { selector: "input" }));
+  await user.click(await screen.findByRole("option", { name: "wet001" }));
   expect(screen.getByLabelText("Internal layer")).toHaveValue("wet001");
   await user.click(screen.getByRole("button", { name: "Save source" }));
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
