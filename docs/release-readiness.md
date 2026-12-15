@@ -21,6 +21,12 @@ The branch is a development candidate. Functional parity and production cutover 
 - **#21** — In `TestTransactionalSubmissionAndCancellation`, a child process exited abruptly after writing a running stage and a staged feature in isolated PostGIS. The test aged only the dead job's attempt timestamp to reach River's rescue threshold. A fresh worker recovered the same job on attempt two, cleared abandoned rows, rejected the old owner's publication and committed one fixture publication. The existing deadline, cancellation, failed status write and lost acknowledgement tests cover the other failure paths described in [load recovery](reference-load-behavior.md). The test uses a staging fixture and the same worker build on both attempts.
 - **#10** — In `TestWorkerReusesVerifiedArtifactAndPublishes`, one waiter timed out independently while the owner held the lease. The owner's partial write failed with unexpected EOF. The test supplied a cooldown on permit release and verified that two layers shared one successful replacement transfer after the cooldown.
 
+## Final reference cycle
+
+- Issues #5–8 and #24 have local coverage for authorized draft inspection, provider sampling, offline layer and field discovery, stale results, state and mode guidance, interrupted streams and conditional refresh. Rehearse the signed-in workflow with approved providers before cutover.
+- The [large-load qualification](large-loads.md) covers archive capacity and deadlines (#16). The [Wetlands replay](wetlands-replay.md) identifies the Arkansas staging limit and Alabama precision loss (#17). Full publication of both releases remains a release check.
+- The [seven-fixture comparison](provider-compatibility.md) records the Python and Go differences for #18. The owner accepted current Go behavior for this cycle. Verify compatibility with restored target columns and downstream consumers before cutover.
+
 ## Outstanding release criteria
 
 - Rehearse the [Go worker downgrade](cutover-runbook.md#go-worker-downgrade-and-recovery) with the actual candidate and rollback images on an isolated restore. Include a missing checkpoint file, changed validator and an interrupted publication. Verify compatible recovery before starting the older image, then compare committed slices and provenance. Cross-version recovery has not been rehearsed.

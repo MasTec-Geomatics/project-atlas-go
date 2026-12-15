@@ -2,7 +2,7 @@
 
 Production adoption requires owner approval and an approved maintenance window. The [release readiness record](release-readiness.md) lists the gaps in the current candidate. Local commands and fixture evidence are documented separately. [Local environment](../deploy/local/README.md)
 
-Do not cut over while the Python unsaved-link inspection workflow (SRC-02) remains required and unverified. The installed-source checks route does not inspect candidate links.
+Before cutover, rehearse the maintainer’s unsaved-link inspection workflow (SRC-02) with approved providers. The installed-source checks route does not inspect candidate links.
 
 ## Inventory and rehearse
 

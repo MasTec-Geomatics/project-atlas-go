@@ -334,3 +334,70 @@ it("discards a delayed result after an edit and drops discovered defaults when t
   expect(screen.getByLabelText("Format")).toHaveValue("OSM");
   expect(screen.getByLabelText("License")).toHaveValue("public");
 });
+
+it("keeps a differently cased file layer and displays its matching fields", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(streamed(discovered)));
+  openEditor({ ...source, state: "TX", source_layer: "DRY001" });
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Check link" }));
+  await screen.findByText(/Found GPKG/);
+  expect(screen.getByLabelText("Internal layer")).toHaveValue("DRY001");
+  expect(screen.getByText("DRY_ID")).toBeVisible();
+});
+
+it("lets a maintainer explicitly replace a layer missing from the sample before saving", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(streamed(discovered))
+    .mockResolvedValueOnce(Response.json({}));
+  vi.stubGlobal("fetch", fetch);
+  openEditor({ ...source, state: "TX", source_layer: "retired" });
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Check link" }));
+  await screen.findByText(/Found GPKG/);
+  expect(screen.getByLabelText("Internal layer")).toHaveValue("retired");
+  expect(screen.getByText(/Check the internal layer/)).toBeVisible();
+  await user.click(screen.getByLabelText("Dataset layer", { selector: "input" }));
+  await user.click(await screen.findByRole("option", { name: "wet001" }));
+  expect(screen.getByLabelText("Internal layer")).toHaveValue("wet001");
+  await user.click(screen.getByRole("button", { name: "Save source" }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(fetch.mock.calls[1][1].method).toBe("PATCH");
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
+    revision_id: source.revision_id,
+    source_layer: "wet001",
+    format: "GPKG",
+  });
+});
+
+it("keeps a manual layer override while discarding a discovered format after the sample changes", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(streamed(discovered)));
+  openEditor({ ...source, format: "OSM" });
+  const user = userEvent.setup();
+  const sample = screen.getByLabelText("Check with", { selector: "input" });
+  await user.type(sample, "tx");
+  await user.click(screen.getByRole("button", { name: "Check link" }));
+  await screen.findByText("WET_ID, Area");
+  const layer = screen.getByLabelText("Internal layer");
+  await user.clear(layer);
+  await user.type(layer, "custom");
+  await user.clear(sample);
+  expect(layer).toHaveValue("custom");
+  expect(screen.getByLabelText("Format")).toHaveValue("OSM");
+});
+
+it("retains explicit dropdown choices after changing the format and sample state", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(streamed(discovered)));
+  openEditor(source);
+  const user = userEvent.setup();
+  const sample = screen.getByLabelText("Check with", { selector: "input" });
+  await user.type(sample, "tx");
+  await user.click(screen.getByRole("button", { name: "Check link" }));
+  await user.click(await screen.findByLabelText("Dataset layer", { selector: "input" }));
+  await user.click(await screen.findByRole("option", { name: "dry001" }));
+  await user.clear(screen.getByLabelText("Format"));
+  await user.type(screen.getByLabelText("Format"), "OpenFileGDB");
+  await user.clear(sample);
+  expect(screen.getByLabelText("Internal layer")).toHaveValue("dry001");
+  expect(screen.getByLabelText("Format")).toHaveValue("OpenFileGDB");
+});

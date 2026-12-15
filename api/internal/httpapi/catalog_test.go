@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -251,6 +252,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	const checkPath = "/api/v1/reference/sources/check"
 	const draft = `{"layer":"soils.fixture","state":"TX","download_url":"https://data.example.org/inventory"}`
 	request(http.MethodPost, checkPath, operator, draft, 403)
+	request(http.MethodPost, checkPath, maintainer, strings.Replace(draft, "}", `,"access_type":"share"}`, 1), 422)
 	for _, invalid := range []string{"{", strings.Replace(draft, "TX", "XX", 1), strings.Replace(draft, "soils.fixture", "invalid", 1), strings.Replace(draft, "https:", "http:", 1), strings.Replace(draft, "data.example.org", "unregistered.invalid", 1), strings.Replace(draft, "inventory", "inventory?token=private", 1)} {
 		request(http.MethodPost, checkPath, maintainer, invalid, 422)
 	}
@@ -379,6 +381,9 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	}
 	stopped := make(chan struct{})
 	inspect := func(ctx context.Context, req inspection.Request, progress inspection.Progress) (inspection.Result, error) {
+		if req.Config.Endpoint == "https://data.example.org/full" {
+			return inspection.Result{}, fmt.Errorf("private directory /tmp/sensitive: %w", syscall.ENOSPC)
+		}
 		if req.Config.Endpoint == "https://data.example.org/slow" {
 			progress("downloading", 0, -1)
 			select {
@@ -392,6 +397,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 			return inspection.Result{}, fmt.Errorf("sensitive provider response")
 		}
 		progress("downloading", 10, 10)
+		progress("unzipping", 20, 20)
 		progress("reading", -1, -1)
 		return inspection.Result{Format: "GPKG", Layers: []inspection.Layer{{Name: "roads", Fields: []string{"name"}}}}, nil
 	}
@@ -412,6 +418,16 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	catalogCounts := func() [3]int64 {
+		t.Helper()
+		var counts [3]int64
+		err := reference.QueryRow(ctx, `SELECT (SELECT count(*) FROM atlas_etl.sources), (SELECT count(*) FROM atlas_etl.source_revisions), (SELECT count(*) FROM atlas_etl.publications)`).Scan(&counts[0], &counts[1], &counts[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return counts
+	}
+	before := catalogCounts()
 	interrupted := httptest.NewRequest(http.MethodPost, checkPath, strings.NewReader(strings.Replace(draft, "inventory", "slow", 1))).WithContext(ctx)
 	interrupted.Header.Set("Authorization", maintainer)
 	handler.ServeHTTP(&deadlineRecorder{ResponseRecorder: httptest.NewRecorder(), rejectDeadline: true}, interrupted)
@@ -421,12 +437,32 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		t.Fatal("inspection kept running after failed stream write")
 	}
 	checked := request(http.MethodPost, checkPath, maintainer, draft, 200)
-	if checked.Header().Get("Content-Type") != "application/x-ndjson" || !strings.Contains(checked.Body.String(), `"stage":"reading"`) || !strings.Contains(checked.Body.String(), `"stage":"done"`) || !strings.Contains(checked.Body.String(), `"fields":["name"]`) {
+	if checked.Header().Get("Content-Type") != "application/x-ndjson" || !strings.Contains(checked.Body.String(), `"fields":["name"]`) {
 		t.Fatalf("unexpected draft inspection %s", checked.Body)
+	}
+	steps := strings.Split(strings.TrimSpace(checked.Body.String()), "\n")
+	if len(steps) != 4 {
+		t.Fatalf("unexpected inspection events: %s", checked.Body)
+	}
+	for i, stage := range []string{"downloading", "unzipping", "reading", "done"} {
+		var event monitor.InspectionEvent
+		if err := json.Unmarshal([]byte(steps[i]), &event); err != nil || event.Stage != stage {
+			t.Fatalf("expected %s event, got %s", stage, steps[i])
+		}
+		if i < 2 && (event.Done == nil || event.Total == nil || *event.Done != int64((i+1)*10) || *event.Total != *event.Done) {
+			t.Fatalf("unexpected inspection progress: %s", steps[i])
+		}
 	}
 	failed := request(http.MethodPost, checkPath, maintainer, strings.Replace(draft, "inventory", "other", 1), 200)
 	if !strings.Contains(failed.Body.String(), `"stage":"failed"`) || strings.Contains(failed.Body.String(), "sensitive") {
 		t.Fatalf("unsafe inspection failure %s", failed.Body)
+	}
+	full := request(http.MethodPost, checkPath, maintainer, strings.Replace(draft, "inventory", "full", 1), 200)
+	if !strings.Contains(full.Body.String(), `"stage":"failed"`) || !strings.Contains(full.Body.String(), "storage_full") || strings.Contains(full.Body.String(), "sensitive") {
+		t.Fatalf("missing safe storage guidance: %s", full.Body)
+	}
+	if after := catalogCounts(); after != before {
+		t.Fatalf("inspection changed catalog or publications: %v -> %v", before, after)
 	}
 	events := request(http.MethodPost, "/api/v1/reference/sources/checks", operator, "", 200)
 	if contentType := events.Header().Get("Content-Type"); contentType != "application/x-ndjson" {

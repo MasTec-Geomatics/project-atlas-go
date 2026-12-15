@@ -428,3 +428,55 @@ it("distinguishes check failures from updates and never queues failed rows", asy
   expect(screen.queryByText(/found no updates/i)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Load available updates" })).not.toBeInTheDocument();
 });
+
+it("reconciles partial results when a check stream ends early and preserves federal-only refresh guards", async () => {
+  let started = false;
+  const queued = vi.fn();
+  const summaries = vi.fn();
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+    if (url.endsWith("/checks")) {
+      if (options.method === "POST") {
+        started = true;
+        return new Response(
+          '{"stage":"checking","checked":1,"total":2,"layer":"hydro.wetlands","state":"TX"}\n',
+          {
+            headers: { "Content-Type": "application/x-ndjson" },
+          },
+        );
+      }
+      summaries();
+      if (started) await pending;
+      return Response.json({
+        checked_at: observation.checked_at,
+        checked_count: 1,
+        unchecked_count: 1,
+        updates: started
+          ? [{ ...observation, federal_only: true, publication_id: "235", error: null }]
+          : [{ ...observation, federal_only: false, publication_id: "145", error: null }],
+      });
+    }
+    if (url.endsWith("/loads") && options.method === "POST") queued(options.body);
+    return Response.json([]);
+  });
+  renderRoute("/admin/reference/sources");
+  const user = userEvent.setup();
+  const load = await screen.findByRole("button", { name: "Load available updates" });
+  await user.click(screen.getByRole("button", { name: "Check for updates" }));
+  await screen.findByText(/stream ended before completion/i);
+  expect(summaries).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Check for updates" })).toBeEnabled();
+  expect(load).toBeDisabled();
+  release();
+  await waitFor(() => expect(load).toBeEnabled());
+  await user.click(await screen.findByRole("button", { name: "Load available updates" }));
+  expect(queued).toHaveBeenCalledExactlyOnceWith(
+    JSON.stringify([
+      { layer: layer.name, state: "TX", federal_only: true, expected_publication_id: "235" },
+    ]),
+  );
+});

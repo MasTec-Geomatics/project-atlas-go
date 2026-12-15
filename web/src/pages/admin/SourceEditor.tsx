@@ -199,6 +199,11 @@ function Discovery({
       ? result.layers[0]
       : undefined) ??
     result.layers.find((layer) => matchesTemplate(layer.name, values.source_layer)) ??
+    (values.access_type === "file"
+      ? result.layers.find(
+          (layer) => layer.name.toLowerCase() === values.source_layer.toLowerCase(),
+        )
+      : undefined) ??
     (!values.source_layer ? result.layers[0] : undefined);
   return (
     <>
@@ -377,7 +382,8 @@ export function SourceEditor({
                   value={field.state.value}
                   onChange={(event) => {
                     if (name === "format" || name === "source_layer") {
-                      beforeDiscovery.current = null;
+                      if (beforeDiscovery.current)
+                        beforeDiscovery.current[name] = event.currentTarget.value;
                       check.reset();
                     } else if (name !== "license" && name !== "attribution") changeLink();
                     field.handleChange(event.currentTarget.value);
@@ -452,8 +458,9 @@ export function SourceEditor({
                             values.access_type === "file" &&
                             !values.source_layer &&
                             result.layers.length > 1
-                          )
+                          ) {
                             form.setFieldValue("source_layer", result.layers[0].name);
+                          }
                         });
                       }}
                     >
@@ -465,7 +472,10 @@ export function SourceEditor({
                     <Discovery
                       values={values}
                       result={progress.result}
-                      select={(name) => form.setFieldValue("source_layer", name)}
+                      select={(name) => {
+                        if (beforeDiscovery.current) beforeDiscovery.current.source_layer = name;
+                        form.setFieldValue("source_layer", name);
+                      }}
                     />
                   )}
                 </>

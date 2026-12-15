@@ -26,7 +26,7 @@ func TestOGRNonlinearCRSKeepsInBoundsFeatures(t *testing.T) {
 	}
 	var out bytes.Buffer
 	extent := Extent{-106, 25, -93, 37}
-	if err := TransformInExtent(t.Context(), bin, input, "GeoJSON", "", 4096, &out, &extent); err != nil {
+	if err := TransformInExtent(t.Context(), bin, input, "GeoJSON", "", 4096, &out, &extent, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Contains(out.Bytes(), []byte("southern")) || !bytes.Contains(out.Bytes(), []byte("inside")) {
@@ -70,7 +70,7 @@ func TestOGRPrefilterPreservesMissingGeometryForValidation(t *testing.T) {
 	}
 	var out bytes.Buffer
 	extent := Extent{-106, 25, -93, 37}
-	if err := TransformInExtent(t.Context(), bin, input, "GeoJSON", "", 4096, &out, &extent); err != nil {
+	if err := TransformInExtent(t.Context(), bin, input, "GeoJSON", "", 4096, &out, &extent, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Contains(out.Bytes(), []byte("missing")) {
@@ -103,7 +103,7 @@ func TestOGRGeoPackageFilterAndEmptyGeometry(t *testing.T) {
 		}
 		for _, source := range []struct{ path, driver string }{{input, "GeoJSON"}, {gpkg, "GPKG"}} {
 			var out bytes.Buffer
-			if err := TransformInExtent(t.Context(), bin, source.path, source.driver, "source", 4096, &out, &extent); err != nil {
+			if err := TransformInExtent(t.Context(), bin, source.path, source.driver, "source", 4096, &out, &extent, nil); err != nil {
 				t.Fatal(err)
 			}
 			if !strings.Contains(out.String(), "inside") || tc.extra == "" && strings.Contains(out.String(), "outside") || tc.extra != "" && !strings.Contains(out.String(), "missing") {

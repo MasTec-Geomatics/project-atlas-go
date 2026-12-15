@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -243,5 +244,37 @@ func TestNationalArchiveLimitBeforeTransfer(t *testing.T) {
 	var failure *Failure
 	if !errors.As(err, &failure) || failure.Kind != ArtifactTooLarge || failure.Retryable {
 		t.Fatalf("expected size refusal, got %v", err)
+	}
+}
+
+// Without a declared size, stop after the first byte beyond the budget.
+func TestUnknownLengthArchiveLimit(t *testing.T) {
+	const limit = 128 << 10
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Trailer", "X-End")
+		_, _ = w.Write(make([]byte, 2*limit))
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	store, err := artifact.New(dir, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	var received int64
+	client := &HTTP{client: server.Client(), policy: Policy{Attempts: 3, InitialBackoff: time.Millisecond}, validate: func(string) error { return nil }}
+	client.Progress = func(done, total int64) {
+		if total != -1 {
+			t.Fatalf("expected chunked transfer, got total %d", total)
+		}
+		received = done
+	}
+	result, err := client.Acquire(t.Context(), server.URL, store)
+	var failure *Failure
+	if !errors.As(err, &failure) || failure.Kind != ArtifactTooLarge || failure.Retryable || result.Attempts != 1 || received != limit+1 {
+		t.Fatalf("received=%d attempts=%d failure=%v", received, result.Attempts, err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatalf("oversized transfer left files: %v %v", files, err)
 	}
 }

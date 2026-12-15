@@ -28,11 +28,11 @@ var (
 // Transform streams local vector features as WGS84 GeoJSON sequence. The caller
 // treats the output as provisional until the command exits successfully.
 func Transform(ctx context.Context, binary, dataset, driver, layer string, limit int64, output io.Writer) error {
-	return TransformInExtent(ctx, binary, dataset, driver, layer, limit, output, nil)
+	return TransformInExtent(ctx, binary, dataset, driver, layer, limit, output, nil, nil)
 }
 
 // TransformInExtent limits GDAL input in the layer's own CRS using an optional WGS84 extent.
-func TransformInExtent(ctx context.Context, binary, dataset, driver, layer string, limit int64, output io.Writer, extent *Extent) error {
+func TransformInExtent(ctx context.Context, binary, dataset, driver, layer string, limit int64, output io.Writer, extent *Extent, keep map[string][]string) error {
 	drivers := []string{"ESRI Shapefile", "GPKG", "OpenFileGDB", "OSM", "GeoJSON", "FlatGeobuf", "ESRIJSON", "GML"}
 	if !filepath.IsAbs(binary) || !filepath.IsAbs(dataset) || !slices.Contains(drivers, driver) ||
 		strings.HasPrefix(layer, "-") || strings.ContainsFunc(layer, unicode.IsControl) || limit <= 0 {
@@ -45,6 +45,11 @@ func TransformInExtent(ctx context.Context, binary, dataset, driver, layer strin
 	// rings before PostGIS can validate them. Match the published XY schema.
 	args := []string{
 		"-if", driver, "-f", "GeoJSONSeq", "-lco", "RS=NO", "-lco", "COORDINATE_PRECISION=15", "-dim", "XY", "-t_srs", "EPSG:4326",
+	}
+	if driver == "GPKG" && layer != "" && len(keep) == 1 {
+		if where := textPrefilter(extentMetadata(ctx, binary, dataset, driver, layer, ""), layer, keep); where != "" {
+			args = append(args, "-where", where)
+		}
 	}
 	if extent != nil && !extent.valid() {
 		return ErrMissingOutline
