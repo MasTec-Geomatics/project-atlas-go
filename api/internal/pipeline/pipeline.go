@@ -94,6 +94,7 @@ func (p *Pipeline) Close() {
 }
 
 type source struct {
+	optionalLayer    bool
 	extent           *spatial.Extent
 	wfsShorthandBBox bool
 	bounds           *[4]float64
@@ -128,13 +129,23 @@ func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Pu
 	if err != nil {
 		return nil, err
 	}
+	matched := make(map[int64]bool)
 	for _, item := range planned {
 		// Preserve the paging and identity rules for partitioned services.
 		if item.config.Adapter == registry.DirectHTTP {
 			item.extent = extent
 		}
 		if err := p.prepareSource(ctx, run, item); err != nil {
+			if errors.Is(err, errMissingShareLayer) && item.optionalLayer {
+				continue
+			}
 			return nil, err
+		}
+		matched[item.revision] = true
+	}
+	for _, item := range planned {
+		if !matched[item.revision] {
+			return nil, &acquisition.Failure{Kind: acquisition.Incomplete}
 		}
 	}
 	// Commit the running stage before the publication transaction acquires
@@ -173,14 +184,6 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 		if config.Adapter != registry.DirectHTTP && config.Adapter != registry.ArcGIS && config.Adapter != registry.GoAnywhere && config.Adapter != registry.WFS {
 			return nil, errors.New("source adapter is not enabled for worker processing")
 		}
-		parts := []string{""}
-		if config.Adapter == registry.GoAnywhere && config.RequiresCounty() {
-			var err error
-			parts, err = p.counties(ctx, run.State)
-			if err != nil {
-				return nil, err
-			}
-		}
 		var policy struct {
 			AllowedHosts     []string `json:"allowed_hosts"`
 			MinSpacingMillis int64    `json:"minimum_spacing_millis"`
@@ -208,6 +211,19 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 			}
 			continue
 		}
+		parts := []string{""}
+		listed := config.Adapter == registry.GoAnywhere && strings.Contains(config.ArchiveMember, "{county}") && !strings.Contains(config.Endpoint, "{county}")
+		if config.Adapter == registry.GoAnywhere && config.RequiresCounty() {
+			var err error
+			if listed {
+				parts, err = p.shareCounties(ctx, run.State, config, revision.ProviderID, policy.AllowedHosts, time.Duration(max(policy.MinSpacingMillis, 1000))*time.Millisecond)
+			} else {
+				parts, err = p.counties(ctx, run.State)
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
 		for _, part := range parts {
 			resolved, err := config.Resolve(run.State, part)
 			if err != nil {
@@ -215,7 +231,7 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 			}
 			result = append(result, source{
 				revision: revision.RevisionID, id: revision.SourceID, provider: revision.ProviderID,
-				ordinal: int32(len(result) + 1), config: resolved, hosts: policy.AllowedHosts, part: part,
+				ordinal: int32(len(result) + 1), config: resolved, hosts: policy.AllowedHosts, part: part, optionalLayer: listed,
 				minSpacing: time.Duration(max(policy.MinSpacingMillis, 1000)) * time.Millisecond,
 			})
 		}
@@ -253,10 +269,16 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 	defer func() { _ = os.RemoveAll(dir) }()
 	transformed, err := stage(ctx, p, q, run, item, "transform", func(ctx context.Context, progress *stageProgress) (*os.File, metadata, error) {
 		output, err := p.transform(ctx, dir, file, download.Size, item.config, progress, item.extent)
+		if item.optionalLayer && errors.Is(err, errMissingShareLayer) {
+			return nil, metadata{"skipped": "missing_optional_layer"}, nil
+		}
 		return output, nil, err
 	})
 	if err != nil {
 		return err
+	}
+	if transformed == nil {
+		return errMissingShareLayer
 	}
 	defer func() { _ = transformed.Close() }()
 	if item.config.Adapter == registry.GoAnywhere {
@@ -436,6 +458,9 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 			if config.Layer != "" && config.Format == "ESRI Shapefile" {
 				member = config.Layer + ".shp"
 			}
+		}
+		if missingShareLayer(names, config) {
+			return nil, errMissingShareLayer
 		}
 		selected, err := spatial.SelectDataset(names, driver, member)
 		if err != nil {

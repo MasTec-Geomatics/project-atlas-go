@@ -77,6 +77,13 @@ func TestShareFollowsSessionAndExactFileSelection(t *testing.T) {
 	defer func() { _ = store.Close() }()
 	var downloaded int64
 	client.Progress = func(done, _ int64) { downloaded = done }
+	codes, err := client.ShareCounties(t.Context(), provider.URL+"/link/fixture", "well{county}.zip")
+	if err != nil || len(codes) != 1 || codes[0] != "201" {
+		t.Fatalf("county listing %v %v", codes, err)
+	}
+	if _, err := client.ShareCounties(t.Context(), provider.URL+"/link/fixture", "missing{county}.zip"); err == nil {
+		t.Fatal("empty listing accepted")
+	}
 	result, err := client.AcquireShare(context.Background(), provider.URL+"/link/fixture", "well201.zip", store)
 	if err != nil || result.Artifact.Size < 20 {
 		t.Fatalf("download from share failed: %+v %v", result, err)
@@ -141,8 +148,12 @@ func TestShareSampleMatchesFirstTemplateOnly(t *testing.T) {
  <a onclick="send('fileTable:13:link')">road+ABC</a>
  ]]></update></changes></partial-response>`)
 	for _, tc := range []struct{ member, want string }{{"road+{county}.zip", "fileTable:12:link"}, {"road+{county}", "fileTable:13:link"}, {"road+201.zip", "fileTable:91:link"}, {"road+{county}.csv", ""}, {"road+{county}Xzip", ""}} {
-		_, click, err := shareFileAction(page, "secret", tc.member)
-		if click != tc.want || (err == nil) != (tc.want != "") {
+		listing, err := parseSharePage(page, "secret")
+		if err != nil {
+			t.Fatal(err)
+		}
+		click := listing.selectFile(tc.member)
+		if click != tc.want {
 			t.Errorf("sample %q selected %q, error %v", tc.member, click, err)
 		}
 	}

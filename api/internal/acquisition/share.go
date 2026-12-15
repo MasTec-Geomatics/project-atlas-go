@@ -10,9 +10,11 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
 	"golang.org/x/net/html"
 	"golang.org/x/net/publicsuffix"
 )
@@ -44,14 +46,20 @@ func (h *HTTP) AcquireShare(ctx context.Context, rawURL, filename string, store 
 	return result, err
 }
 
-func (h *HTTP) acquireShareOnce(ctx context.Context, rawURL, filename string, store *artifact.Store) (result Result, failure *Failure) {
+type shareSession struct {
+	client  *http.Client
+	action  string
+	listing shareListing
+}
+
+func (h *HTTP) openShare(ctx context.Context, rawURL string) (shareSession, *Failure) {
 	initial, err := url.Parse(rawURL)
 	if err != nil {
-		return Result{}, &Failure{Kind: InvalidRequest}
+		return shareSession{}, &Failure{Kind: InvalidRequest}
 	}
 	jar, err := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
 	if err != nil {
-		return Result{}, &Failure{Kind: InvalidRequest}
+		return shareSession{}, &Failure{Kind: InvalidRequest}
 	}
 	client := *h.client
 	client.Jar = jar
@@ -65,19 +73,19 @@ func (h *HTTP) acquireShareOnce(ctx context.Context, rawURL, filename string, st
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return Result{}, &Failure{Kind: InvalidRequest}
+		return shareSession{}, &Failure{Kind: InvalidRequest}
 	}
 	page, finalURL, failure := readSharePage(ctx, &client, request)
 	if failure != nil {
-		return Result{}, failure
+		return shareSession{}, failure
 	}
 	landing, err := parseShareHTML(string(page))
 	if err != nil || landing.action == "" || landing.token == "" {
-		return Result{}, &Failure{Kind: InvalidResponse}
+		return shareSession{}, &Failure{Kind: InvalidResponse}
 	}
 	action, err := finalURL.Parse(landing.action)
 	if err != nil || !sameOrigin(initial, action) || h.validate(action.String()) != nil {
-		return Result{}, &Failure{Kind: ForbiddenDestination}
+		return shareSession{}, &Failure{Kind: ForbiddenDestination}
 	}
 	form := url.Values{
 		"javax.faces.partial.ajax": {"true"}, "javax.faces.source": {"fileTable"},
@@ -88,26 +96,59 @@ func (h *HTTP) acquireShareOnce(ctx context.Context, rawURL, filename string, st
 	}
 	request, err = sharePOST(ctx, action.String(), form)
 	if err != nil {
-		return Result{}, &Failure{Kind: InvalidRequest}
+		return shareSession{}, &Failure{Kind: InvalidRequest}
 	}
 	request.Header.Set("Faces-Request", "partial/ajax")
 	request.Header.Set("X-Requested-With", "XMLHttpRequest")
 	page, _, failure = readSharePage(ctx, &client, request)
 	if failure != nil {
-		return Result{}, failure
+		return shareSession{}, failure
 	}
-	token, click, failure := shareFileAction(page, landing.token, filename)
+	listing, failure := parseSharePage(page, landing.token)
+	return shareSession{client: &client, action: action.String(), listing: listing}, failure
+}
+
+// ShareCounties discovers actual files. Never synthesize provider filenames
+// from administrative boundaries, which may use a different coding scheme.
+func (h *HTTP) ShareCounties(ctx context.Context, rawURL, pattern string) ([]string, error) {
+	if err := h.validate(rawURL); err != nil {
+		return nil, err
+	}
+	if strings.Count(pattern, "{county}") != 1 {
+		return nil, &Failure{Kind: InvalidRequest}
+	}
+	entries, _, err := retry(ctx, h.policy, func() ([]string, *Failure) {
+		session, failure := h.openShare(ctx, rawURL)
+		if failure != nil {
+			return nil, failure
+		}
+		codes := session.listing.counties(pattern)
+		if len(codes) == 0 {
+			return nil, &Failure{Kind: Incomplete}
+		}
+		return codes, nil
+	})
+	return entries, err
+}
+
+func (h *HTTP) acquireShareOnce(ctx context.Context, rawURL, filename string, store *artifact.Store) (result Result, failure *Failure) {
+	session, failure := h.openShare(ctx, rawURL)
 	if failure != nil {
 		return Result{}, failure
 	}
-	request, err = sharePOST(ctx, action.String(), url.Values{
+	click := session.listing.selectFile(filename)
+	if click == "" {
+		return Result{}, &Failure{Kind: Incomplete}
+	}
+	token := session.listing.token
+	request, err := sharePOST(ctx, session.action, url.Values{
 		"fileTable_rppDD": {"1000"}, "fileTable_selection": {""}, "fileList_SUBMIT": {"1"},
 		viewState: {token}, click: {click},
 	})
 	if err != nil {
 		return Result{}, &Failure{Kind: InvalidRequest}
 	}
-	response, err := client.Do(request)
+	response, err := session.client.Do(request)
 	if err != nil {
 		return Result{}, classify(ctx, err)
 	}
@@ -120,6 +161,9 @@ func (h *HTTP) acquireShareOnce(ctx context.Context, rawURL, filename string, st
 	}
 	// A session failure can be returned with status 200. Inspect the body
 	// regardless of provider MIME labels, leaving full validation to GDAL.
+	if response.ContentLength > store.Limit() {
+		return Result{}, &Failure{Kind: ArtifactTooLarge}
+	}
 	body := bufio.NewReader(response.Body)
 	prefix, err := body.Peek(512)
 	if err != nil && err != io.EOF {
@@ -167,7 +211,7 @@ func readSharePage(ctx context.Context, client *http.Client, request *http.Reque
 	return page, response.Request.URL, nil
 }
 
-func shareFileAction(page []byte, token, filename string) (string, string, *Failure) {
+func parseSharePage(page []byte, token string) (shareListing, *Failure) {
 	var updates struct {
 		XMLName xml.Name `xml:"partial-response"`
 		Items   []struct {
@@ -176,30 +220,31 @@ func shareFileAction(page []byte, token, filename string) (string, string, *Fail
 		} `xml:"changes>update"`
 	}
 	if err := xml.Unmarshal(page, &updates); err != nil {
-		return "", "", &Failure{Kind: InvalidResponse}
+		return shareListing{}, &Failure{Kind: InvalidResponse}
 	}
-	var click string
+	var result shareListing
 	for _, update := range updates.Items {
 		if strings.Contains(update.ID, viewState) {
 			token = strings.TrimSpace(update.Body)
 		}
 		if update.ID == "fileTable" || strings.HasSuffix(update.ID, ":fileTable") {
+			if result.files != nil {
+				return shareListing{}, &Failure{Kind: InvalidResponse}
+			}
 			listing, err := parseShareHTML(update.Body)
 			if err != nil {
-				return "", "", &Failure{Kind: InvalidResponse}
+				return shareListing{}, &Failure{Kind: InvalidResponse}
 			}
-			if requested := listing.selectFile(filename); requested != "" {
-				if click != "" {
-					return "", "", &Failure{Kind: InvalidResponse}
-				}
-				click = requested
-			}
+			result = listing
 		}
 	}
-	if token == "" || click == "" {
-		return "", "", &Failure{Kind: Incomplete}
+	// The provider caps this listing at 1,000. A full page cannot prove
+	// completeness and must never silently publish a partial state.
+	if token == "" || len(result.files) == 0 || len(result.files) >= 1000 {
+		return shareListing{}, &Failure{Kind: Incomplete}
 	}
-	return token, click, nil
+	result.token = token
+	return result, nil
 }
 
 func parseShareHTML(page string) (shareListing, error) {
@@ -271,18 +316,26 @@ func (listing shareListing) selectFile(filename string) string {
 	if !template {
 		return listing.files[filename]
 	}
-	var first string
+	codes := listing.counties(filename)
+	if len(codes) == 0 {
+		return ""
+	}
+	return listing.files[prefix+codes[0]+suffix]
+}
+
+func (listing shareListing) counties(pattern string) []string {
+	prefix, suffix, _ := strings.Cut(pattern, "{county}")
+	var codes []string
 	for name := range listing.files {
 		county, ok := strings.CutPrefix(name, prefix)
 		if !ok {
 			continue
 		}
 		county, ok = strings.CutSuffix(county, suffix)
-		if ok && shareCounty.MatchString(county) && (first == "" || name < first) {
-			first = name
+		if ok && registry.ValidShareCounty(county) {
+			codes = append(codes, county)
 		}
 	}
-	return listing.files[first]
+	slices.SortFunc(codes, func(a, b string) int { return strings.Compare(a+suffix, b+suffix) })
+	return codes
 }
-
-var shareCounty = regexp.MustCompile(`^[A-Za-z0-9]+$`)
