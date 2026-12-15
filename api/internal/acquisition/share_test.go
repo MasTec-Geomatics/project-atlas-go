@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -156,5 +157,21 @@ func TestShareSampleMatchesFirstTemplateOnly(t *testing.T) {
 		if click != tc.want {
 			t.Errorf("sample %q selected %q, error %v", tc.member, click, err)
 		}
+	}
+}
+
+func TestExactShareFileOnFullPage(t *testing.T) {
+	var page strings.Builder
+	page.WriteString(`<partial-response><changes><update id="fileTable"><![CDATA[`)
+	for i := range 1000 {
+		fmt.Fprintf(&page, `<a onclick="send('fileTable:%d:link')">well%03d.zip</a>`, i, i)
+	}
+	page.WriteString(`]]></update></changes></partial-response>`)
+	listing, err := parseSharePage([]byte(page.String()), "fixture")
+	if err != nil || listing.selectFile("well999.zip") != "fileTable:999:link" {
+		t.Fatalf("exact file rejected: %v", err)
+	}
+	if codes := listing.counties("well{county}.zip"); len(codes) != 0 {
+		t.Fatal("used possibly truncated listing for discovery")
 	}
 }

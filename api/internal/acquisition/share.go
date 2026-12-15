@@ -238,9 +238,7 @@ func parseSharePage(page []byte, token string) (shareListing, *Failure) {
 			result = listing
 		}
 	}
-	// The provider caps this listing at 1,000. A full page cannot prove
-	// completeness and must never silently publish a partial state.
-	if token == "" || len(result.files) == 0 || len(result.files) >= 1000 {
+	if token == "" || len(result.files) == 0 {
 		return shareListing{}, &Failure{Kind: Incomplete}
 	}
 	result.token = token
@@ -324,6 +322,11 @@ func (listing shareListing) selectFile(filename string) string {
 }
 
 func (listing shareListing) counties(pattern string) []string {
+	// The provider caps this listing at 1,000. A full page cannot prove
+	// completeness and must never silently publish a partial state.
+	if len(listing.files) >= 1000 {
+		return nil
+	}
 	prefix, suffix, _ := strings.Cut(pattern, "{county}")
 	var codes []string
 	for name := range listing.files {
