@@ -400,4 +400,7 @@ it("retains explicit dropdown choices after changing the format and sample state
   await user.clear(sample);
   expect(screen.getByLabelText("Internal layer")).toHaveValue("dry001");
   expect(screen.getByLabelText("Format")).toHaveValue("OpenFileGDB");
+  await user.type(screen.getByLabelText("Provider URL"), "x");
+  expect(screen.getByLabelText("Internal layer")).toHaveValue("");
+  expect(screen.getByLabelText("Format")).toHaveValue("OpenFileGDB");
 });

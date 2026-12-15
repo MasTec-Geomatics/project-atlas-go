@@ -258,7 +258,9 @@ export function SourceEditor({
     };
   }, []);
   const check = useLinkCheck();
-  const beforeDiscovery = useRef<Pick<Values, "format" | "source_layer"> | null>(null);
+  const beforeDiscovery = useRef<
+    (Pick<Values, "format" | "source_layer"> & { selectedLayer?: string }) | null
+  >(null);
   const [sample, setSample] = useState("");
   // The sources page already fetches states. Keep manual entry available while it loads.
   const states = useReferenceListStates({ query: { enabled: false } });
@@ -323,14 +325,15 @@ export function SourceEditor({
     },
   });
 
-  // Restore the original draft if a result belongs to a different link or sample.
-  function changeLink() {
+  // A picker choice belongs to the link and can survive a different sample.
+  function changeLink(sampleOnly = false) {
     check.reset();
     const original = beforeDiscovery.current;
     if (original) {
       form.setFieldValue("format", original.format);
-      form.setFieldValue("source_layer", original.source_layer);
-      beforeDiscovery.current = null;
+      const selection = sampleOnly ? original.selectedLayer : undefined;
+      form.setFieldValue("source_layer", selection ?? original.source_layer);
+      if (!selection) beforeDiscovery.current = null;
     }
   }
 
@@ -382,8 +385,10 @@ export function SourceEditor({
                   value={field.state.value}
                   onChange={(event) => {
                     if (name === "format" || name === "source_layer") {
-                      if (beforeDiscovery.current)
+                      if (beforeDiscovery.current) {
                         beforeDiscovery.current[name] = event.currentTarget.value;
+                        if (name === "source_layer") delete beforeDiscovery.current.selectedLayer;
+                      }
                       check.reset();
                     } else if (name !== "license" && name !== "attribution") changeLink();
                     field.handleChange(event.currentTarget.value);
@@ -412,7 +417,7 @@ export function SourceEditor({
                       }
                       value={sample}
                       onChange={(value) => {
-                        changeLink();
+                        changeLink(true);
                         setSample(value.toUpperCase());
                       }}
                     />
@@ -473,7 +478,7 @@ export function SourceEditor({
                       values={values}
                       result={progress.result}
                       select={(name) => {
-                        if (beforeDiscovery.current) beforeDiscovery.current.source_layer = name;
+                        if (beforeDiscovery.current) beforeDiscovery.current.selectedLayer = name;
                         form.setFieldValue("source_layer", name);
                       }}
                     />
