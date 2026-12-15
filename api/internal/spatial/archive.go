@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"io/fs"
 	"math"
@@ -12,6 +13,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 var (
@@ -25,6 +28,21 @@ type ZipLimits struct {
 	Bytes   int64
 }
 
+// Keep codec registration per archive. Method 20 is the historical Zstandard
+// identifier. The streaming decoder limits its memory window independently
+// of the archive's much larger cumulative output limit.
+func openZIP(ctx context.Context, reader io.ReaderAt, size int64) (*zip.Reader, error) {
+	archive, err := zip.NewReader(reader, size)
+	if err != nil {
+		return nil, err
+	}
+	decompress := zstd.ZipDecompressor(zstd.WithDecoderMaxWindow(64 << 20))
+	decode := func(r io.Reader) io.ReadCloser { return decompress(cancelReader{ctx, r}) }
+	archive.RegisterDecompressor(zstd.ZipMethodWinZip, decode)
+	archive.RegisterDecompressor(20, decode)
+	return archive, nil
+}
+
 // ExtractZIP extracts into an isolated caller-owned directory. Callers remove that
 // directory on all outcomes. It returns only names of fully verified regular files.
 func ExtractZIP(ctx context.Context, reader io.ReaderAt, size int64, directory string, limits ZipLimits) ([]string, error) {
@@ -36,7 +54,7 @@ func ExtractZIPWithProgress(ctx context.Context, reader io.ReaderAt, size int64,
 	if limits.Entries < 1 || limits.Bytes < 1 || limits.Bytes == math.MaxInt64 {
 		return nil, ErrArchiveSize
 	}
-	archive, err := zip.NewReader(reader, size)
+	archive, err := openZIP(ctx, reader, size)
 	if errors.Is(err, zip.ErrInsecurePath) {
 		return nil, ErrArchivePath
 	}
@@ -119,10 +137,20 @@ func extractEntry(ctx context.Context, root *os.Root, name string, file *zip.Fil
 		return err
 	}
 	limit := int64(file.UncompressedSize64)
-	n, copyErr := io.Copy(io.MultiWriter(output, progress), io.LimitReader(cancelReader{ctx, reader}, limit+1))
+	// archive/zip treats a zero CRC without a descriptor as unspecified.
+	// Verify that case explicitly before a load can checkpoint the archive.
+	sink := io.MultiWriter(output, progress)
+	checksum := crc32.NewIEEE()
+	if file.CRC32 == 0 {
+		sink = io.MultiWriter(sink, checksum)
+	}
+	n, copyErr := io.Copy(sink, io.LimitReader(cancelReader{ctx, reader}, limit+1))
 	closeErr := output.Close()
 	if copyErr != nil || closeErr != nil {
 		return errors.Join(copyErr, closeErr)
+	}
+	if file.CRC32 == 0 && checksum.Sum32() != 0 {
+		return zip.ErrChecksum
 	}
 	if n > limit {
 		return ErrArchiveSize

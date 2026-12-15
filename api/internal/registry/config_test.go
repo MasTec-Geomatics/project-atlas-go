@@ -91,3 +91,18 @@ func TestFederalClip(t *testing.T) {
 		t.Fatal("only the authoritative state outline can bypass federal clipping")
 	}
 }
+
+func TestShareCountyTokens(t *testing.T) {
+	cfg := Config{Retrieval: Retrieval{Adapter: GoAnywhere, Endpoint: "https://data.example.org/files", Format: "ESRI Shapefile", ArchiveMember: "well{county}.zip", Layer: "well{county}s"}}
+	for _, code := range []string{"A10", "WEST", "001"} {
+		v, err := cfg.Resolve("TX", code)
+		if err != nil || v.Layer != "well"+code+"s" {
+			t.Errorf("%q: %v", code, err)
+		}
+	}
+	for _, code := range []string{"..", "1/2", "a-b", "A?"} {
+		if _, err := cfg.Resolve("TX", code); err == nil {
+			t.Errorf("unsafe %q", code)
+		}
+	}
+}

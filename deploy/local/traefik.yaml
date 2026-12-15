@@ -1,7 +1,7 @@
 http:
   routers:
     api:
-      rule: "Path(`/api`) || PathPrefix(`/api/`) || Path(`/openapi.json`)"
+      rule: "Path(`/api`) || PathPrefix(`/api/`) || Path(`/openapi.json`) || Path(`/docs`) || Path(`/docs/app.js`)"
       entryPoints: [web]
       priority: 100
       service: api

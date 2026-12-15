@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
@@ -218,8 +219,6 @@ func (s *Store) Cancel(ctx context.Context, id int64) error {
 		return err
 	}
 	switch execution.Status {
-	case "canceled":
-		return nil
 	case "queued", "running":
 	default:
 		return ErrNotCancelable
@@ -243,4 +242,18 @@ func (s *Store) Cancel(ctx context.Context, id int64) error {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func (s *Store) observeCounts(ctx context.Context) (map[string]int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	rows, err := executiondb.New(s.pool).LoadCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	counts := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		counts[row.Status] = row.Total
+	}
+	return counts, nil
 }

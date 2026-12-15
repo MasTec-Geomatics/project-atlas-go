@@ -61,7 +61,7 @@ export interface LayerRead {
  *     progress_total: The stage's total, in the same units. Empty while downloading
  *         when the source omits the size, while transforming and while swapping.
  *     rows_loaded: Rows in the layer for the state after the load, once it succeeded.
- *     source_version: Strong ETag for a successful load with a single comparable checkpoint, otherwise null.
+ *     source_version: Installed validators in source order, separated by semicolons. Each entry is a strong ETag, a Last-Modified date or an empty position. Shares are excluded. Null if no file has a validator.
  *     error: Failure reason for a failed load or its queued retry.
  *     started_at: When the load started, or when it was asked for while it's queued.
  *     finished_at: When the load ended, or ``None`` while it's running.

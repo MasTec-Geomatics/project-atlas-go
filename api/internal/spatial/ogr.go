@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -27,6 +28,11 @@ var (
 // Transform streams local vector features as WGS84 GeoJSON sequence. The caller
 // treats the output as provisional until the command exits successfully.
 func Transform(ctx context.Context, binary, dataset, driver, layer string, limit int64, output io.Writer) error {
+	return TransformInExtent(ctx, binary, dataset, driver, layer, limit, output, nil)
+}
+
+// TransformInExtent limits GDAL input in the layer's own CRS using an optional WGS84 extent.
+func TransformInExtent(ctx context.Context, binary, dataset, driver, layer string, limit int64, output io.Writer, extent *Extent) error {
 	drivers := []string{"ESRI Shapefile", "GPKG", "OpenFileGDB", "OSM", "GeoJSON", "FlatGeobuf", "ESRIJSON", "GML"}
 	if !filepath.IsAbs(binary) || !filepath.IsAbs(dataset) || !slices.Contains(drivers, driver) ||
 		strings.HasPrefix(layer, "-") || strings.ContainsFunc(layer, unicode.IsControl) || limit <= 0 {
@@ -35,19 +41,28 @@ func Transform(ctx context.Context, binary, dataset, driver, layer string, limit
 	if _, err := os.Stat(dataset); err != nil {
 		return fmt.Errorf("%w: stat dataset: %w", ErrTransform, err)
 	}
+	// The GeoJSONSeq default of seven decimals collapses narrow polygon
+	// rings before PostGIS can validate them. Match the published XY schema.
 	args := []string{
-		"-if", driver, "-f", "GeoJSONSeq", "-lco", "RS=NO", "-t_srs", "EPSG:4326",
-		"/vsistdout/", dataset,
+		"-if", driver, "-f", "GeoJSONSeq", "-lco", "RS=NO", "-lco", "COORDINATE_PRECISION=15", "-dim", "XY", "-t_srs", "EPSG:4326",
 	}
+	if extent != nil && !extent.valid() {
+		return ErrMissingOutline
+	}
+	if extent != nil && safeExtentFilter(ctx, binary, dataset, driver, layer, *extent) {
+		args = append(args, "-spat")
+		for _, coordinate := range extent {
+			args = append(args, strconv.FormatFloat(coordinate, 'f', -1, 64))
+		}
+		args = append(args, "-spat_srs", "EPSG:4326")
+	}
+	args = append(args, "/vsistdout/", dataset)
 	if layer != "" {
 		args = append(args, layer)
 	}
 	command := exec.CommandContext(ctx, binary, args...)
-	command.Env = []string{"PROJ_NETWORK=OFF", "GDAL_PAM_ENABLED=NO", "LC_ALL=C"}
+	command.Env = offlineGDALEnv()
 	command.Dir = filepath.Dir(dataset)
-	if driver == "GML" {
-		command.Env = append(command.Env, "GML_EXPOSE_GML_ID=YES")
-	}
 	if driver == "OSM" {
 		configuration, err := os.CreateTemp(command.Dir, ".atlas-osm-")
 		if err != nil {
@@ -70,8 +85,12 @@ func Transform(ctx context.Context, binary, dataset, driver, layer string, limit
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
-	case bounded.overflow:
-		return ErrTransformSize
+	case bounded.writeErr != nil:
+		// Run prioritizes an unsuccessful exit over a concurrent stdout copy error.
+		if errors.Is(bounded.writeErr, ErrTransformSize) {
+			return ErrTransformSize
+		}
+		return fmt.Errorf("%w: write features: %w", ErrTransform, bounded.writeErr)
 	case err != nil:
 		return fmt.Errorf("%w: execute ogr2ogr%s: %w", ErrTransform, diagnostic.code(), err)
 	default:
@@ -82,16 +101,20 @@ func Transform(ctx context.Context, binary, dataset, driver, layer string, limit
 type boundedWriter struct {
 	output    io.Writer
 	remaining int64
-	overflow  bool
+	writeErr  error
 }
 
 func (w *boundedWriter) Write(data []byte) (int, error) {
 	if int64(len(data)) > w.remaining {
-		w.overflow = true
+		w.writeErr = ErrTransformSize
 		return 0, ErrTransformSize
 	}
 	n, err := w.output.Write(data)
 	w.remaining -= int64(n)
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+	w.writeErr = err
 	return n, err
 }
 

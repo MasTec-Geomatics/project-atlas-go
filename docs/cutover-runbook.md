@@ -59,6 +59,15 @@ Repeat the approval check after the frozen import, before enabling workers. Neve
 6. Switch the frontend and API together through Traefik. Keep Python read-only and enable Go edits only after catalog verification. Smoke-test sign-in, layer browse, an approved load, stage monitoring, and QGIS read connectivity. Record telemetry and run IDs.
 7. Keep the prior Python images and configuration available during the rollback window. Review load outcomes, provider failures and reference grants before closing the window.
 
+## Go worker downgrade and recovery
+
+Never let an older Go worker claim unfinished executions from a newer, incompatible release. A worker that replaces a missing artifact without updating `last_modified` can associate the previous file's timestamp with new bytes. A compatible queue payload alone does not establish checkpoint compatibility.
+
+1. Freeze submissions and scheduling, including retries initiated by operators. Keep the older image stopped. Record the worker image digests, queued and active job IDs, execution IDs and the last committed publication for each affected layer and state. Preserve the database and artifact volume together.
+2. Drain work with the originating image or a verified compatible build. If interrupted, restart that build against the same queue and storage. Let River rescue abandoned jobs and Atlas reconcile terminal outcomes. For work that cannot finish, request cancellation through Atlas and wait for terminal confirmation. Never force a claim, edit checkpoint metadata or requeue an execution under the older image.
+3. Stop the compatible workers. Check that no incompatible execution is nonterminal, no queued, scheduled, retryable or running job can redeliver it, and no publication transaction is active. Reconcile any uncertain commit against the database. Preserve committed slices, publication records, execution history, source revisions and artifact provenance. If an outcome is unclear, keep the downgrade blocked.
+4. Verify the older image against the retained schema, configuration and committed data on an isolated restore. If compatible, start it alone, verify reads and reopen submissions. Submit any still-required failed or canceled load as a fresh execution after checking the installed publication. Otherwise keep the compatible build and escalate for owner review.
+
 ## Rollback
 
 1. Freeze Go and Python source edits. Pause submission and scheduling. Quiesce Go workers and verify that no publication transaction is active. Preserve artifact, queue, execution and telemetry evidence.

@@ -9,7 +9,7 @@ import (
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
-	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/spatial"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -119,13 +119,10 @@ func (w *loadWorker) handle(ctx context.Context, job *river.Job[LoadJob]) error 
 		FederalOnly: run.FederalOnly, Configuration: run.ConfigurationSnapshot, Attempt: run.OwnerAttempt,
 	})
 	if err != nil || publish == nil {
-		return w.recordFailure(ctx, job, owner, "pipeline_preparation_failed")
+		return w.recordFailure(ctx, job, owner, FailureCategory(err, "pipeline_preparation_failed"))
 	}
 	if err := w.publish(ctx, job, owner, publish); err != nil {
-		if errors.Is(err, spatial.ErrValidation) {
-			return w.recordFailure(ctx, job, owner, "validation_failure")
-		}
-		return w.recordFailure(ctx, job, owner, "publication_failed")
+		return w.recordFailure(ctx, job, owner, FailureCategory(err, "publication_failed"))
 	}
 	return nil
 }

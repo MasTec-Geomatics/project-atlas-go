@@ -349,7 +349,7 @@ verify-workflow: _ready
     just workflow-test test-acceptance
 
 # Partition the existing Go suite without editing tests or changing go test defaults.
-integration := "^Test(PublicationKeepsExistingSlicesAndRejectsInvalidGeometry|OGR.*|WorkerReusesVerifiedArtifactAndPublishes|SourceRevisionRollbackAndAudit|TransactionalSubmissionAndCancellation|AdditiveHistories|CatalogAuthorizationAndCompatibility)$"
+integration := "^Test(PublicationKeepsExistingSlicesAndRejectsInvalidGeometry|OGR.*|WorkerReusesVerifiedArtifactAndPublishes|SourceRevisionRollbackAndAudit|TransactionalSubmissionAndCancellation|SourceVersionScan|LegacyHistory|AdditiveHistories|CatalogAuthorizationAndCompatibility)$"
 
 api-deps:
     cd api && sfw go mod download

@@ -111,3 +111,24 @@ func TestZipProgressCountsWrittenBytesAcrossMembers(t *testing.T) {
 		t.Fatalf("expected cumulative size error, got %v", err)
 	}
 }
+
+func TestZipZeroCRC(t *testing.T) {
+	for _, body := range []string{"", "unverified"} {
+		var buffer bytes.Buffer
+		writer := zip.NewWriter(&buffer)
+		entry, err := writer.CreateRaw(&zip.FileHeader{Name: "layer.shp", Method: zip.Store, CompressedSize64: uint64(len(body)), UncompressedSize64: uint64(len(body))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = entry.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		_, err = ExtractZIP(t.Context(), bytes.NewReader(buffer.Bytes()), int64(buffer.Len()), t.TempDir(), ZipLimits{Entries: 1, Bytes: 100})
+		if body != "" && !errors.Is(err, zip.ErrChecksum) || body == "" && err != nil {
+			t.Fatalf("payload %q: %v", body, err)
+		}
+	}
+}

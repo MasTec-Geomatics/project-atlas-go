@@ -3,6 +3,8 @@ package monitor
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -305,7 +307,7 @@ func (w *worker) Work(ctx context.Context, job *river.Job[checkJob]) (result err
 		return errors.New("source_check_targets_unavailable")
 	}
 	for _, target := range targets {
-		observation, err := w.check(ctx, target)
+		observation, err := w.check(ctx, batchID, target)
 		if err != nil {
 			return errors.New("source_check_interrupted")
 		}
@@ -339,83 +341,113 @@ func (w *worker) complete(ctx context.Context, job *river.Job[checkJob]) error {
 	return nil
 }
 
-func (w *worker) check(ctx context.Context, target monitordb.PendingTargetsRow) (monitordb.RecordObservationParams, error) {
+func (w *worker) check(ctx context.Context, batchID int64, target monitordb.PendingTargetsRow) (monitordb.RecordObservationParams, error) {
 	result := monitordb.RecordObservationParams{Availability: "unknown", VersionState: "unknown"}
 	snapshot, compatible, err := w.checks.current(ctx, target.DatasetID, target.State, target.FederalOnly, target.ConfigurationSnapshot)
 	if err != nil || !compatible {
 		return result, err
 	}
-	observed, unknown, changed := 0, false, false
+	// Shares and services do not supply file validators. Unknown file
+	// validators prevent an "unchanged" verdict even for a reachable URL.
+	files, unavailable, unknown, changed := 0, false, false, false
 	for _, revision := range snapshot {
-		observation, checked, err := w.probe(ctx, target, revision)
+		var config registry.Config
+		if err := json.Unmarshal(revision.Configuration, &config); err != nil {
+			return result, nil
+		}
+		if config.Adapter != registry.DirectHTTP {
+			continue
+		}
+		files++
+		resolved, err := config.Resolve(target.State, "")
+		if err != nil {
+			return result, nil
+		}
+		remote, err := w.probe(ctx, batchID, revision, resolved.Endpoint)
 		if err != nil {
 			return result, err
 		}
-		if !checked {
+		if remote.FailureCategory != "" {
+			if remote.FailureCategory == string(acquisition.UnsupportedProbe) {
+				unavailable, unknown = true, true
+				continue
+			}
+			return monitordb.RecordObservationParams{Availability: "unavailable", VersionState: "unknown", FailureCategory: pgtype.Text{String: remote.FailureCategory, Valid: true}}, nil
+		}
+		installed, err := w.checks.q.InstalledValidator(ctx, monitordb.InstalledValidatorParams{ExecutionID: target.ID, SourceRevisionID: revision.RevisionID})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return result, err
+		}
+		version := acquisition.HTTPVersion{ETag: remote.StrongEtag, LastModified: remote.LastModified.Time}
+		switch version.Compare(installed.StrongEtag.String, installed.LastModified.Time) {
+		case "unknown":
 			unknown = true
-			continue
+		case "changed":
+			changed = true
 		}
-		observed++
-		if observation.FailureCategory.Valid {
-			return observation, nil
-		}
-		unknown = unknown || observation.VersionState == "unknown"
-		changed = changed || observation.VersionState == "changed"
 	}
-	if observed != 0 && !unknown {
-		result.Availability, result.VersionState = "available", "unchanged"
-	} else if observed == len(snapshot) {
+	if files > 0 && !unavailable {
 		result.Availability = "available"
 	}
 	if changed {
 		result.VersionState = "changed"
+	} else if files > 0 && !unknown {
+		result.VersionState = "unchanged"
 	}
 	return result, nil
 }
 
-func (w *worker) probe(ctx context.Context, target monitordb.PendingTargetsRow, revision execution.RevisionSnapshot) (monitordb.RecordObservationParams, bool, error) {
-	var config registry.Config
-	if err := json.Unmarshal(revision.Configuration, &config); err != nil || config.Adapter != registry.DirectHTTP {
-		return monitordb.RecordObservationParams{}, false, nil
+// Resource identity includes the current provider policy. Changes in host
+// access or provider budgets must not reuse a less restrictive result.
+func probeKey(revision execution.RevisionSnapshot, endpoint string) []byte {
+	h := sha256.New()
+	_, _ = h.Write(binary.BigEndian.AppendUint64(nil, uint64(revision.ProviderID)))
+	_, _ = h.Write(revision.RequestPolicy)
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(endpoint))
+	return h.Sum(nil)
+}
+
+func (w *worker) probe(ctx context.Context, batchID int64, revision execution.RevisionSnapshot, endpoint string) (monitordb.BatchProbeRow, error) {
+	key := monitordb.BatchProbeParams{BatchID: batchID, ResourceDigest: probeKey(revision, endpoint)}
+	q := w.checks.q
+	remote, err := q.BatchProbe(ctx, key)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return remote, err
 	}
-	config, err := config.Resolve(target.State, "")
-	if err != nil {
-		return monitordb.RecordObservationParams{}, false, nil
+	remote = w.checkHeaders(ctx, revision, endpoint)
+	if err := ctx.Err(); err != nil {
+		return remote, err
 	}
+	if err := q.SaveBatchProbe(ctx, monitordb.SaveBatchProbeParams{BatchID: batchID, ResourceDigest: key.ResourceDigest, StrongEtag: remote.StrongEtag, LastModified: remote.LastModified, FailureCategory: remote.FailureCategory}); err != nil {
+		return remote, err
+	}
+	// A retry after an interrupted worker must use the first saved response.
+	return q.BatchProbe(ctx, key)
+}
+
+func (w *worker) checkHeaders(ctx context.Context, revision execution.RevisionSnapshot, endpoint string) monitordb.BatchProbeRow {
 	var policy struct {
 		AllowedHosts     []string `json:"allowed_hosts"`
 		MinSpacingMillis int64    `json:"minimum_spacing_millis"`
 	}
 	if err := json.Unmarshal(revision.RequestPolicy, &policy); err != nil || policy.MinSpacingMillis < 0 || policy.MinSpacingMillis > 60000 {
-		return monitordb.RecordObservationParams{}, false, nil
+		return monitordb.BatchProbeRow{FailureCategory: string(acquisition.UnsupportedProbe)}
 	}
 	client, err := acquisition.NewHTTP(policy.AllowedHosts, w.policy)
 	if err != nil {
-		return monitordb.RecordObservationParams{}, false, nil
+		return monitordb.BatchProbeRow{FailureCategory: string(acquisition.UnsupportedProbe)}
 	}
 	client = client.WithPermit(w.permits(revision.ProviderID, time.Duration(max(policy.MinSpacingMillis, 1000))*time.Millisecond))
 	defer client.Close()
-	validator, err := w.checks.q.InstalledValidator(ctx, monitordb.InstalledValidatorParams{ExecutionID: target.ID, SourceRevisionID: revision.RevisionID})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return monitordb.RecordObservationParams{}, false, err
-	}
-	remote, err := client.CheckVersion(ctx, config.Endpoint, validator.String)
-	if ctx.Err() != nil {
-		return monitordb.RecordObservationParams{}, false, ctx.Err()
-	}
+	remote, err := client.CheckVersion(ctx, endpoint, "")
 	if err != nil {
 		var failure *acquisition.Failure
 		category := "provider_check_failed"
 		if errors.As(err, &failure) {
-			if failure.Kind == acquisition.UnsupportedProbe {
-				return monitordb.RecordObservationParams{}, false, nil
-			}
 			category = string(failure.Kind)
 		}
-		return monitordb.RecordObservationParams{
-			Availability: "unavailable", VersionState: "unknown",
-			FailureCategory: pgtype.Text{String: category, Valid: true},
-		}, true, nil
+		return monitordb.BatchProbeRow{FailureCategory: category}
 	}
-	return monitordb.RecordObservationParams{Availability: "available", VersionState: remote.Change}, true, nil
+	return monitordb.BatchProbeRow{StrongEtag: remote.ETag, LastModified: pgtype.Timestamptz{Time: remote.LastModified, Valid: !remote.LastModified.IsZero()}}
 }

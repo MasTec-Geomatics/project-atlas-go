@@ -44,6 +44,7 @@ type Config struct {
 }
 
 var (
+	shareToken = regexp.MustCompile(`^[A-Za-z0-9]{1,64}$`)
 	countyCode = regexp.MustCompile(`^[0-9]{3}$`)
 	fieldName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]{0,62}$`)
 	hostname   = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$`)
@@ -203,13 +204,20 @@ func (c Config) validateTemplates() error {
 	return nil
 }
 
+// ValidShareCounty accepts a single provider file token, never a path.
+func ValidShareCounty(token string) bool { return shareToken.MatchString(token) }
+
 func (c Config) Resolve(state, county string) (Config, error) {
 	s, ok := geography.Lookup(state)
 	if !ok {
 		return Config{}, errors.New("unknown state")
 	}
-	if county != "" && !countyCode.MatchString(county) {
-		return Config{}, errors.New("county code must have three digits")
+	validCounty := countyCode.MatchString
+	if c.Adapter == GoAnywhere {
+		validCounty = ValidShareCounty
+	}
+	if county != "" && !validCounty(county) {
+		return Config{}, errors.New("invalid county token")
 	}
 	if err := c.Validate(); err != nil {
 		return Config{}, err

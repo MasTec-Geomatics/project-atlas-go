@@ -358,6 +358,9 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 		}
 	}
 	expectFenced(0)
+	t.Run("resource cache", func(t *testing.T) {
+		verifyCache(t, pipeline, execution.Run{ID: ids[0], Attempt: 1, State: "TX"}, result)
+	})
 	if err := pipeline.saveCheckpoint(ctx, execution.Run{ID: ids[0], Attempt: 1}, cachedSource, acquired{Artifact: result, etag: `"installed"`}); err != nil {
 		t.Fatal(err)
 	}
@@ -454,6 +457,12 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 			break
 		}
 	}
+	// The fixture has two features. Only the one inside the state should
+	// reach staging, even when the request fell back to federal coverage.
+	var staged int
+	if err := pool.QueryRow(wait, "SELECT count(*) FROM atlas_etl.staged_features WHERE execution_id=$1", ids[0]).Scan(&staged); err != nil || staged != 1 {
+		t.Fatalf("federal prefilter staged %d rows: %v", staged, err)
+	}
 	if err := blocker.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +478,7 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 	expectFenced(1)
 	expectFenced(2)
 	recent, err := executiondb.New(pool).RecentExecutions(ctx)
-	if err != nil || len(recent) != 1 || recent[0].SourceVersion.String != "\"installed\"" {
+	if err != nil || len(recent) != 1 || recent[0].SourceVersion != "\"installed\"" {
 		t.Fatalf("missing source version %+v %v", recent, err)
 	}
 	var published bool

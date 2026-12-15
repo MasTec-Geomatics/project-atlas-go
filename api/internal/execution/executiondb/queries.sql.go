@@ -11,6 +11,36 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activeLoadScopes = `-- name: ActiveLoadScopes :many
+SELECT dataset_id, state FROM atlas_etl.executions
+WHERE status IN ('queued','running','reconciling')
+`
+
+type ActiveLoadScopesRow struct {
+	DatasetID int64
+	State     string
+}
+
+func (q *Queries) ActiveLoadScopes(ctx context.Context) ([]ActiveLoadScopesRow, error) {
+	rows, err := q.db.Query(ctx, activeLoadScopes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ActiveLoadScopesRow
+	for rows.Next() {
+		var i ActiveLoadScopesRow
+		if err := rows.Scan(&i.DatasetID, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const attachJob = `-- name: AttachJob :exec
 UPDATE atlas_etl.executions SET job_id = $2 WHERE id = $1
 `
@@ -23,6 +53,51 @@ type AttachJobParams struct {
 func (q *Queries) AttachJob(ctx context.Context, arg AttachJobParams) error {
 	_, err := q.db.Exec(ctx, attachJob, arg.ID, arg.JobID)
 	return err
+}
+
+const batchTargets = `-- name: BatchTargets :many
+SELECT d.id AS dataset_id, d.publication_schema, d.publication_table,
+       COALESCE(r.state, '')::text AS state, r.configuration
+FROM atlas_etl.datasets d
+JOIN atlas_etl.sources s ON d.id = s.dataset_id
+JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
+WHERE s.retired_at IS NULL AND r.enabled
+ORDER BY d.id, s.id
+`
+
+type BatchTargetsRow struct {
+	DatasetID         int64
+	PublicationSchema string
+	PublicationTable  string
+	State             string
+	Configuration     []byte
+}
+
+// Preflight only. Submit validates pinned revisions again in the transaction.
+func (q *Queries) BatchTargets(ctx context.Context) ([]BatchTargetsRow, error) {
+	rows, err := q.db.Query(ctx, batchTargets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BatchTargetsRow
+	for rows.Next() {
+		var i BatchTargetsRow
+		if err := rows.Scan(
+			&i.DatasetID,
+			&i.PublicationSchema,
+			&i.PublicationTable,
+			&i.State,
+			&i.Configuration,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const claimExecution = `-- name: ClaimExecution :one
@@ -67,22 +142,6 @@ DELETE FROM atlas_etl.staged_features WHERE execution_id = $1
 func (q *Queries) ClearStagedFeatures(ctx context.Context, executionID int64) error {
 	_, err := q.db.Exec(ctx, clearStagedFeatures, executionID)
 	return err
-}
-
-const datasetByName = `-- name: DatasetByName :one
-SELECT id FROM atlas_etl.datasets WHERE publication_schema = $1 AND publication_table = $2
-`
-
-type DatasetByNameParams struct {
-	PublicationSchema string
-	PublicationTable  string
-}
-
-func (q *Queries) DatasetByName(ctx context.Context, arg DatasetByNameParams) (int64, error) {
-	row := q.db.QueryRow(ctx, datasetByName, arg.PublicationSchema, arg.PublicationTable)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
 }
 
 const finishOpenStages = `-- name: FinishOpenStages :exec
@@ -304,14 +363,22 @@ SELECT DISTINCT ON (d.publication_schema, d.publication_table, e.state, e.federa
        s.progress_done, s.progress_total, p.row_count,
        COALESCE(f.failure_category, e.failure_category) AS failure_category,
        COALESCE(e.started_at, e.created_at)::timestamptz AS started_at,
-       e.finished_at, c.strong_etag AS source_version
+       e.finished_at, COALESCE(c.source_version, '')::text AS source_version
 FROM atlas_etl.executions e
 JOIN atlas_etl.datasets d ON d.id=e.dataset_id
 LEFT JOIN atlas_etl.publications p ON p.execution_id=e.id
-LEFT JOIN atlas_etl.artifact_checkpoints c ON c.execution_id=p.execution_id
-    AND e.status='succeeded' AND c.source_part=''
-    AND (SELECT count(*) FROM atlas_etl.execution_sources es WHERE es.execution_id=e.id)=1
-    AND (SELECT count(*) FROM atlas_etl.artifact_checkpoints ac WHERE ac.execution_id=e.id)=1
+LEFT JOIN LATERAL (
+    SELECT string_agg(COALESCE(ac.strong_etag,
+            to_char(ac.last_modified AT TIME ZONE 'UTC','Dy, DD Mon YYYY HH24:MI:SS "GMT"'), ''),
+            '; ' ORDER BY es.ordinal) AS source_version
+    FROM atlas_etl.execution_sources es
+    JOIN atlas_etl.source_revisions r ON r.id=es.source_revision_id
+    LEFT JOIN atlas_etl.artifact_checkpoints ac
+        ON ac.execution_id=es.execution_id AND ac.source_revision_id=es.source_revision_id
+        AND ac.source_part='' AND r.configuration->>'adapter'='http'
+    WHERE es.execution_id=p.execution_id AND r.configuration->>'adapter'<>'goanywhere'
+    HAVING count(ac.strong_etag) + count(ac.last_modified) > 0
+) c ON e.status='succeeded'
 LEFT JOIN LATERAL (
     SELECT stage, output, progress_done, progress_total FROM atlas_etl.stage_runs
     WHERE execution_id=e.id AND attempt=e.owner_attempt AND status='running'
@@ -341,9 +408,11 @@ type RecentExecutionsRow struct {
 	FailureCategory   pgtype.Text
 	StartedAt         pgtype.Timestamptz
 	FinishedAt        pgtype.Timestamptz
-	SourceVersion     pgtype.Text
+	SourceVersion     string
 }
 
+// Preserve the installed file order. Services have an empty position,
+// shares have no version and are excluded from the list.
 func (q *Queries) RecentExecutions(ctx context.Context) ([]RecentExecutionsRow, error) {
 	rows, err := q.db.Query(ctx, recentExecutions)
 	if err != nil {

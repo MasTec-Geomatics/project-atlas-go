@@ -58,6 +58,71 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 	const valid = `{"type":"Feature","properties":{"NAME":"new","state":"provider","units":7,"optional":null,"gml_id":"feature.1"},"geometry":{"type":"LineString","coordinates":[[-102,31],[-97,31]]}}`
 	const bad = `{"type":"Feature","properties":{"Label":"invalid"},"geometry":{"type":"Polygon","coordinates":[[[-99,30],[-96,32],[-99,32],[-96,30],[-99,30]]]}}`
 	options := StageOptions{ExecutionID: 1, Attempt: 1, SourceOrdinal: 1, ClipToState: true, FieldMapping: map[string]string{"NAME": "label"}}
+	t.Run("unsafe inputs do not replace the published slice", func(t *testing.T) {
+		for _, tc := range []struct {
+			data string
+			want error
+		}{
+			{strings.Repeat("x", 16<<20), ErrFeatureSize},
+			{`{"type":"Feature","properties":{"NAME":"wetland"},"geometry":null}`, ErrMissingGeometry},
+			{"", ErrEmptyResult},
+		} {
+			_, err := Stage(ctx, pool, strings.NewReader(tc.data), options)
+			if err == nil {
+				tx, beginErr := pool.Begin(ctx)
+				if beginErr != nil {
+					t.Fatal(beginErr)
+				}
+				err = PublishState(ctx, tx, 1, 1)
+				_ = tx.Rollback(ctx)
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("expected %v, got %v", tc.want, err)
+			}
+			var old string
+			if err := pool.QueryRow(ctx, "SELECT label FROM hydro.streams_tx").Scan(&old); err != nil || old != "old" {
+				t.Fatalf("unsafe input affected previous slice %q %v", old, err)
+			}
+		}
+	})
+	t.Run("federal prefilter respects state scope and detects stale bounds", func(t *testing.T) {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if extent, err := FederalExtent(ctx, tx, 1, 1); err != nil || extent != nil {
+			t.Fatalf("state-specific prefilter %v %v", extent, err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE atlas_etl.executions SET federal_only=true WHERE id=1"); err != nil {
+			t.Fatal(err)
+		}
+		extent, err := FederalExtent(ctx, tx, 1, 1)
+		if err != nil || extent == nil || *extent != (Extent{-100, 28, -94, 34}) {
+			t.Fatalf("wrong extent %v %v", extent, err)
+		}
+		if err := extent.Confirm(ctx, tx, "TX"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE boundaries.states SET geom=ST_MakeEnvelope(-103,28,-94,34,4326) WHERE state='TX'"); err != nil {
+			t.Fatal(err)
+		}
+		if err := extent.Confirm(ctx, tx, "TX"); !errors.Is(err, ErrValidation) {
+			t.Fatalf("expanded outline accepted: %v", err)
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM boundaries.states"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := FederalExtent(ctx, tx, 1, 1); !errors.Is(err, ErrMissingOutline) {
+			t.Fatalf("missing state outline accepted: %v", err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE atlas_etl.datasets SET publication_schema='boundaries',publication_table='states' WHERE id=1"); err != nil {
+			t.Fatal(err)
+		}
+		if extent, err := FederalExtent(ctx, tx, 1, 1); err != nil || extent != nil {
+			t.Fatalf("state refresh requires old outline %v %v", extent, err)
+		}
+	})
 	ambiguous := options
 	ambiguous.FieldMapping = map[string]string{"NAME": "label", "name": "other"}
 	if _, err := Stage(ctx, pool, strings.NewReader(valid), ambiguous); !errors.Is(err, ErrStage) {

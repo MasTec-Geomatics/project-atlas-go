@@ -40,6 +40,7 @@ const (
 	InvalidResponse      FailureKind = "invalid_response"
 	Incomplete           FailureKind = "incomplete_acquisition"
 	ArtifactTooLarge     FailureKind = "artifact_too_large"
+	StorageFull          FailureKind = "storage_full"
 	ArtifactFailure      FailureKind = "artifact_failure"
 	Canceled             FailureKind = "cancellation"
 	Deadline             FailureKind = "deadline_expiration"
@@ -200,11 +201,18 @@ func (h *HTTP) acquireOnce(ctx context.Context, rawURL string, store *artifact.S
 	if store == nil {
 		return Result{}, &Failure{Kind: ArtifactFailure}
 	}
+	if resp.ContentLength > store.Limit() {
+		return Result{}, &Failure{Kind: ArtifactTooLarge}
+	}
 	file, err := store.Persist(ctx, h.download(resp.Body, resp.ContentLength))
 	if err != nil {
 		return Result{}, classify(ctx, err)
 	}
-	return Result{Artifact: file, ETag: resourceETag(resp), LastModified: resp.Header.Get("Last-Modified")}, nil
+	result = Result{Artifact: file, ETag: resourceETag(resp)}
+	if modified := resourceModified(resp); !modified.IsZero() {
+		result.LastModified = modified.UTC().Format(http.TimeFormat)
+	}
+	return result, nil
 }
 
 func (h *HTTP) download(source io.Reader, total int64) io.Reader {
@@ -289,6 +297,8 @@ func classify(ctx context.Context, err error) *Failure {
 	var signedName x509.HostnameError
 	var alert tls.AlertError
 	switch {
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+		return &Failure{Kind: StorageFull}
 	case errors.Is(err, artifact.ErrTooLarge):
 		return &Failure{Kind: ArtifactTooLarge}
 	case errors.As(err, &known):

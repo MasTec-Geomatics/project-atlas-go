@@ -105,6 +105,7 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		t.Fatalf("expected one active publication, got %d", len(success))
 	}
 	id := <-success
+	checkLoadMetrics(t, store, 1, 0, 0)
 	var sourceID int64
 	if err := pool.QueryRow(ctx, "SELECT source_revision_id FROM atlas_etl.execution_sources WHERE execution_id=$1", id).Scan(&sourceID); err != nil || sourceID != 2 {
 		t.Fatalf("selected revision = %d, err = %v", sourceID, err)
@@ -120,6 +121,7 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		t.Fatalf("cancellation did not transition both records: %q %q %v", status, jobStatus, err)
 	}
 
+	checkLoadMetrics(t, store, 0, 0, 1)
 	t.Run("missing queue job frees its scope and cleans interrupted stage", func(t *testing.T) {
 		ids, err := store.Submit(ctx, "fixture", []Request{tx})
 		if err != nil {
@@ -295,6 +297,11 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		check(countyPlan, false)
 	})
 
+	if _, err := pool.Exec(ctx, "CREATE TABLE public.publication_fixture (execution_id bigint PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("deadline and failed status recovery", func(t *testing.T) { testRecovery(t, ctx, store) })
+	t.Run("worker loss during staging", func(t *testing.T) { testStageWorkerLoss(t, ctx, store, dsn) })
 	federal := tx
 	federal.FederalOnly = true
 	if _, err := store.Submit(ctx, "fixture", []Request{tx, federal}); !errors.Is(err, ErrConflictingMode) {
@@ -328,9 +335,6 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		t.Fatalf("reconciliation left the occupied scope %s: %v", status, err)
 	}
 
-	if _, err := pool.Exec(ctx, "CREATE TABLE public.publication_fixture (execution_id bigint PRIMARY KEY)"); err != nil {
-		t.Fatal(err)
-	}
 	failed, err := store.Submit(ctx, "fixture", []Request{{DatasetID: 1, State: "FL"}})
 	if err != nil {
 		t.Fatal(err)
@@ -393,6 +397,9 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	verifyTerminal(t, wait, pool, ids[0], "succeeded", "completed", true)
+	t.Run("lost commit acknowledgement", func(t *testing.T) {
+		testLostCommit(t, ctx, store, ids[0])
+	})
 	verifyTerminal(t, wait, pool, failed[0], "failed", "discarded", false)
 	verifyTerminal(t, wait, pool, running[0], "canceled", "cancelled", false)
 	var stage string

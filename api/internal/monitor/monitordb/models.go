@@ -21,6 +21,7 @@ type AtlasEtlArtifactCheckpoint struct {
 	ArtifactDigest   []byte
 	SourcePart       string
 	StrongEtag       pgtype.Text
+	LastModified     pgtype.Timestamptz
 }
 
 type AtlasEtlDataset struct {
@@ -88,6 +89,15 @@ type AtlasEtlPublicationRelation struct {
 	AllowViewExpansion bool
 }
 
+type AtlasEtlResourceCache struct {
+	ResourceDigest []byte
+	ArtifactDigest []byte
+	DraftState     pgtype.Text
+	StrongEtag     pgtype.Text
+	LastModified   pgtype.Timestamptz
+	AcquiredAt     pgtype.Timestamptz
+}
+
 type AtlasEtlSource struct {
 	ID               int64
 	DatasetID        int64
@@ -106,6 +116,14 @@ type AtlasEtlSourceCheckBatch struct {
 	Status      string
 	Total       int32
 	JobID       pgtype.Int8
+}
+
+type AtlasEtlSourceCheckProbe struct {
+	BatchID         int64
+	ResourceDigest  []byte
+	StrongEtag      string
+	LastModified    pgtype.Timestamptz
+	FailureCategory string
 }
 
 type AtlasEtlSourceCheckSchedule struct {
