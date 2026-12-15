@@ -94,14 +94,24 @@ SELECT DISTINCT ON (d.publication_schema, d.publication_table, e.state, e.federa
        s.progress_done, s.progress_total, p.row_count,
        COALESCE(f.failure_category, e.failure_category) AS failure_category,
        COALESCE(e.started_at, e.created_at)::timestamptz AS started_at,
-       e.finished_at, c.strong_etag AS source_version
+       e.finished_at, COALESCE(c.source_version, '')::text AS source_version
 FROM atlas_etl.executions e
 JOIN atlas_etl.datasets d ON d.id=e.dataset_id
 LEFT JOIN atlas_etl.publications p ON p.execution_id=e.id
-LEFT JOIN atlas_etl.artifact_checkpoints c ON c.execution_id=p.execution_id
-    AND e.status='succeeded' AND c.source_part=''
-    AND (SELECT count(*) FROM atlas_etl.execution_sources es WHERE es.execution_id=e.id)=1
-    AND (SELECT count(*) FROM atlas_etl.artifact_checkpoints ac WHERE ac.execution_id=e.id)=1
+-- Preserve the installed file order. Services have an empty position,
+-- shares have no version and are excluded from the list.
+LEFT JOIN LATERAL (
+    SELECT string_agg(COALESCE(ac.strong_etag,
+            to_char(ac.last_modified AT TIME ZONE 'UTC','Dy, DD Mon YYYY HH24:MI:SS "GMT"'), ''),
+            '; ' ORDER BY es.ordinal) AS source_version
+    FROM atlas_etl.execution_sources es
+    JOIN atlas_etl.source_revisions r ON r.id=es.source_revision_id
+    LEFT JOIN atlas_etl.artifact_checkpoints ac
+        ON ac.execution_id=es.execution_id AND ac.source_revision_id=es.source_revision_id
+        AND ac.source_part='' AND r.configuration->>'adapter'='http'
+    WHERE es.execution_id=p.execution_id AND r.configuration->>'adapter'<>'goanywhere'
+    HAVING count(ac.strong_etag) + count(ac.last_modified) > 0
+) c ON e.status='succeeded'
 LEFT JOIN LATERAL (
     SELECT stage, output, progress_done, progress_total FROM atlas_etl.stage_runs
     WHERE execution_id=e.id AND attempt=e.owner_attempt AND status='running'

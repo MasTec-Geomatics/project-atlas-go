@@ -69,7 +69,7 @@ func (q *Queries) FinishStage(ctx context.Context, arg FinishStageParams) error 
 }
 
 const getCheckpoint = `-- name: GetCheckpoint :one
-SELECT a.digest, a.size_bytes, c.strong_etag
+SELECT a.digest, a.size_bytes, c.strong_etag, c.last_modified
 FROM atlas_etl.artifact_checkpoints c JOIN atlas_etl.artifacts a ON a.digest = c.artifact_digest
 WHERE c.execution_id = $1 AND c.source_revision_id = $2 AND c.source_part = $3
 `
@@ -81,15 +81,21 @@ type GetCheckpointParams struct {
 }
 
 type GetCheckpointRow struct {
-	Digest     []byte
-	SizeBytes  int64
-	StrongEtag pgtype.Text
+	Digest       []byte
+	SizeBytes    int64
+	StrongEtag   pgtype.Text
+	LastModified pgtype.Timestamptz
 }
 
 func (q *Queries) GetCheckpoint(ctx context.Context, arg GetCheckpointParams) (GetCheckpointRow, error) {
 	row := q.db.QueryRow(ctx, getCheckpoint, arg.ExecutionID, arg.SourceRevisionID, arg.SourcePart)
 	var i GetCheckpointRow
-	err := row.Scan(&i.Digest, &i.SizeBytes, &i.StrongEtag)
+	err := row.Scan(
+		&i.Digest,
+		&i.SizeBytes,
+		&i.StrongEtag,
+		&i.LastModified,
+	)
 	return i, err
 }
 
@@ -102,6 +108,57 @@ func (q *Queries) InspectionProvider(ctx context.Context, id int64) ([]byte, err
 	var request_policy []byte
 	err := row.Scan(&request_policy)
 	return request_policy, err
+}
+
+const invalidateCheckpoint = `-- name: InvalidateCheckpoint :exec
+DELETE FROM atlas_etl.artifact_checkpoints
+WHERE execution_id = $1 AND source_revision_id = $2 AND source_part = $3 AND artifact_digest = $4
+`
+
+type InvalidateCheckpointParams struct {
+	ExecutionID      int64
+	SourceRevisionID int64
+	SourcePart       string
+	ArtifactDigest   []byte
+}
+
+func (q *Queries) InvalidateCheckpoint(ctx context.Context, arg InvalidateCheckpointParams) error {
+	_, err := q.db.Exec(ctx, invalidateCheckpoint,
+		arg.ExecutionID,
+		arg.SourceRevisionID,
+		arg.SourcePart,
+		arg.ArtifactDigest,
+	)
+	return err
+}
+
+const invalidateHTTPCache = `-- name: InvalidateHTTPCache :exec
+DELETE FROM atlas_etl.http_artifact_cache WHERE source_revision_id = $1 AND endpoint_digest = $2 AND artifact_digest = $3
+`
+
+type InvalidateHTTPCacheParams struct {
+	SourceRevisionID int64
+	EndpointDigest   []byte
+	ArtifactDigest   []byte
+}
+
+func (q *Queries) InvalidateHTTPCache(ctx context.Context, arg InvalidateHTTPCacheParams) error {
+	_, err := q.db.Exec(ctx, invalidateHTTPCache, arg.SourceRevisionID, arg.EndpointDigest, arg.ArtifactDigest)
+	return err
+}
+
+const invalidateResource = `-- name: InvalidateResource :exec
+DELETE FROM atlas_etl.resource_cache WHERE resource_digest = $1 AND artifact_digest = $2
+`
+
+type InvalidateResourceParams struct {
+	ResourceDigest []byte
+	ArtifactDigest []byte
+}
+
+func (q *Queries) InvalidateResource(ctx context.Context, arg InvalidateResourceParams) error {
+	_, err := q.db.Exec(ctx, invalidateResource, arg.ResourceDigest, arg.ArtifactDigest)
+	return err
 }
 
 const providerDelay = `-- name: ProviderDelay :one
@@ -146,6 +203,73 @@ func (q *Queries) ReadHTTPCache(ctx context.Context, arg ReadHTTPCacheParams) (R
 	return i, err
 }
 
+const readResource = `-- name: ReadResource :one
+SELECT a.digest, a.size_bytes, c.strong_etag, c.last_modified, c.draft_state,
+       EXISTS(SELECT 1 FROM atlas_etl.executions e
+              WHERE e.id = $1 AND e.created_at <= c.acquired_at) AS pending
+FROM atlas_etl.resource_cache c JOIN atlas_etl.artifacts a ON a.digest = c.artifact_digest
+WHERE c.resource_digest = $2
+`
+
+type ReadResourceParams struct {
+	ExecutionID    int64
+	ResourceDigest []byte
+}
+
+type ReadResourceRow struct {
+	Digest       []byte
+	SizeBytes    int64
+	StrongEtag   pgtype.Text
+	LastModified pgtype.Timestamptz
+	DraftState   pgtype.Text
+	Pending      bool
+}
+
+func (q *Queries) ReadResource(ctx context.Context, arg ReadResourceParams) (ReadResourceRow, error) {
+	row := q.db.QueryRow(ctx, readResource, arg.ExecutionID, arg.ResourceDigest)
+	var i ReadResourceRow
+	err := row.Scan(
+		&i.Digest,
+		&i.SizeBytes,
+		&i.StrongEtag,
+		&i.LastModified,
+		&i.DraftState,
+		&i.Pending,
+	)
+	return i, err
+}
+
+const recoveryArtifacts = `-- name: RecoveryArtifacts :many
+SELECT DISTINCT c.artifact_digest FROM atlas_etl.artifact_checkpoints c
+JOIN atlas_etl.executions e ON e.id = c.execution_id
+WHERE e.status IN ('queued', 'running', 'reconciling')
+UNION
+SELECT DISTINCT s.artifact_digest FROM atlas_etl.stage_artifacts s
+JOIN atlas_etl.stage_runs r ON r.id = s.stage_run_id
+JOIN atlas_etl.executions e ON e.id = r.execution_id
+WHERE e.status IN ('queued', 'running', 'reconciling')
+`
+
+func (q *Queries) RecoveryArtifacts(ctx context.Context) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, recoveryArtifacts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var artifact_digest []byte
+		if err := rows.Scan(&artifact_digest); err != nil {
+			return nil, err
+		}
+		items = append(items, artifact_digest)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const registerArtifact = `-- name: RegisterArtifact :exec
 INSERT INTO atlas_etl.artifacts (digest, size_bytes, manifest) VALUES ($1, $2, $3)
 ON CONFLICT (digest) DO NOTHING
@@ -163,9 +287,9 @@ func (q *Queries) RegisterArtifact(ctx context.Context, arg RegisterArtifactPara
 }
 
 const saveCheckpoint = `-- name: SaveCheckpoint :exec
-INSERT INTO atlas_etl.artifact_checkpoints (execution_id, source_revision_id, artifact_digest, source_part, strong_etag) VALUES ($1, $2, $3, $4, $5)
+INSERT INTO atlas_etl.artifact_checkpoints (execution_id, source_revision_id, artifact_digest, source_part, strong_etag, last_modified) VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (execution_id, source_revision_id, source_part) DO UPDATE
-SET artifact_digest = EXCLUDED.artifact_digest, strong_etag = EXCLUDED.strong_etag
+SET artifact_digest = EXCLUDED.artifact_digest, strong_etag = EXCLUDED.strong_etag, last_modified = EXCLUDED.last_modified
 `
 
 type SaveCheckpointParams struct {
@@ -174,6 +298,7 @@ type SaveCheckpointParams struct {
 	ArtifactDigest   []byte
 	SourcePart       string
 	StrongEtag       pgtype.Text
+	LastModified     pgtype.Timestamptz
 }
 
 func (q *Queries) SaveCheckpoint(ctx context.Context, arg SaveCheckpointParams) error {
@@ -183,6 +308,35 @@ func (q *Queries) SaveCheckpoint(ctx context.Context, arg SaveCheckpointParams) 
 		arg.ArtifactDigest,
 		arg.SourcePart,
 		arg.StrongEtag,
+		arg.LastModified,
+	)
+	return err
+}
+
+const saveResource = `-- name: SaveResource :exec
+INSERT INTO atlas_etl.resource_cache(resource_digest, artifact_digest, draft_state, strong_etag, last_modified)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (resource_digest) DO UPDATE SET
+    artifact_digest = EXCLUDED.artifact_digest, draft_state = EXCLUDED.draft_state,
+    strong_etag = EXCLUDED.strong_etag, last_modified = EXCLUDED.last_modified,
+    acquired_at = clock_timestamp()
+`
+
+type SaveResourceParams struct {
+	ResourceDigest []byte
+	ArtifactDigest []byte
+	DraftState     pgtype.Text
+	StrongEtag     pgtype.Text
+	LastModified   pgtype.Timestamptz
+}
+
+func (q *Queries) SaveResource(ctx context.Context, arg SaveResourceParams) error {
+	_, err := q.db.Exec(ctx, saveResource,
+		arg.ResourceDigest,
+		arg.ArtifactDigest,
+		arg.DraftState,
+		arg.StrongEtag,
+		arg.LastModified,
 	)
 	return err
 }

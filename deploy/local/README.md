@@ -107,3 +107,9 @@ For cooldown recovery, distinguish a provider response with a confirmed Retry-Af
 In development, open [API reference](http://localhost:18000/docs) to search generated operations and schemas. The examples illustrate streamed progress. The page reads only the local OpenAPI document at `/openapi.json` and does not submit requests on your behalf.
 
 The worker reports the database-wide queued and running gauges and cumulative outcomes through OTLP. In Grafana, use `atlas_loads_queued`, `atlas_loads_running` and `atlas_loads_outcomes_total` grouped by `status`. Reconciling loads count as running. Use the maximum across workers sharing a database because they observe the same executions. The collector replaces the Python metrics scrape under ADR 0023. No public metrics endpoint is added.
+
+### Shared download cache
+
+Set `ATLAS_ARTIFACT_RETENTION_SECONDS` (default 604800) and `ATLAS_ARTIFACT_CACHE_BYTES` (default 68719476736) through Doppler to override the development template. The worker prunes the oldest eligible content on its reconciliation cycle. The capacity target is soft while workers hold shared leases or active recovery checkpoints require the bytes. Keep the existing per-download limit and size the disk for concurrent jobs as well. Stop old workers before enabling cleanup on their volume. Every consumer must use the same Linux volume with working advisory file locks. Do not use this cache as an archival store.
+
+Successful direct-file checks can supply later loads with verified bytes for the same provider, host policy, state and URL after strong ETag revalidation. Service samples and share sessions are temporary. Coalescing unversioned downloads only applies to already submitted work. A timestamp supports version comparisons but cannot authorize artifact reuse on its own.

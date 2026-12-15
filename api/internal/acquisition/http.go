@@ -207,7 +207,11 @@ func (h *HTTP) acquireOnce(ctx context.Context, rawURL string, store *artifact.S
 	if err != nil {
 		return Result{}, classify(ctx, err)
 	}
-	return Result{Artifact: file, ETag: resourceETag(resp), LastModified: resp.Header.Get("Last-Modified")}, nil
+	result = Result{Artifact: file, ETag: resourceETag(resp)}
+	if modified := resourceModified(resp); !modified.IsZero() {
+		result.LastModified = modified.UTC().Format(http.TimeFormat)
+	}
+	return result, nil
 }
 
 func (h *HTTP) download(source io.Reader, total int64) io.Reader {

@@ -10,14 +10,15 @@ import (
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/acquisition"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/inspection"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/pipeline/pipelinedb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/spatial"
 )
 
-// Inspect never enters publication or the revision cache. Draft artifacts and
-// extracted files live only until the worker completes or cancels this job.
+// Inspect keeps only complete, strongly versioned HTTP files eligible for reuse.
+// Service samples and share sessions never become a standing load cache.
 func (p *Pipeline) Inspect(ctx context.Context, request inspection.Request, progress inspection.Progress) (inspection.Result, error) {
 	config, err := request.Config.ResolveInspection(request.State)
 	if err != nil {
@@ -54,15 +55,39 @@ func (p *Pipeline) Inspect(ctx context.Context, request inspection.Request, prog
 	if config.Adapter == registry.WFS || config.Adapter == registry.ArcGIS {
 		limit = min(limit, p.limits.ArcGIS.MaxPageBytes)
 	}
-	store, err := artifact.New(filepath.Join(dir, "download"), limit)
-	if err != nil {
-		return inspection.Result{}, err
+	item := source{provider: request.ProviderID, hosts: policy.AllowedHosts, config: config}
+	store := p.store
+	var download acquired
+	if config.Adapter == registry.DirectHTTP {
+		lease, err := p.leaseResource(ctx, item)
+		if err != nil {
+			return inspection.Result{}, err
+		}
+		defer lease.close()
+		var hit bool
+		download, hit, err = p.reuseResource(ctx, pipelinedb.New(p.pool), execution.Run{State: request.State}, item, client.CheckVersion)
+		if err != nil {
+			return inspection.Result{}, err
+		}
+		if !hit {
+			result, err := client.Acquire(ctx, config.Endpoint, store)
+			if err != nil {
+				return inspection.Result{}, err
+			}
+			download = directResult(result)
+		}
+	} else {
+		store, err = artifact.New(filepath.Join(dir, "download"), limit)
+		if err != nil {
+			return inspection.Result{}, err
+		}
+		defer func() { _ = store.Close() }()
+		download.Artifact, err = client.AcquireSample(ctx, config.Retrieval, p.limits.ArcGIS.MaxPageBytes, store)
+		if err != nil {
+			return inspection.Result{}, err
+		}
 	}
-	defer func() { _ = store.Close() }()
-	sample, err := client.AcquireSample(ctx, config.Retrieval, p.limits.ArcGIS.MaxPageBytes, store)
-	if err != nil {
-		return inspection.Result{}, err
-	}
+	sample := download.Artifact
 	if progress != nil {
 		progress("downloading", sample.Size, sample.Size)
 	}
@@ -71,6 +96,11 @@ func (p *Pipeline) Inspect(ctx context.Context, request inspection.Request, prog
 		return inspection.Result{}, err
 	}
 	defer func() { _ = file.Close() }()
+	if config.Adapter == registry.DirectHTTP {
+		if err := validateEnvelope(file, config.Endpoint); err != nil {
+			return inspection.Result{}, err
+		}
+	}
 	dataset := filepath.Join(dir, "dataset")
 	if err := os.Mkdir(dataset, 0o700); err != nil {
 		return inspection.Result{}, err
@@ -96,6 +126,9 @@ func (p *Pipeline) Inspect(ctx context.Context, request inspection.Request, prog
 		}
 		result.Format = "WFS"
 		result.Layers[0].Name = config.Layer
+	}
+	if err := p.saveDraft(ctx, item, request.State, download); err != nil {
+		return inspection.Result{}, err
 	}
 	return result, nil
 }

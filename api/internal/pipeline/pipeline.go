@@ -33,13 +33,15 @@ import (
 )
 
 type Limits struct {
-	WorkDir      string
-	OGRBinary    string
-	ExtractBytes int64
-	FeatureBytes int64
-	ArchiveFiles int
-	ArcGIS       acquisition.ArcGISPolicy
-	HTTP         acquisition.Policy
+	ArtifactRetention  time.Duration
+	ArtifactCacheBytes int64
+	WorkDir            string
+	OGRBinary          string
+	ExtractBytes       int64
+	FeatureBytes       int64
+	ArchiveFiles       int
+	ArcGIS             acquisition.ArcGISPolicy
+	HTTP               acquisition.Policy
 }
 
 type Pipeline struct {
@@ -112,8 +114,10 @@ type metadata map[string]any
 
 type acquired struct {
 	artifact.Artifact
-	empty bool
-	etag  string
+	empty    bool
+	etag     string
+	modified time.Time
+	fresh    bool
 }
 
 func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Publish, error) {
@@ -240,6 +244,11 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 }
 
 func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item source) error {
+	lease, err := p.leaseResource(ctx, item)
+	if err != nil {
+		return err
+	}
+	defer lease.close()
 	q := pipelinedb.New(p.pool)
 	download, err := stage(ctx, p, q, run, item, "extract", func(ctx context.Context, progress *stageProgress) (acquired, metadata, error) {
 		file, reused, err := p.extract(ctx, q, run, item, progress.bytes)
@@ -254,8 +263,13 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 	if download.empty {
 		return nil
 	}
+	if !download.fresh {
+		// A prior consumer validated these bytes. Allow other states to
+		// transform concurrently while this reader pins the volume.
+		lease.releaseTransfer()
+	}
 	file, err := stage(ctx, p, q, run, item, "persist", func(ctx context.Context, _ *stageProgress) (*os.File, metadata, error) {
-		file, err := p.persist(ctx, run, item, download)
+		file, err := p.store.OpenVerified(ctx, download.Artifact)
 		return file, metadata{"digest": hex.EncodeToString(download.Digest[:]), "size_bytes": download.Size}, err
 	})
 	if err != nil {
@@ -268,6 +282,11 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	transformed, err := stage(ctx, p, q, run, item, "transform", func(ctx context.Context, progress *stageProgress) (*os.File, metadata, error) {
+		if item.config.Adapter == registry.DirectHTTP {
+			if err := validateEnvelope(file, item.config.Endpoint); err != nil {
+				return nil, nil, err
+			}
+		}
 		output, err := p.transform(ctx, dir, file, download.Size, item.config, progress, item.extent)
 		if item.optionalLayer && errors.Is(err, errMissingShareLayer) {
 			return nil, metadata{"skipped": "missing_optional_layer"}, nil
@@ -275,20 +294,24 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 		return output, nil, err
 	})
 	if err != nil {
+		if !download.fresh && ctx.Err() == nil {
+			return errors.Join(err, p.invalidate(ctx, run, item, download))
+		}
 		return err
 	}
 	if transformed == nil {
 		return errMissingShareLayer
 	}
 	defer func() { _ = transformed.Close() }()
-	if item.config.Adapter == registry.GoAnywhere {
-		_, err = stage(ctx, p, q, run, item, "record", func(ctx context.Context, _ *stageProgress) (struct{}, metadata, error) {
-			return struct{}{}, metadata{"operation": "artifact_checkpoint"}, p.saveCheckpoint(ctx, run, item, download)
-		})
-		if err != nil {
-			return err
-		}
+	// Complete extraction, member validation and GDAL reading before making
+	// any input eligible for replay or sharing.
+	_, err = stage(ctx, p, q, run, item, "record", func(ctx context.Context, _ *stageProgress) (struct{}, metadata, error) {
+		return struct{}{}, metadata{"operation": "artifact_checkpoint"}, p.saveCheckpoint(ctx, run, item, download)
+	})
+	if err != nil {
+		return err
 	}
+	lease.releaseTransfer()
 	_, err = stage(ctx, p, q, run, item, "stage", func(ctx context.Context, progress *stageProgress) (int64, metadata, error) {
 		var partitionScope int64
 		if item.bounds != nil {
@@ -317,9 +340,9 @@ func (p *Pipeline) extract(ctx context.Context, q *pipelinedb.Queries, run execu
 		result := artifact.Artifact{Digest: [32]byte(checkpoint.Digest), Size: checkpoint.SizeBytes}
 		file, err := p.store.OpenVerified(ctx, result)
 		if err == nil {
-			return acquired{Artifact: result, etag: checkpoint.StrongEtag.String}, true, file.Close()
+			return acquired{Artifact: result, etag: checkpoint.StrongEtag.String, modified: checkpoint.LastModified.Time}, true, file.Close()
 		}
-		if !errors.Is(err, os.ErrNotExist) {
+		if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, artifact.ErrCorrupt) {
 			return acquired{}, false, err
 		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -333,6 +356,11 @@ func (p *Pipeline) extract(ctx context.Context, q *pipelinedb.Queries, run execu
 	client = client.WithPermit(p.ProviderPermit(item.provider, item.minSpacing))
 	client.Progress = report
 	defer client.Close()
+	if item.shareable() {
+		if result, hit, err := p.reuseResource(ctx, q, run, item, client.CheckVersion); err != nil || hit {
+			return result, hit, err
+		}
+	}
 	switch item.config.Adapter {
 	case registry.ArcGIS:
 		policy := p.limits.ArcGIS
@@ -340,7 +368,7 @@ func (p *Pipeline) extract(ctx context.Context, q *pipelinedb.Queries, run execu
 			policy.PageSize = item.config.PageSize
 		}
 		result, err := client.AcquireArcGIS(ctx, item.config.Endpoint, policy, p.store)
-		return acquired{Artifact: result.Artifact}, false, err
+		return acquired{Artifact: result.Artifact, fresh: true}, false, err
 	case registry.WFS:
 		result, err := client.AcquireWFS(ctx, item.config.Endpoint, acquisition.WFSRequest{
 			Version: "1.1.0", Layer: item.config.Layer, BoundingBox: *item.bounds, MaxFeatures: p.limits.ArcGIS.MaxFeatures, ShorthandBBox: item.wfsShorthandBBox,
@@ -349,16 +377,13 @@ func (p *Pipeline) extract(ctx context.Context, q *pipelinedb.Queries, run execu
 		if errors.As(err, &failure) && failure.Kind == acquisition.EmptyCoverage {
 			return acquired{empty: true}, false, nil
 		}
-		return acquired{Artifact: result}, false, err
+		return acquired{Artifact: result, fresh: true}, false, err
 	case registry.GoAnywhere:
 		result, err := client.AcquireShare(ctx, item.config.Endpoint, item.config.ArchiveMember, p.store)
-		return acquired{Artifact: result.Artifact}, false, err
+		return acquired{Artifact: result.Artifact, fresh: true}, false, err
 	default:
-		if cached, ok := p.reuseHTTP(ctx, q, client.CheckVersion, item); ok {
-			return cached, true, nil
-		}
 		result, err := client.Acquire(ctx, item.config.Endpoint, p.store)
-		return acquired{Artifact: result.Artifact, etag: result.ETag}, false, err
+		return directResult(result), false, err
 	}
 }
 
@@ -369,7 +394,7 @@ func (p *Pipeline) reuseHTTP(ctx context.Context, q *pipelinedb.Queries, check f
 		return acquired{}, false
 	}
 	version, err := check(ctx, item.config.Endpoint, cache.StrongEtag)
-	if err != nil || version.Change != "unchanged" {
+	if err != nil || version.Change != "unchanged" || version.ETag != cache.StrongEtag {
 		return acquired{}, false
 	}
 	result := artifact.Artifact{Digest: [32]byte(cache.Digest), Size: cache.SizeBytes}
@@ -377,24 +402,7 @@ func (p *Pipeline) reuseHTTP(ctx context.Context, q *pipelinedb.Queries, check f
 	if err != nil || file.Close() != nil {
 		return acquired{}, false
 	}
-	return acquired{Artifact: result, etag: version.ETag}, true
-}
-
-func (p *Pipeline) persist(ctx context.Context, run execution.Run, item source, result acquired) (*os.File, error) {
-	file, err := p.store.OpenVerified(ctx, result.Artifact)
-	if err != nil {
-		return nil, err
-	}
-	// A share can return a login page or an unrelated payload with HTTP 200.
-	// Do not make it resumable until GDAL has read the selected dataset.
-	if item.config.Adapter == registry.GoAnywhere {
-		return file, nil
-	}
-	if err := p.saveCheckpoint(ctx, run, item, result); err != nil {
-		_ = file.Close()
-		return nil, err
-	}
-	return file, nil
+	return acquired{Artifact: result, etag: version.ETag, modified: version.LastModified}, true
 }
 
 func (p *Pipeline) saveCheckpoint(ctx context.Context, run execution.Run, item source, result acquired) error {
@@ -408,15 +416,16 @@ func (p *Pipeline) saveCheckpoint(ctx context.Context, run execution.Run, item s
 	if _, err := spatialdb.New(tx).LockStagingOwner(ctx, spatialdb.LockStagingOwnerParams{ID: run.ID, OwnerAttempt: run.Attempt}); err != nil {
 		return err
 	}
-	manifest, err := json.Marshal(metadata{"sha256": hex.EncodeToString(result.Digest[:]), "size": result.Size})
-	if err != nil {
+	if err := registerArtifact(ctx, q, result); err != nil {
 		return err
 	}
-	if err := q.RegisterArtifact(ctx, pipelinedb.RegisterArtifactParams{Digest: result.Digest[:], SizeBytes: result.Size, Manifest: manifest}); err != nil {
-		return err
+	if result.fresh && item.shareable() {
+		if err := saveResource(ctx, q, item, "", result); err != nil {
+			return err
+		}
 	}
 	if err := q.SaveCheckpoint(ctx, pipelinedb.SaveCheckpointParams{
-		ExecutionID: run.ID, SourceRevisionID: item.revision, ArtifactDigest: result.Digest[:], SourcePart: item.part, StrongEtag: pgtype.Text{String: result.etag, Valid: result.etag != ""},
+		ExecutionID: run.ID, SourceRevisionID: item.revision, ArtifactDigest: result.Digest[:], SourcePart: item.part, StrongEtag: pgtype.Text{String: result.etag, Valid: result.etag != ""}, LastModified: pgtype.Timestamptz{Time: result.modified, Valid: !result.modified.IsZero()},
 	}); err != nil {
 		return err
 	}

@@ -54,6 +54,14 @@ func run() (result error) {
 	if err != nil {
 		return err
 	}
+	retention, err := positiveEnv("ATLAS_ARTIFACT_RETENTION_SECONDS", 604800)
+	if err != nil || retention > int64((1<<63-1)/time.Second) {
+		return errors.New("invalid artifact retention period")
+	}
+	cacheBytes, err := positiveEnv("ATLAS_ARTIFACT_CACHE_BYTES", 64<<30)
+	if err != nil {
+		return err
+	}
 	extractLimit, err := positiveEnv("ATLAS_MAX_EXTRACT_BYTES", 32<<30)
 	if err != nil {
 		return err
@@ -76,6 +84,7 @@ func run() (result error) {
 	}
 	defer func() { result = errors.Join(result, files.Close()) }()
 	processor, err := pipeline.New(ctx, pool, files, logger, pipeline.Limits{
+		ArtifactRetention: time.Duration(retention) * time.Second, ArtifactCacheBytes: cacheBytes,
 		WorkDir: getenv("ATLAS_WORK_DIR", "/tmp/atlas-work"), OGRBinary: getenv("ATLAS_OGR_BINARY", "/usr/bin/ogr2ogr"),
 		ExtractBytes: extractLimit, FeatureBytes: featureLimit, ArchiveFiles: 10000,
 		ArcGIS: acquisition.ArcGISPolicy{PageSize: 100, MaxFeatures: 1_000_000, MaxPageBytes: 64 << 20},
@@ -125,7 +134,7 @@ func run() (result error) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		reconcile(ctx, store, checks, checkInterval, logger)
+		reconcile(ctx, store, processor, checks, checkInterval, logger)
 	}()
 	<-ctx.Done()
 	<-done
@@ -200,7 +209,7 @@ func positiveEnv(name string, fallback int64) (int64, error) {
 	return n, nil
 }
 
-func reconcile(ctx context.Context, store *execution.Store, checks *monitor.Checks, checkInterval time.Duration, logger *slog.Logger) {
+func reconcile(ctx context.Context, store *execution.Store, processor *pipeline.Pipeline, checks *monitor.Checks, checkInterval time.Duration, logger *slog.Logger) {
 	interval := time.NewTicker(30 * time.Second)
 	defer interval.Stop()
 	for {
@@ -214,6 +223,7 @@ func reconcile(ctx context.Context, store *execution.Store, checks *monitor.Chec
 			logger.WarnContext(ctx, "schedule_source_checks_failed", "cause", database.FailureKind(err))
 		}
 		stop()
+		processor.Prune(ctx)
 		select {
 		case <-ctx.Done():
 			return

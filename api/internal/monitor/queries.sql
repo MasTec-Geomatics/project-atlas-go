@@ -28,7 +28,7 @@ JOIN atlas_etl.datasets d ON d.id=e.dataset_id
 ORDER BY e.dataset_id,e.state,p.published_at DESC,e.id DESC;
 
 -- name: InstalledValidator :one
-SELECT strong_etag FROM atlas_etl.artifact_checkpoints
+SELECT strong_etag, last_modified FROM atlas_etl.artifact_checkpoints
 WHERE execution_id=$1 AND source_revision_id=$2 AND source_part='';
 
 -- name: RecordObservation :exec
@@ -93,3 +93,13 @@ WHERE o.version_state IN ('changed','unchanged')
   AND o.availability = 'available' AND o.failure_category IS NULL
 ORDER BY e.dataset_id, e.state, e.federal_only,
          p.published_at DESC, e.id DESC, o.checked_at DESC, o.id DESC;
+
+-- name: BatchProbe :one
+SELECT strong_etag, last_modified, failure_category
+FROM atlas_etl.source_check_probes WHERE batch_id=$1 AND resource_digest=$2;
+
+-- name: SaveBatchProbe :exec
+INSERT INTO atlas_etl.source_check_probes
+    (batch_id, resource_digest, strong_etag, last_modified, failure_category)
+VALUES ($1,$2,$3,$4,$5)
+ON CONFLICT (batch_id, resource_digest) DO NOTHING;

@@ -96,6 +96,29 @@ func (q *Queries) BatchEvents(ctx context.Context, arg BatchEventsParams) ([]Bat
 	return items, nil
 }
 
+const batchProbe = `-- name: BatchProbe :one
+SELECT strong_etag, last_modified, failure_category
+FROM atlas_etl.source_check_probes WHERE batch_id=$1 AND resource_digest=$2
+`
+
+type BatchProbeParams struct {
+	BatchID        int64
+	ResourceDigest []byte
+}
+
+type BatchProbeRow struct {
+	StrongEtag      string
+	LastModified    pgtype.Timestamptz
+	FailureCategory string
+}
+
+func (q *Queries) BatchProbe(ctx context.Context, arg BatchProbeParams) (BatchProbeRow, error) {
+	row := q.db.QueryRow(ctx, batchProbe, arg.BatchID, arg.ResourceDigest)
+	var i BatchProbeRow
+	err := row.Scan(&i.StrongEtag, &i.LastModified, &i.FailureCategory)
+	return i, err
+}
+
 const checkBatch = `-- name: CheckBatch :one
 SELECT id, status, total, job_id FROM atlas_etl.source_check_batches WHERE id=$1
 `
@@ -204,7 +227,7 @@ func (q *Queries) InstalledExecutions(ctx context.Context) ([]InstalledExecution
 }
 
 const installedValidator = `-- name: InstalledValidator :one
-SELECT strong_etag FROM atlas_etl.artifact_checkpoints
+SELECT strong_etag, last_modified FROM atlas_etl.artifact_checkpoints
 WHERE execution_id=$1 AND source_revision_id=$2 AND source_part=''
 `
 
@@ -213,11 +236,16 @@ type InstalledValidatorParams struct {
 	SourceRevisionID int64
 }
 
-func (q *Queries) InstalledValidator(ctx context.Context, arg InstalledValidatorParams) (pgtype.Text, error) {
+type InstalledValidatorRow struct {
+	StrongEtag   pgtype.Text
+	LastModified pgtype.Timestamptz
+}
+
+func (q *Queries) InstalledValidator(ctx context.Context, arg InstalledValidatorParams) (InstalledValidatorRow, error) {
 	row := q.db.QueryRow(ctx, installedValidator, arg.ExecutionID, arg.SourceRevisionID)
-	var strong_etag pgtype.Text
-	err := row.Scan(&strong_etag)
-	return strong_etag, err
+	var i InstalledValidatorRow
+	err := row.Scan(&i.StrongEtag, &i.LastModified)
+	return i, err
 }
 
 const lastCompletedCheck = `-- name: LastCompletedCheck :one
@@ -351,6 +379,32 @@ func (q *Queries) RecordObservation(ctx context.Context, arg RecordObservationPa
 		arg.ExecutionID,
 		arg.Availability,
 		arg.VersionState,
+		arg.FailureCategory,
+	)
+	return err
+}
+
+const saveBatchProbe = `-- name: SaveBatchProbe :exec
+INSERT INTO atlas_etl.source_check_probes
+    (batch_id, resource_digest, strong_etag, last_modified, failure_category)
+VALUES ($1,$2,$3,$4,$5)
+ON CONFLICT (batch_id, resource_digest) DO NOTHING
+`
+
+type SaveBatchProbeParams struct {
+	BatchID         int64
+	ResourceDigest  []byte
+	StrongEtag      string
+	LastModified    pgtype.Timestamptz
+	FailureCategory string
+}
+
+func (q *Queries) SaveBatchProbe(ctx context.Context, arg SaveBatchProbeParams) error {
+	_, err := q.db.Exec(ctx, saveBatchProbe,
+		arg.BatchID,
+		arg.ResourceDigest,
+		arg.StrongEtag,
+		arg.LastModified,
 		arg.FailureCategory,
 	)
 	return err
