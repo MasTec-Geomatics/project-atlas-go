@@ -71,10 +71,11 @@ func (h *HTTP) probeHeaders(ctx context.Context, method, rawURL string) (version
 	if response.Header.Get("Content-Range") != "" {
 		return HTTPVersion{}, &Failure{Kind: InvalidResponse}
 	}
-	if method == http.MethodHead && response.Header.Get("ETag") == "" && response.Header.Get("Last-Modified") == "" {
+	version = HTTPVersion{ETag: resourceETag(response), LastModified: resourceModified(response)}
+	if method == http.MethodHead && version.ETag == "" && version.LastModified.IsZero() {
 		return HTTPVersion{}, &Failure{Kind: UnsupportedProbe}
 	}
-	return HTTPVersion{ETag: resourceETag(response), LastModified: resourceModified(response)}, nil
+	return version, nil
 }
 
 func resourceModified(response *http.Response) time.Time {

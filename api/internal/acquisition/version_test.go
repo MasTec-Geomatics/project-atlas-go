@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,8 +25,9 @@ func TestHTTPVersionCheckUsesStrongValidator(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
-				if request.Method != http.MethodHead {
-					t.Errorf("version check downloaded a body using %s", request.Method)
+				fallback := strings.HasPrefix(tc.tag, "W/") && request.Method == http.MethodGet
+				if request.Method != http.MethodHead && !fallback {
+					t.Errorf("unexpected version probe using %s", request.Method)
 				}
 				if tc.tag != "" {
 					w.Header().Set("ETag", tc.tag)
@@ -128,5 +130,36 @@ func TestUntrustedETagsCannotEnterVersionHistory(t *testing.T) {
 		if tag := resourceETag(response); tag != "" {
 			t.Fatal("invalid ETag accepted")
 		}
+	}
+}
+
+func TestProbeUsesParsedHeadValidators(t *testing.T) {
+	for _, tc := range []struct {
+		name, tag, date, want string
+		get                   bool
+	}{
+		{"invalid date", "", "invalid", "changed", true},
+		{"weak tag", `W/"old"`, "", "changed", true},
+		{"valid date", `W/"old"`, "Fri, 23 Feb 2024 15:25:36 GMT", "unknown", false},
+		{"strong tag", `"old"`, "invalid", "unchanged", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotGET atomic.Bool
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodHead {
+					w.Header().Set("ETag", tc.tag)
+					w.Header().Set("Last-Modified", tc.date)
+					return
+				}
+				gotGET.Store(true)
+				w.Header().Set("ETag", `"new"`)
+			}))
+			defer server.Close()
+			client := &HTTP{client: server.Client(), policy: Policy{Attempts: 1}, validate: func(string) error { return nil }}
+			v, err := client.CheckVersion(t.Context(), server.URL, `"old"`)
+			if err != nil || gotGET.Load() != tc.get || v.Change != tc.want {
+				t.Fatalf("GET=%v version=%+v err=%v", gotGET.Load(), v, err)
+			}
+		})
 	}
 }
