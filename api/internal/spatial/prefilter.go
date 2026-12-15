@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -20,7 +21,9 @@ func safeExtentFilter(ctx context.Context, binary, dataset, driver, layer string
 	default:
 		return false
 	}
-	args := []string{"-ro", "-json", "-so", "-nomd", "-nocount", "-noextent", "-if", driver, dataset}
+	// A spatial predicate drops null geometries before the staging validator
+	// sees them. Require a zero count, otherwise let staging see the full input.
+	args := []string{"-ro", "-json", "-al", "-so", "-nomd", "-noextent", "-where", "OGR_GEOMETRY IS NULL", "-if", driver, dataset}
 	if layer != "" {
 		args = append(args, layer)
 	}
@@ -41,6 +44,8 @@ func axisAlignedCRS(data []byte, driver, layer string, extent Extent) bool {
 		DriverShortName string
 		Layers          []struct {
 			Name           string
+			FeatureCount   *int64
+			Fields         []struct{ Name string }
 			GeometryFields []struct {
 				CoordinateSystem struct {
 					DataAxisToSRSAxisMapping []int
@@ -58,6 +63,14 @@ func axisAlignedCRS(data []byte, driver, layer string, extent Extent) bool {
 		return false
 	}
 	selected := info.Layers[0]
+	if selected.FeatureCount == nil || *selected.FeatureCount != 0 {
+		return false
+	}
+	for _, field := range selected.Fields {
+		if strings.EqualFold(field.Name, "OGR_GEOMETRY") {
+			return false
+		}
+	}
 	if (layer != "" && selected.Name != layer) || len(selected.GeometryFields) != 1 {
 		return false
 	}
