@@ -13,10 +13,11 @@ import (
 	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
 )
 
 func TestShareFollowsSessionAndExactFileSelection(t *testing.T) {
-	var invalid atomic.Bool
+	var invalid, inspecting atomic.Bool
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /link/fixture", func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "share_session", Value: "fixture", Path: "/"})
@@ -35,12 +36,16 @@ func TestShareFollowsSessionAndExactFileSelection(t *testing.T) {
 				t.Errorf("unexpected share listing form %v", r.Form)
 			}
 			_, _ = fmt.Fprint(w, `<?xml version="1.0"?><partial-response><changes>
-				<update id="fileList:fileTable"><![CDATA[<a onclick="send('fileTable:12:j_id_2f')">well201.zip</a>]]></update>
+				<update id="fileList:fileTable"><![CDATA[<a onclick="send('fileTable:12:j_id_2f')">well201.zip</a><a onclick="send('fileTable:14:download')">well001</a>]]></update>
 				<update id="javax.faces.ViewState:0"><![CDATA[second]]></update>
 				</changes></partial-response>`)
 			return
 		}
-		if r.Form.Get(viewState) != "second" || r.Form.Get("fileTable:12:j_id_2f") == "" {
+		row := "fileTable:12:j_id_2f"
+		if inspecting.Load() {
+			row = "fileTable:14:download"
+		}
+		if r.Form.Get(viewState) != "second" || r.Form.Get(row) == "" {
 			t.Errorf("download used the wrong row or stale view state: %v", r.Form)
 		}
 		if invalid.Load() {
@@ -70,10 +75,21 @@ func TestShareFollowsSessionAndExactFileSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = store.Close() }()
+	var downloaded int64
+	client.Progress = func(done, _ int64) { downloaded = done }
 	result, err := client.AcquireShare(context.Background(), provider.URL+"/link/fixture", "well201.zip", store)
 	if err != nil || result.Artifact.Size < 20 {
 		t.Fatalf("download from share failed: %+v %v", result, err)
 	}
+	if downloaded == 0 || downloaded != result.Artifact.Size {
+		t.Fatalf("downloaded %d bytes, artifact contains %d", downloaded, result.Artifact.Size)
+	}
+	inspecting.Store(true)
+	sample, err := client.AcquireSample(t.Context(), registry.Retrieval{Adapter: registry.GoAnywhere, Endpoint: provider.URL + "/link/fixture", ArchiveMember: "well{county}"}, 4096, store)
+	if err != nil || sample != result.Artifact {
+		t.Fatalf("extensionless ZIP sample %v, err %v", sample, err)
+	}
+	inspecting.Store(false)
 	releases := 0
 	limited := client.WithPermit(func(context.Context) (func(time.Duration) error, error) {
 		return func(time.Duration) error {
@@ -89,6 +105,11 @@ func TestShareFollowsSessionAndExactFileSelection(t *testing.T) {
 		t.Fatalf("lost release failure after %d requests: %v", releases, err)
 	}
 	invalid.Store(true)
+	inspecting.Store(true)
+	if _, err := client.AcquireSample(t.Context(), registry.Retrieval{Adapter: registry.GoAnywhere, Endpoint: provider.URL + "/link/fixture", ArchiveMember: "well{county}"}, 4096, store); err == nil {
+		t.Fatal("extensionless non-ZIP share accepted")
+	}
+	inspecting.Store(false)
 	if _, err := client.AcquireShare(t.Context(), provider.URL+"/link/fixture", "well201.zip", store); err == nil {
 		t.Fatal("non-ZIP provider error accepted")
 	}
@@ -108,6 +129,21 @@ func TestShareDefaultPort(t *testing.T) {
 		target, _ := url.Parse(tc.url)
 		if sameOrigin(origin, target) != tc.allowed {
 			t.Errorf("sameOrigin %s", tc.url)
+		}
+	}
+}
+
+func TestShareSampleMatchesFirstTemplateOnly(t *testing.T) {
+	page := []byte(`<partial-response><changes><update id="fileTable"><![CDATA[
+ <a onclick="send('fileTable:91:link')">road+201.zip</a>
+ <a onclick="send('fileTable:11:link')">road+001-bad.zip</a>
+ <a onclick="send('fileTable:12:link')">road+003.zip</a>
+ <a onclick="send('fileTable:13:link')">road+ABC</a>
+ ]]></update></changes></partial-response>`)
+	for _, tc := range []struct{ member, want string }{{"road+{county}.zip", "fileTable:12:link"}, {"road+{county}", "fileTable:13:link"}, {"road+201.zip", "fileTable:91:link"}, {"road+{county}.csv", ""}, {"road+{county}Xzip", ""}} {
+		_, click, err := shareFileAction(page, "secret", tc.member)
+		if click != tc.want || (err == nil) != (tc.want != "") {
+			t.Errorf("sample %q selected %q, error %v", tc.member, click, err)
 		}
 	}
 }

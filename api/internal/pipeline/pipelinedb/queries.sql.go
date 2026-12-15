@@ -93,6 +93,17 @@ func (q *Queries) GetCheckpoint(ctx context.Context, arg GetCheckpointParams) (G
 	return i, err
 }
 
+const inspectionProvider = `-- name: InspectionProvider :one
+SELECT request_policy FROM atlas_etl.providers WHERE id = $1
+`
+
+func (q *Queries) InspectionProvider(ctx context.Context, id int64) ([]byte, error) {
+	row := q.db.QueryRow(ctx, inspectionProvider, id)
+	var request_policy []byte
+	err := row.Scan(&request_policy)
+	return request_policy, err
+}
+
 const providerDelay = `-- name: ProviderDelay :one
 SELECT b.request_pending,
        greatest(0, ceil(extract(epoch FROM b.next_request_at - clock_timestamp()) * 1000))::bigint AS millis
@@ -251,6 +262,37 @@ func (q *Queries) UpdateHTTPCache(ctx context.Context, arg UpdateHTTPCacheParams
 		arg.EndpointDigest,
 		arg.ArtifactDigest,
 		arg.StrongEtag,
+	)
+	return err
+}
+
+const updateStageProgress = `-- name: UpdateStageProgress :exec
+UPDATE atlas_etl.stage_runs AS s
+SET progress_done = $1, progress_total = $2,
+    output = jsonb_build_object('operation', $3::text)
+WHERE s.id = $4 AND s.status = 'running'
+  AND EXISTS (
+      SELECT 1 FROM atlas_etl.executions e
+      WHERE e.id = s.execution_id AND e.owner_attempt = s.attempt
+        AND e.status = 'running' AND e.cancel_requested_at IS NULL
+  )
+`
+
+type UpdateStageProgressParams struct {
+	ProgressDone  pgtype.Int8
+	ProgressTotal pgtype.Int8
+	Operation     string
+	ID            int64
+}
+
+// Transform includes both ZIP extraction and GDAL. Its transient operation
+// identifies the units of the counters until FinishStage writes the result.
+func (q *Queries) UpdateStageProgress(ctx context.Context, arg UpdateStageProgressParams) error {
+	_, err := q.db.Exec(ctx, updateStageProgress,
+		arg.ProgressDone,
+		arg.ProgressTotal,
+		arg.Operation,
+		arg.ID,
 	)
 	return err
 }

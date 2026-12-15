@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -61,9 +62,9 @@ func run() (result error) {
 	if err != nil {
 		return err
 	}
-	concurrency, err := positiveEnv("ATLAS_WORKER_CONCURRENCY", 1)
-	if err != nil || concurrency > 16 {
-		return errors.New("ATLAS_WORKER_CONCURRENCY must be between 1 and 16")
+	limits, err := loadLimits()
+	if err != nil {
+		return err
 	}
 	seconds, err := positiveEnv("ATLAS_LOAD_TIMEOUT_SECONDS", 21600)
 	if err != nil || seconds > 86400 {
@@ -103,7 +104,7 @@ func run() (result error) {
 		}
 		checkInterval = time.Duration(n) * time.Second
 	}
-	worker, err := execution.NewWorker(pool, logger, time.Duration(seconds)*time.Second, int(concurrency), processor.Prepare, registerChecks)
+	worker, err := execution.NewWorker(pool, logger, time.Duration(seconds)*time.Second, limits, processor.Prepare, registerChecks, checks.RegisterInspection(processor.Inspect))
 	if err != nil {
 		return err
 	}
@@ -136,6 +137,28 @@ func run() (result error) {
 		return errors.New("worker shutdown timed out")
 	}
 	return nil
+}
+
+func loadLimits() (execution.LoadLimits, error) {
+	var limits execution.LoadLimits
+	total, err := positiveEnv("ATLAS_WORKER_CONCURRENCY", 4)
+	if err != nil || total > 16 {
+		return limits, errors.New("ATLAS_WORKER_CONCURRENCY must be between 1 and 16")
+	}
+	heavy, err := positiveEnv("ATLAS_MAX_HEAVY_LOADS", 1)
+	if err != nil {
+		return limits, err
+	}
+	perHost, err := positiveEnv("ATLAS_LOADS_PER_HOST", 3)
+	if err != nil {
+		return limits, err
+	}
+	overrides := getenv("ATLAS_HOST_LOAD_LIMITS", `{}`)
+	if err := json.Unmarshal([]byte(overrides), &limits.HostLimits); err != nil || limits.HostLimits == nil {
+		return limits, errors.New("ATLAS_HOST_LOAD_LIMITS must be a JSON object of hostnames and limits")
+	}
+	limits.Total, limits.Heavy, limits.PerHost = int(total), int(heavy), int(perHost)
+	return limits, limits.Validate()
 }
 
 func openReference(ctx context.Context) (*pgxpool.Pool, error) {

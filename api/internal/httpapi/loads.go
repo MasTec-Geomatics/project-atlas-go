@@ -65,6 +65,8 @@ func (s server) ReferenceListLoads(w http.ResponseWriter, r *http.Request) {
 			item.Stage = optional("downloading")
 		case "transform":
 			item.Stage = optional("unzipping")
+		case "transforming":
+			item.Stage = optional("transforming")
 		case "stage", "validate":
 			item.Stage = optional("copying")
 		case "publish", "record":

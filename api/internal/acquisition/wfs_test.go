@@ -40,10 +40,15 @@ func TestWFSGMLVerifiesHitCount(t *testing.T) {
 			}
 			defer func() { _ = store.Close() }()
 			client := &HTTP{client: provider.Client(), policy: Policy{Attempts: 1}, validate: func(string) error { return nil }}
+			var downloaded int64
+			client.Progress = func(done, _ int64) { downloaded = done }
 			got, err := client.AcquireWFS(context.Background(), provider.URL+"?OUTPUTFORMAT=json&TYPENAME=other&keep=yes", WFSRequest{
 				Version: "1.1.0", Layer: "mapunitpoly", BoundingBox: [4]float64{-100, 28, -99, 29}, MaxFeatures: 10,
 			}, store)
 			if complete {
+				if downloaded == 0 || downloaded != got.Size {
+					t.Fatalf("downloaded %d bytes, artifact contains %d", downloaded, got.Size)
+				}
 				if err != nil || got.Size < 50 {
 					t.Fatalf("expected a verified GML artifact: %v %v", got, err)
 				}

@@ -73,7 +73,7 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = files.Close() }()
-	result, err := files.Persist(ctx, strings.NewReader(`{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"fixture"},"geometry":{"type":"Point","coordinates":[-97,31]}}]}`))
+	result, err := files.Persist(ctx, strings.NewReader(`{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"fixture"},"geometry":{"type":"Point","coordinates":[-99.5,28.5]}},{"type":"Feature","properties":{"name":"outside"},"geometry":{"type":"Point","coordinates":[-97,31]}}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,6 +290,66 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE atlas_etl.executions SET status='running',started_at=now(),owner_attempt=1 WHERE id=$1`, ids[0]); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("progress follows the live operation and stops at completion", func(t *testing.T) {
+		q := pipelinedb.New(pool)
+		run := execution.Run{ID: ids[0], Attempt: 1}
+		id, err := startStage(ctx, q, run, source{ordinal: 99}, "transform")
+		if err != nil {
+			t.Fatal(err)
+		}
+		progress := stageProgress{ctx: ctx, q: q, id: id, logger: logger}
+		check := func(stage string, done, total int64) {
+			t.Helper()
+			rows, err := executiondb.New(pool).RecentExecutions(ctx)
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("read progress: %v", err)
+			}
+			r := rows[0]
+			if r.CurrentStage != stage || r.ProgressDone.Valid != (done >= 0) || (done >= 0 && r.ProgressDone.Int64 != done) ||
+				r.ProgressTotal.Valid != (total >= 0) || (total >= 0 && r.ProgressTotal.Int64 != total) {
+				t.Fatalf("wanted %s %d/%d, got %+v", stage, done, total, r)
+			}
+		}
+		progress.bytes(20, -1)
+		check("transform", 20, -1)
+		progress.bytes(0, 200)
+		check("transform", 0, 200)
+		progress.bytes(200, 200)
+		check("transform", 200, 200)
+		progress.transforming(12345)
+		check("transforming", 12345, -1)
+		if err := q.FinishStage(ctx, pipelinedb.FinishStageParams{ID: id, Status: "succeeded"}); err != nil {
+			t.Fatal(err)
+		}
+		id, err = startStage(ctx, q, run, source{ordinal: 99}, "stage")
+		if err != nil {
+			t.Fatal(err)
+		}
+		progress.id = id
+		counter := progress.staging(1000)
+		check("stage", 0, 100)
+		progress.last = time.Time{}
+		if _, err := counter.Write(make([]byte, 120)); err != nil {
+			t.Fatal(err)
+		}
+		check("stage", 12, 100)
+		progress.last = time.Time{}
+		if _, err := counter.Write(make([]byte, 880)); err != nil {
+			t.Fatal(err)
+		}
+		check("stage", 99, 100)
+		progress.copying(100, 100)
+		check("stage", 100, 100)
+		if err := q.FinishStage(ctx, pipelinedb.FinishStageParams{ID: id, Status: "succeeded"}); err != nil {
+			t.Fatal(err)
+		}
+		progress.bytes(2, 2)
+		check("", -1, -1)
+		var done int64
+		if err := pool.QueryRow(ctx, "SELECT progress_done FROM atlas_etl.stage_runs WHERE id=$1", id).Scan(&done); err != nil || done != 100 {
+			t.Fatalf("late progress changed finished stage %d: %v", done, err)
+		}
+	})
 	expectFenced := func(attempt int32) {
 		t.Helper()
 		err := pipeline.saveCheckpoint(ctx, execution.Run{ID: ids[0], Attempt: attempt}, cachedSource, acquired{Artifact: result, etag: `"stale"`})
@@ -326,6 +386,10 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 		if err != nil || !recorded {
 			t.Fatalf("missing checkpoint failure history: %v", err)
 		}
+		rows, err := executiondb.New(pool).RecentExecutions(ctx)
+		if err != nil || len(rows) != 1 || rows[0].Status != "queued" || rows[0].FailureCategory.String != "record_failure" || rows[0].ProgressDone.Valid {
+			t.Fatalf("retry should retain the failed stage reason without live counters: %+v %v", rows, err)
+		}
 	})
 	for _, verdict := range []string{"unchanged", "changed"} {
 		cached, ok := pipeline.reuseHTTP(ctx, pipelinedb.New(pool), func(_ context.Context, endpoint, etag string) (acquisition.HTTPVersion, error) {
@@ -349,7 +413,7 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 				t.Error(err)
 			}
 		}()
-		_, reused, err := pipeline.extract(ctx, pipelinedb.New(pool), execution.Run{ID: ids[0]}, cachedSource)
+		_, reused, err := pipeline.extract(ctx, pipelinedb.New(pool), execution.Run{ID: ids[0]}, cachedSource, nil)
 		if err == nil || reused || !strings.Contains(err.Error(), "empty provider allowlist") {
 			t.Fatalf("expected attempt to open HTTP client, got %v", err)
 		}
@@ -362,7 +426,7 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 	if _, err := blocker.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('hydro.streams'))"); err != nil {
 		t.Fatal(err)
 	}
-	worker, err := execution.NewWorker(pool, logger, time.Minute, 1, pipeline.Prepare)
+	worker, err := execution.NewWorker(pool, logger, time.Minute, execution.LoadLimits{Total: 1, Heavy: 1, PerHost: 3}, pipeline.Prepare)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +476,7 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 	err = pool.QueryRow(wait, `
 		SELECT EXISTS (SELECT 1 FROM hydro.streams_tx WHERE name = 'fixture' AND ST_SRID(geom) = 4326)
 		  AND EXISTS (SELECT 1 FROM atlas_etl.stage_runs WHERE execution_id = $1 AND stage = 'extract'
-		      AND status = 'succeeded' AND output->>'reused' = 'true')
+		      AND progress_done=progress_total AND progress_done>0 AND status = 'succeeded' AND output->>'reused' = 'true')
 		  AND EXISTS (SELECT 1 FROM atlas_etl.publications WHERE execution_id = $1 AND row_count = 1)
 	`, ids[0]).Scan(&published)
 	if err != nil || !published {

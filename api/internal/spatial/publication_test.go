@@ -161,6 +161,39 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 	if _, err := Stage(ctx, pool, strings.NewReader(strings.Replace(valid, `"optional":null`, `"optional":12`, 1)), options); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("federal-only publication requires an outline and clips even when the source flag is false", func(t *testing.T) {
+		for _, outline := range []bool{false, true} {
+			func() {
+				probe, err := pool.Begin(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = probe.Rollback(ctx) }()
+				if _, err := probe.Exec(ctx, "UPDATE atlas_etl.executions SET federal_only=true WHERE id=2"); err != nil {
+					t.Fatal(err)
+				}
+				if outline {
+					if _, err := probe.Exec(ctx, "INSERT INTO boundaries.states VALUES ('OK', ST_MakeEnvelope(-101,30,-98,32,4326))"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				err = PublishState(ctx, probe, 2, 1)
+				if !outline {
+					if !errors.Is(err, ErrValidation) {
+						t.Fatalf("published without an outline: %v", err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				var clipped bool
+				if err := probe.QueryRow(ctx, "SELECT ST_XMin(geom)=-101 AND ST_XMax(geom)=-98 FROM hydro.streams_ok").Scan(&clipped); err != nil || !clipped {
+					t.Fatalf("federal line escaped outline: %v", err)
+				}
+			}()
+		}
+	})
 	t.Run("adopted view keeps its restricted projection", func(t *testing.T) {
 		restricted, err := pool.Begin(ctx)
 		if err != nil {

@@ -59,3 +59,19 @@ INSERT INTO atlas_etl.http_artifact_cache (source_revision_id, endpoint_digest, 
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (source_revision_id, endpoint_digest) DO UPDATE SET
 artifact_digest=EXCLUDED.artifact_digest, strong_etag=EXCLUDED.strong_etag, updated_at=now();
+
+-- name: UpdateStageProgress :exec
+-- Transform includes both ZIP extraction and GDAL. Its transient operation
+-- identifies the units of the counters until FinishStage writes the result.
+UPDATE atlas_etl.stage_runs AS s
+SET progress_done = sqlc.narg(progress_done), progress_total = sqlc.narg(progress_total),
+    output = jsonb_build_object('operation', sqlc.arg(operation)::text)
+WHERE s.id = sqlc.arg(id) AND s.status = 'running'
+  AND EXISTS (
+      SELECT 1 FROM atlas_etl.executions e
+      WHERE e.id = s.execution_id AND e.owner_attempt = s.attempt
+        AND e.status = 'running' AND e.cancel_requested_at IS NULL
+  );
+
+-- name: InspectionProvider :one
+SELECT request_policy FROM atlas_etl.providers WHERE id = $1;

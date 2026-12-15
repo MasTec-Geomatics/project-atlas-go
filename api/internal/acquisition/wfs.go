@@ -190,7 +190,7 @@ func (h *HTTP) wfsFeatures(ctx context.Context, endpoint string, count int, stor
 		_ = writer.CloseWithError(err)
 		close(done)
 	}()
-	result, err := store.Persist(requestCtx, reader)
+	result, err := store.Persist(requestCtx, h.download(reader, response.ContentLength))
 	_ = reader.Close()
 	cancel()
 	<-done

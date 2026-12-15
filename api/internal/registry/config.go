@@ -50,9 +50,17 @@ var (
 )
 
 func (c Config) Validate() error {
+	return c.validate(false)
+}
+
+func (c Config) validate(detectFormat bool) error {
 	switch c.Adapter {
 	case DirectHTTP, GoAnywhere:
 		switch c.Format {
+		case "":
+			if !detectFormat {
+				return errors.New("unsupported file format")
+			}
 		case "ESRI Shapefile", "GPKG", "OpenFileGDB", "OSM", "GeoJSON", "FlatGeobuf":
 		default:
 			return errors.New("unsupported file format")
@@ -261,4 +269,10 @@ func (c Config) Fingerprint() ([sha256.Size]byte, error) {
 		return [sha256.Size]byte{}, fmt.Errorf("encode retrieval fingerprint: %w", err)
 	}
 	return sha256.Sum256(bytes), nil
+}
+
+// FederalClip fixes the clipping policy for federal data. The outline
+// defines the mask, so a refresh must never intersect it with the old mask.
+func FederalClip(layer string) bool {
+	return layer != "boundaries.states"
 }

@@ -61,6 +61,8 @@ func TestArcGISVerifiesAllObjectIDs(t *testing.T) {
 			}
 			defer func() { _ = store.Close() }()
 			httpClient := &HTTP{client: provider.Client(), policy: Policy{Attempts: 1}, validate: func(string) error { return nil }}
+			var downloaded int64
+			httpClient.Progress = func(done, _ int64) { downloaded = done }
 			got, err := httpClient.AcquireArcGIS(context.Background(),
 				provider.URL+"/query?WHERE=STATE%3D%27TX%27&resultrecordcount=2&orderbyfields=OBJECTID", ArcGISPolicy{PageSize: 2, MaxFeatures: 10, MaxPageBytes: 4096}, store)
 			if outcome != "complete" {
@@ -76,6 +78,9 @@ func TestArcGISVerifiesAllObjectIDs(t *testing.T) {
 			}
 			if err != nil || got.Features != 3 || len(requests) != 2 {
 				t.Fatalf("unexpected acquisition: %v err=%v batches=%v", got, err, requests)
+			}
+			if downloaded == 0 || downloaded != got.Artifact.Size {
+				t.Fatalf("downloaded %d bytes, artifact contains %d", downloaded, got.Artifact.Size)
 			}
 			body, err := store.OpenVerified(context.Background(), got.Artifact)
 			if err != nil {

@@ -115,7 +115,7 @@ type acquired struct {
 
 func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Publish, error) {
 	q := pipelinedb.New(p.pool)
-	planned, err := stage(ctx, p, q, run, source{}, "plan", func(ctx context.Context) ([]source, metadata, error) {
+	planned, err := stage(ctx, p, q, run, source{}, "plan", func(ctx context.Context, _ *stageProgress) ([]source, metadata, error) {
 		sources, err := p.plan(ctx, run)
 		return sources, metadata{"sources": len(sources)}, err
 	})
@@ -135,7 +135,7 @@ func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Pu
 		return nil, err
 	}
 	return func(ctx context.Context, tx pgx.Tx) error {
-		_, err := runStage(ctx, p, pipelinedb.New(tx), run, source{}, "publish", id, func(ctx context.Context) (struct{}, metadata, error) {
+		_, err := runStage(ctx, p, pipelinedb.New(tx), run, source{}, "publish", id, func(ctx context.Context, _ *stageProgress) (struct{}, metadata, error) {
 			return struct{}{}, nil, spatial.PublishState(ctx, tx, run.ID, run.Attempt)
 		})
 		return err
@@ -210,8 +210,11 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 
 func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item source) error {
 	q := pipelinedb.New(p.pool)
-	download, err := stage(ctx, p, q, run, item, "extract", func(ctx context.Context) (acquired, metadata, error) {
-		file, reused, err := p.extract(ctx, q, run, item)
+	download, err := stage(ctx, p, q, run, item, "extract", func(ctx context.Context, progress *stageProgress) (acquired, metadata, error) {
+		file, reused, err := p.extract(ctx, q, run, item, progress.bytes)
+		if err == nil && !file.empty {
+			progress.bytes(file.Size, file.Size)
+		}
 		return file, metadata{"size_bytes": file.Size, "reused": reused, "empty": file.empty}, err
 	})
 	if err != nil {
@@ -220,7 +223,7 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 	if download.empty {
 		return nil
 	}
-	file, err := stage(ctx, p, q, run, item, "persist", func(ctx context.Context) (*os.File, metadata, error) {
+	file, err := stage(ctx, p, q, run, item, "persist", func(ctx context.Context, _ *stageProgress) (*os.File, metadata, error) {
 		file, err := p.persist(ctx, run, item, download)
 		return file, metadata{"digest": hex.EncodeToString(download.Digest[:]), "size_bytes": download.Size}, err
 	})
@@ -233,8 +236,8 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	transformed, err := stage(ctx, p, q, run, item, "transform", func(ctx context.Context) (*os.File, metadata, error) {
-		output, err := p.transform(ctx, dir, file, download.Size, item.config)
+	transformed, err := stage(ctx, p, q, run, item, "transform", func(ctx context.Context, progress *stageProgress) (*os.File, metadata, error) {
+		output, err := p.transform(ctx, dir, file, download.Size, item.config, progress)
 		return output, nil, err
 	})
 	if err != nil {
@@ -242,28 +245,36 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 	}
 	defer func() { _ = transformed.Close() }()
 	if item.config.Adapter == registry.GoAnywhere {
-		_, err = stage(ctx, p, q, run, item, "record", func(ctx context.Context) (struct{}, metadata, error) {
+		_, err = stage(ctx, p, q, run, item, "record", func(ctx context.Context, _ *stageProgress) (struct{}, metadata, error) {
 			return struct{}{}, metadata{"operation": "artifact_checkpoint"}, p.saveCheckpoint(ctx, run, item, download)
 		})
 		if err != nil {
 			return err
 		}
 	}
-	_, err = stage(ctx, p, q, run, item, "stage", func(ctx context.Context) (int64, metadata, error) {
+	_, err = stage(ctx, p, q, run, item, "stage", func(ctx context.Context, progress *stageProgress) (int64, metadata, error) {
 		var partitionScope int64
 		if item.bounds != nil {
 			partitionScope = item.revision
 		}
-		rows, err := spatial.Stage(ctx, p.pool, transformed, spatial.StageOptions{
+		info, err := transformed.Stat()
+		if err != nil {
+			return 0, nil, err
+		}
+		staged := io.TeeReader(transformed, progress.staging(info.Size()))
+		rows, err := spatial.Stage(ctx, p.pool, staged, spatial.StageOptions{
 			ExecutionID: run.ID, Attempt: run.Attempt, SourceOrdinal: item.ordinal,
 			ClipToState: item.config.ClipToState, Keep: item.config.Keep, FieldMapping: item.config.FieldMapping, PartitionScope: partitionScope,
 		})
+		if err == nil {
+			progress.copying(100, 100)
+		}
 		return rows, metadata{"rows": rows}, err
 	})
 	return err
 }
 
-func (p *Pipeline) extract(ctx context.Context, q *pipelinedb.Queries, run execution.Run, item source) (acquired, bool, error) {
+func (p *Pipeline) extract(ctx context.Context, q *pipelinedb.Queries, run execution.Run, item source, report func(int64, int64)) (acquired, bool, error) {
 	checkpoint, err := q.GetCheckpoint(ctx, pipelinedb.GetCheckpointParams{ExecutionID: run.ID, SourceRevisionID: item.revision, SourcePart: item.part})
 	if err == nil {
 		result := artifact.Artifact{Digest: [32]byte(checkpoint.Digest), Size: checkpoint.SizeBytes}
@@ -283,6 +294,7 @@ func (p *Pipeline) extract(ctx context.Context, q *pipelinedb.Queries, run execu
 		return acquired{}, false, err
 	}
 	client = client.WithPermit(p.ProviderPermit(item.provider, item.minSpacing))
+	client.Progress = report
 	defer client.Close()
 	switch item.config.Adapter {
 	case registry.ArcGIS:
@@ -382,7 +394,7 @@ func (p *Pipeline) saveCheckpoint(ctx context.Context, run execution.Run, item s
 	return tx.Commit(ctx)
 }
 
-func (p *Pipeline) transform(ctx context.Context, directory string, file *os.File, size int64, config registry.Config) (*os.File, error) {
+func (p *Pipeline) transform(ctx context.Context, directory string, file *os.File, size int64, config registry.Config, progress *stageProgress) (*os.File, error) {
 	driver := config.Format
 	layer := config.Layer
 	switch config.Adapter {
@@ -399,7 +411,7 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 	}
 	var dataset string
 	if string(magic[:2]) == "PK" {
-		names, err := spatial.ExtractZIP(ctx, file, size, directory, spatial.ZipLimits{Entries: p.limits.ArchiveFiles, Bytes: p.limits.ExtractBytes})
+		names, err := spatial.ExtractZIPWithProgress(ctx, file, size, directory, spatial.ZipLimits{Entries: p.limits.ArchiveFiles, Bytes: p.limits.ExtractBytes}, progress.bytes)
 		if err != nil {
 			return nil, err
 		}
@@ -434,7 +446,11 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 	if err != nil {
 		return nil, err
 	}
-	if err := spatial.Transform(ctx, p.limits.OGRBinary, dataset, driver, layer, p.limits.FeatureBytes, output); err != nil {
+	progress.transforming(0)
+	counter := &byteCounter{report: progress.transforming}
+	// Go must observe every feature write error before publication.
+	sink := io.MultiWriter(output, counter)
+	if err := spatial.Transform(ctx, p.limits.OGRBinary, dataset, driver, layer, p.limits.FeatureBytes, sink); err != nil {
 		_ = output.Close()
 		return nil, err
 	}
@@ -445,7 +461,7 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 	return output, nil
 }
 
-func stage[T any](ctx context.Context, p *Pipeline, q *pipelinedb.Queries, run execution.Run, item source, name string, work func(context.Context) (T, metadata, error)) (T, error) {
+func stage[T any](ctx context.Context, p *Pipeline, q *pipelinedb.Queries, run execution.Run, item source, name string, work func(context.Context, *stageProgress) (T, metadata, error)) (T, error) {
 	var zero T
 	id, err := startStage(ctx, q, run, item, name)
 	if err != nil {
@@ -466,12 +482,12 @@ func startStage(ctx context.Context, q *pipelinedb.Queries, run execution.Run, i
 	})
 }
 
-func runStage[T any](ctx context.Context, p *Pipeline, q *pipelinedb.Queries, run execution.Run, item source, name string, id int64, work func(context.Context) (T, metadata, error)) (T, error) {
+func runStage[T any](ctx context.Context, p *Pipeline, q *pipelinedb.Queries, run execution.Run, item source, name string, id int64, work func(context.Context, *stageProgress) (T, metadata, error)) (T, error) {
 	var zero T
 	ctx, span := otel.Tracer("atlas/pipeline").Start(ctx, "reference."+name)
 	defer span.End()
 	start := time.Now()
-	value, output, err := work(ctx)
+	value, output, err := work(ctx, &stageProgress{ctx: ctx, q: q, id: id, logger: p.logger})
 	status, category := stageStatus(ctx, name, err)
 	attrs := metric.WithAttributes(attribute.String("stage", name), attribute.String("status", status))
 	p.stages.Add(ctx, 1, attrs)

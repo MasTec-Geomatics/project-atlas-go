@@ -46,7 +46,7 @@ func (s server) ReferenceListLayers(w http.ResponseWriter, r *http.Request) {
 	for _, layer := range layers {
 		response = append(response, LayerRead{
 			Name: layer.PublicationSchema + "." + layer.PublicationTable, Group: layer.PublicationSchema,
-			Title: layer.PublicationTable, HasFederalSource: layer.HasFederal,
+			Title: layer.PublicationTable, HasFederalSource: layer.HasFederal, StateCodes: &layer.StateCodes,
 		})
 	}
 	writeJSON(w, http.StatusOK, response)
@@ -111,6 +111,9 @@ func revisionRead(apiID int64, layer string, revision registry.Revision) (Source
 		AccessType: access, Format: config.Format, SourceLayer: optional(config.Layer), FileName: optional(config.ArchiveMember),
 		ClipToState: config.ClipToState, License: optional(config.License), Attribution: optional(config.Attribution),
 		IsEnabled: revision.Enabled, IsHeavy: config.Heavy, UpdatedAt: revision.CreatedAt,
+	}
+	if revision.State == nil {
+		read.ClipToState = registry.FederalClip(layer)
 	}
 	if config.Keep != nil {
 		read.Keep = &config.Keep

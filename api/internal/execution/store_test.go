@@ -189,7 +189,7 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		defer stop()
 		first := make(chan int32, 1)
 		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-		worker, err := NewWorker(pool, logger, time.Minute, 1, func(ctx context.Context, run Run) (Publish, error) {
+		worker, err := NewWorker(pool, logger, time.Minute, LoadLimits{Total: 1, Heavy: 1, PerHost: 3}, func(ctx context.Context, run Run) (Publish, error) {
 			first <- run.Attempt
 			<-ctx.Done()
 			return nil, ctx.Err()
@@ -209,7 +209,7 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		if err := worker.StopAndCancel(wait); err != nil {
 			t.Fatal(err)
 		}
-		resume, err := NewWorker(pool, logger, time.Minute, 1, func(ctx context.Context, run Run) (Publish, error) {
+		resume, err := NewWorker(pool, logger, time.Minute, LoadLimits{Total: 1, Heavy: 1, PerHost: 3}, func(ctx context.Context, run Run) (Publish, error) {
 			if run.Attempt <= previous {
 				t.Error("stale owner token reused")
 			}
@@ -239,6 +239,60 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
+	})
+
+	t.Run("heavy and host limits let eligible light loads pass", func(t *testing.T) {
+		testLoadScheduling(t, ctx, store)
+	})
+
+	t.Run("same-state boundary prerequisites", func(t *testing.T) {
+		fixture, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = fixture.Rollback(ctx) }()
+		datasetID := func(name string) int64 {
+			t.Helper()
+			var id int64
+			if err := fixture.QueryRow(ctx, "INSERT INTO atlas_etl.datasets(publication_schema,publication_table) VALUES ('boundaries',$1) RETURNING id", name).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		states, countyFiles, other := datasetID("states"), datasetID("county_files"), datasetID("other")
+		insert := func(dataset int64, state, configuration string) int64 {
+			t.Helper()
+			var id int64
+			if err := fixture.QueryRow(ctx, "INSERT INTO atlas_etl.executions (dataset_id,state,requested_by,configuration_snapshot) VALUES ($1,$2,'fixture',$3) RETURNING id", dataset, state, configuration).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		q := executiondb.New(fixture)
+		check := func(id int64, want bool) {
+			t.Helper()
+			if got, err := q.PendingBoundary(ctx, id); err != nil || got != want {
+				t.Fatalf("execution %d waiting=%t, want %t: %v", id, got, want, err)
+			}
+		}
+		counties := insert(1, "AK", "{}")
+		outline := insert(states, "AK", "{}")
+		countyPlan := insert(countyFiles, "AK", `{"sources":[{"configuration":{"archive_member":"{county}.zip"}}]}`)
+		ordinary := insert(other, "AK", "{}")
+		check(outline, false)
+		check(counties, true)
+		check(ordinary, true)
+		check(insert(other, "AL", "{}"), false)
+		if _, err := fixture.Exec(ctx, "UPDATE atlas_etl.executions SET status='succeeded',finished_at=now() WHERE id=$1", outline); err != nil {
+			t.Fatal(err)
+		}
+		check(counties, false)
+		check(ordinary, false)
+		check(countyPlan, true)
+		if _, err := fixture.Exec(ctx, "UPDATE atlas_etl.executions SET status='canceled',finished_at=now() WHERE id=$1", counties); err != nil {
+			t.Fatal(err)
+		}
+		check(countyPlan, false)
 	})
 
 	federal := tx
@@ -293,7 +347,7 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	started := make(chan struct{})
-	worker, err := NewWorker(pool, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Minute, 1,
+	worker, err := NewWorker(pool, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Minute, LoadLimits{Total: 1, Heavy: 1, PerHost: 3},
 		func(ctx context.Context, run Run) (Publish, error) {
 			if run.ID == running[0] {
 				close(started)
@@ -370,6 +424,118 @@ func verifyTerminal(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id in
 		case <-ctx.Done():
 			t.Fatalf("execution %d has status %s, River status %s and published=%t", id, status, jobStatus, hasPublication)
 		case <-ticker.C:
+		}
+	}
+}
+
+// Exercise River delivery and cancellation against the same isolated PostGIS
+// fixture. Existing jobs keep pinned endpoints even when Heavy changes later.
+func testLoadScheduling(t *testing.T, parent context.Context, store *Store) {
+	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
+	defer cancel()
+	pool := store.pool
+	if _, err := pool.Exec(ctx, `
+        INSERT INTO atlas_etl.datasets (publication_schema,publication_table)
+        VALUES ('hydro','big'),('hydro','other'),('hydro','small'),('hydro','local');
+        INSERT INTO atlas_etl.sources (dataset_id, provider_id) VALUES (2,1),(3,1),(4,1),(5,1);
+        INSERT INTO atlas_etl.source_revisions
+            (source_id,revision_number,revision_author,configuration,retrieval_fingerprint,state,enabled)
+        VALUES
+            (4,1,'fixture','{"endpoint":"https://a.test/files","heavy":true}',decode(repeat('01',32),'hex'),NULL,true),
+            (5,1,'fixture','{"endpoint":"https://b.test/"}',decode(repeat('02',32),'hex'),NULL,true),
+            (6,1,'fixture','{"endpoint":"https://a.test/maps"}',decode(repeat('03',32),'hex'),NULL,true),
+            (7,1,'fixture','{"endpoint":"https://c.test/"}',decode(repeat('04',32),'hex'),NULL,true);
+        UPDATE atlas_etl.sources SET active_revision_id=id WHERE id BETWEEN 4 AND 7;
+    `); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := store.Submit(ctx, "fixture", []Request{
+		{DatasetID: 2, State: "TX"}, {DatasetID: 3, State: "TX"}, {DatasetID: 4, State: "TX"}, {DatasetID: 5, State: "TX"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A newly marked heavy plan must wait for a job pinned as heavy, even
+	// though the first plan's current definition is now light. Simulate an
+	// older worker leaving its execution running between attempts.
+	if _, err := pool.Exec(ctx, `
+        INSERT INTO atlas_etl.source_revisions
+            (source_id,revision_number,revision_author,configuration,retrieval_fingerprint,state,enabled)
+        VALUES
+            (4,2,'fixture','{"endpoint":"https://d.test/"}',decode(repeat('05',32),'hex'),NULL,true),
+            (5,2,'fixture','{"endpoint":"https://b.test/","heavy":true}',decode(repeat('06',32),'hex'),NULL,true);
+        UPDATE atlas_etl.sources SET active_revision_id=id+4 WHERE id IN (4,5);
+        UPDATE atlas_etl.executions SET status='running' WHERE dataset_id=3;
+        UPDATE atlas_jobs.river_job SET state='scheduled',scheduled_at=now()+interval '1 day'
+        WHERE id IN (SELECT job_id FROM atlas_etl.executions WHERE dataset_id BETWEEN 3 AND 5);
+    `); err != nil {
+		t.Fatal(err)
+	}
+
+	started := make(chan int64, 4)
+	release := make(chan struct{})
+	prepare := func(ctx context.Context, run Run) (Publish, error) {
+		select {
+		case started <- run.ID:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		select {
+		case <-release:
+			return func(context.Context, pgx.Tx) error { return nil }, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	worker, err := NewWorker(pool, logger, time.Minute, LoadLimits{Total: 2, Heavy: 1, PerHost: 1}, prepare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		close(release)
+		if err := worker.Stop(parent); err != nil {
+			t.Error(err)
+		}
+	}()
+	await := func(want int64) {
+		t.Helper()
+		select {
+		case got := <-started:
+			if got != want {
+				t.Fatalf("started %d, want %d", got, want)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	await(ids[0])
+	if _, err := pool.Exec(ctx, `
+        UPDATE atlas_jobs.river_job SET state='available',scheduled_at=now()
+        WHERE id IN (SELECT job_id FROM atlas_etl.executions WHERE dataset_id BETWEEN 3 AND 5)
+    `); err != nil {
+		t.Fatal(err)
+	}
+	await(ids[3])
+	for _, id := range ids[1:3] {
+		for {
+			var waiting bool
+			if err := pool.QueryRow(ctx, `
+                SELECT e.status='queued' AND e.owner_attempt=0 AND j.attempt=0 AND j.metadata ? 'snoozes'
+                FROM atlas_etl.executions e JOIN atlas_jobs.river_job j ON j.id=e.job_id WHERE e.id=$1
+            `, id).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if err := store.Cancel(ctx, id); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

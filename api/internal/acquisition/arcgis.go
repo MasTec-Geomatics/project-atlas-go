@@ -112,7 +112,7 @@ func (h *HTTP) AcquireArcGIS(ctx context.Context, rawURL string, policy ArcGISPo
 		_ = writer.CloseWithError(err)
 		close(written)
 	}()
-	file, persistErr := store.Persist(download, reader)
+	file, persistErr := store.Persist(download, h.download(reader, -1))
 	_ = reader.Close()
 	cancel()
 	<-written

@@ -50,7 +50,9 @@ func (q *Queries) ActiveSource(ctx context.Context, apiSourceID int64) (ActiveSo
 }
 
 const catalogLayers = `-- name: CatalogLayers :many
-SELECT d.publication_schema, d.publication_table, bool_or(r.state IS NULL AND r.enabled) AS has_federal
+SELECT d.publication_schema, d.publication_table, bool_or(r.state IS NULL AND r.enabled) AS has_federal,
+       COALESCE(array_agg(DISTINCT r.state ORDER BY r.state)
+           FILTER (WHERE r.enabled AND r.state IS NOT NULL), '{}')::text[] AS state_codes
 FROM atlas_etl.datasets d
 JOIN atlas_etl.sources s ON s.dataset_id = d.id
 JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id
@@ -63,6 +65,7 @@ type CatalogLayersRow struct {
 	PublicationSchema string
 	PublicationTable  string
 	HasFederal        bool
+	StateCodes        []string
 }
 
 func (q *Queries) CatalogLayers(ctx context.Context) ([]CatalogLayersRow, error) {
@@ -74,7 +77,12 @@ func (q *Queries) CatalogLayers(ctx context.Context) ([]CatalogLayersRow, error)
 	var items []CatalogLayersRow
 	for rows.Next() {
 		var i CatalogLayersRow
-		if err := rows.Scan(&i.PublicationSchema, &i.PublicationTable, &i.HasFederal); err != nil {
+		if err := rows.Scan(
+			&i.PublicationSchema,
+			&i.PublicationTable,
+			&i.HasFederal,
+			&i.StateCodes,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

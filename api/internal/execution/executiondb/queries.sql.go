@@ -296,9 +296,13 @@ func (q *Queries) MarkUnclaimedCanceled(ctx context.Context, arg MarkUnclaimedCa
 
 const recentExecutions = `-- name: RecentExecutions :many
 SELECT DISTINCT ON (d.publication_schema, d.publication_table, e.state, e.federal_only)
-       e.id, d.publication_schema, d.publication_table, e.state, e.federal_only, e.status,
-       COALESCE(s.stage, '')::text AS current_stage,
-       s.progress_done, s.progress_total, p.row_count, e.failure_category,
+       e.id, d.publication_schema, d.publication_table, e.state, e.federal_only,
+       CASE WHEN e.status='running' AND f.failure_category IS NOT NULL THEN 'queued'
+            ELSE e.status END::text AS status,
+       CASE WHEN s.stage='transform' AND s.output->>'operation'='transforming'
+            THEN 'transforming' ELSE COALESCE(s.stage, '') END::text AS current_stage,
+       s.progress_done, s.progress_total, p.row_count,
+       COALESCE(f.failure_category, e.failure_category) AS failure_category,
        COALESCE(e.started_at, e.created_at)::timestamptz AS started_at,
        e.finished_at, c.strong_etag AS source_version
 FROM atlas_etl.executions e
@@ -309,10 +313,16 @@ LEFT JOIN atlas_etl.artifact_checkpoints c ON c.execution_id=p.execution_id
     AND (SELECT count(*) FROM atlas_etl.execution_sources es WHERE es.execution_id=e.id)=1
     AND (SELECT count(*) FROM atlas_etl.artifact_checkpoints ac WHERE ac.execution_id=e.id)=1
 LEFT JOIN LATERAL (
-    SELECT stage, progress_done, progress_total FROM atlas_etl.stage_runs
+    SELECT stage, output, progress_done, progress_total FROM atlas_etl.stage_runs
     WHERE execution_id=e.id AND attempt=e.owner_attempt AND status='running'
     ORDER BY id DESC LIMIT 1
 ) s ON e.status='running'
+LEFT JOIN LATERAL (
+    SELECT failure_category FROM atlas_etl.stage_runs
+    WHERE execution_id=e.id AND attempt=e.owner_attempt AND status='failed'
+    ORDER BY id DESC LIMIT 1
+) f ON (e.status IN ('queued','running') AND s.stage IS NULL AND e.cancel_requested_at IS NULL)
+    OR e.failure_category='pipeline_preparation_failed'
 ORDER BY d.publication_schema, d.publication_table, e.state, e.federal_only,
          (e.status IN ('queued','running','reconciling')) DESC, e.id DESC
 `

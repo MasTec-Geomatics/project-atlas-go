@@ -28,6 +28,11 @@ type ZipLimits struct {
 // ExtractZIP extracts into an isolated caller-owned directory. Callers remove that
 // directory on all outcomes. It returns only names of fully verified regular files.
 func ExtractZIP(ctx context.Context, reader io.ReaderAt, size int64, directory string, limits ZipLimits) ([]string, error) {
+	return ExtractZIPWithProgress(ctx, reader, size, directory, limits, nil)
+}
+
+// ExtractZIPWithProgress reports uncompressed bytes written across all files.
+func ExtractZIPWithProgress(ctx context.Context, reader io.ReaderAt, size int64, directory string, limits ZipLimits, report func(done, total int64)) ([]string, error) {
 	if limits.Entries < 1 || limits.Bytes < 1 || limits.Bytes == math.MaxInt64 {
 		return nil, ErrArchiveSize
 	}
@@ -41,13 +46,22 @@ func ExtractZIP(ctx context.Context, reader io.ReaderAt, size int64, directory s
 	if len(archive.File) > limits.Entries {
 		return nil, ErrArchiveSize
 	}
+	progress := &zipProgress{report: report}
+	for _, file := range archive.File {
+		if file.Mode().IsDir() {
+			continue
+		}
+		if file.UncompressedSize64 > uint64(limits.Bytes-progress.total) {
+			return nil, ErrArchiveSize
+		}
+		progress.total += int64(file.UncompressedSize64)
+	}
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return nil, fmt.Errorf("open extraction directory: %w", err)
 	}
 	defer func() { _ = root.Close() }()
 	names := make([]string, 0, len(archive.File))
-	remaining := limits.Bytes
 	for _, file := range archive.File {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -66,44 +80,57 @@ func ExtractZIP(ctx context.Context, reader io.ReaderAt, size int64, directory s
 		if !mode.IsRegular() {
 			return nil, ErrArchivePath
 		}
-		if file.UncompressedSize64 > uint64(remaining) {
-			return nil, ErrArchiveSize
-		}
-		n, err := extractEntry(ctx, root, name, file, remaining)
-		if err != nil {
+		if err := extractEntry(ctx, root, name, file, progress); err != nil {
 			return nil, err
 		}
-		remaining -= n
 		names = append(names, name)
+	}
+	if report != nil {
+		report(progress.done, progress.total)
 	}
 	return names, nil
 }
 
-func extractEntry(ctx context.Context, root *os.Root, name string, file *zip.File, limit int64) (int64, error) {
+type zipProgress struct {
+	done, total int64
+	report      func(done, total int64)
+}
+
+func (p *zipProgress) Write(b []byte) (int, error) {
+	p.done += int64(len(b))
+	// Only report completion after all CRC and close checks succeed.
+	if p.report != nil && p.done < p.total {
+		p.report(p.done, p.total)
+	}
+	return len(b), nil
+}
+
+func extractEntry(ctx context.Context, root *os.Root, name string, file *zip.File, progress *zipProgress) error {
 	if err := root.MkdirAll(path.Dir(name), 0o700); err != nil {
-		return 0, err
+		return err
 	}
 	reader, err := file.Open()
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer func() { _ = reader.Close() }()
 	output, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	n, copyErr := io.Copy(output, io.LimitReader(cancelReader{ctx, reader}, limit+1))
+	limit := int64(file.UncompressedSize64)
+	n, copyErr := io.Copy(io.MultiWriter(output, progress), io.LimitReader(cancelReader{ctx, reader}, limit+1))
 	closeErr := output.Close()
 	if copyErr != nil || closeErr != nil {
-		return 0, errors.Join(copyErr, closeErr)
+		return errors.Join(copyErr, closeErr)
 	}
 	if n > limit {
-		return 0, ErrArchiveSize
+		return ErrArchiveSize
 	}
 	if uint64(n) != file.UncompressedSize64 {
-		return 0, errors.New("archive member length mismatch")
+		return errors.New("archive member length mismatch")
 	}
-	return n, nil
+	return nil
 }
 
 type cancelReader struct {

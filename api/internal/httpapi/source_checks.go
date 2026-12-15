@@ -66,19 +66,7 @@ func (s server) ReferenceRunSourceChecks(w http.ResponseWriter, r *http.Request)
 // A stalled stream releases the client without cancelling the durable batch.
 func streamChecks(w http.ResponseWriter, r *http.Request, checks *monitor.Checks, id int64, idle time.Duration) {
 	ctx := r.Context()
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	w.Header().Set("Cache-Control", "no-store")
-	controller := http.NewResponseController(w)
-	encoder := json.NewEncoder(w)
-	send := func(event map[string]any) bool {
-		if err := controller.SetWriteDeadline(time.Now().Add(idle)); err != nil {
-			return false
-		}
-		if encoder.Encode(event) != nil || controller.Flush() != nil {
-			return false
-		}
-		return controller.SetWriteDeadline(time.Time{}) == nil
-	}
+	send := streamSender(w, idle)
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	deadline := time.NewTimer(idle)
@@ -135,5 +123,22 @@ func streamChecks(w http.ResponseWriter, r *http.Request, checks *monitor.Checks
 			return
 		case <-ticker.C:
 		}
+	}
+}
+
+func streamSender(w http.ResponseWriter, idle time.Duration) func(any) bool {
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Accel-Buffering", "no")
+	controller := http.NewResponseController(w)
+	encoder := json.NewEncoder(w)
+	return func(event any) bool {
+		if err := controller.SetWriteDeadline(time.Now().Add(idle)); err != nil {
+			return false
+		}
+		if encoder.Encode(event) != nil || controller.Flush() != nil {
+			return false
+		}
+		return controller.SetWriteDeadline(time.Time{}) == nil
 	}
 }

@@ -84,7 +84,7 @@ func TestPublishedContractOperationIDs(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &actual); err != nil {
 		t.Fatal(err)
 	}
-	if len(actual.Paths) != 8 {
+	if len(actual.Paths) != len(baseline.Paths) {
 		t.Fatalf("unexpected route count %d", len(actual.Paths))
 	}
 	for path, methods := range actual.Paths {
@@ -96,7 +96,7 @@ func TestPublishedContractOperationIDs(t *testing.T) {
 			// FastAPI advertised a JSON document for a stream and a validation
 			// response for path parsing. Check the actual Chi contracts explicitly.
 			switch current.OperationID {
-			case "reference-run_source_checks":
+			case "reference-run_source_checks", "reference-check_source":
 				content := current.Responses["200"].Content
 				if len(content) != 1 || content["application/x-ndjson"] == nil {
 					t.Fatalf("source checks must return NDJSON only: %v", content)

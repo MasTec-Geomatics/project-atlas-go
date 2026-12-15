@@ -54,7 +54,9 @@ INSERT INTO atlas_etl.sources (dataset_id, provider_id, legacy_source_id, api_so
 RETURNING id;
 
 -- name: CatalogLayers :many
-SELECT d.publication_schema, d.publication_table, bool_or(r.state IS NULL AND r.enabled) AS has_federal
+SELECT d.publication_schema, d.publication_table, bool_or(r.state IS NULL AND r.enabled) AS has_federal,
+       COALESCE(array_agg(DISTINCT r.state ORDER BY r.state)
+           FILTER (WHERE r.enabled AND r.state IS NOT NULL), '{}')::text[] AS state_codes
 FROM atlas_etl.datasets d
 JOIN atlas_etl.sources s ON s.dataset_id = d.id
 JOIN atlas_etl.source_revisions r ON r.id = s.active_revision_id

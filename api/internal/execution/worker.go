@@ -37,12 +37,15 @@ type (
 	Publish func(context.Context, pgx.Tx) error
 )
 
-func NewWorker(pool *pgxpool.Pool, logger *slog.Logger, timeout time.Duration, concurrency int, prepare Prepare, register ...func(*river.Workers) error) (*river.Client[pgx.Tx], error) {
-	if prepare == nil || timeout <= 0 || concurrency <= 0 {
-		return nil, errors.New("worker configuration requires a pipeline, a deadline and a concurrency limit")
+func NewWorker(pool *pgxpool.Pool, logger *slog.Logger, timeout time.Duration, limits LoadLimits, prepare Prepare, register ...func(*river.Workers) error) (*river.Client[pgx.Tx], error) {
+	if err := limits.Validate(); err != nil {
+		return nil, err
+	}
+	if prepare == nil || timeout <= 0 {
+		return nil, errors.New("worker configuration requires a pipeline and a deadline")
 	}
 	workers := river.NewWorkers()
-	if err := river.AddWorkerSafely(workers, &loadWorker{pool: pool, logger: logger, prepare: prepare}); err != nil {
+	if err := river.AddWorkerSafely(workers, &loadWorker{pool: pool, logger: logger, prepare: prepare, limits: limits}); err != nil {
 		return nil, err
 	}
 	for _, extension := range register {
@@ -52,7 +55,7 @@ func NewWorker(pool *pgxpool.Pool, logger *slog.Logger, timeout time.Duration, c
 	}
 	return river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Schema: migrations.JobSchema, Workers: workers, Logger: logger, JobTimeout: timeout,
-		Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: concurrency}},
+		Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: limits.Total}},
 	})
 }
 
@@ -61,6 +64,7 @@ type loadWorker struct {
 	pool    *pgxpool.Pool
 	logger  *slog.Logger
 	prepare Prepare
+	limits  LoadLimits
 }
 
 func (w *loadWorker) Work(ctx context.Context, job *river.Job[LoadJob]) error {
@@ -71,6 +75,9 @@ func (w *loadWorker) Work(ctx context.Context, job *river.Job[LoadJob]) error {
 	logger := w.logger.With("run_id", id, "job_id", job.ID, "attempt", job.Attempt,
 		"trace_id", span.SpanContext().TraceID().String())
 	if err := w.handle(ctx, job); err != nil {
+		if errors.Is(err, errCapacity) {
+			return river.JobSnooze(15 * time.Second)
+		}
 		if errors.Is(ctx.Err(), context.Canceled) && !errors.Is(context.Cause(ctx), rivertype.ErrJobCancelledRemotely) {
 			return context.Canceled
 		}
@@ -87,6 +94,9 @@ func (w *loadWorker) handle(ctx context.Context, job *river.Job[LoadJob]) error 
 	jobID := pgtype.Int8{Int64: job.ID, Valid: true}
 
 	run, err := w.claim(ctx, job)
+	if errors.Is(err, errCapacity) {
+		return err
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		current, err := executiondb.New(w.pool).InspectExecution(ctx, id)
 		if err != nil {
@@ -130,7 +140,9 @@ func (w *loadWorker) claim(ctx context.Context, job *river.Job[LoadJob]) (execut
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := executiondb.New(tx)
-	run, err := q.ClaimExecution(ctx, executiondb.ClaimExecutionParams{ExecutionID: job.Args.ExecutionID, JobID: pgtype.Int8{Int64: job.ID, Valid: true}})
+	id := job.Args.ExecutionID
+	jobID := pgtype.Int8{Int64: job.ID, Valid: true}
+	status, err := q.LockAdmissionCandidate(ctx, executiondb.LockAdmissionCandidateParams{ExecutionID: id, JobID: jobID})
 	if err != nil {
 		return empty, err
 	}
@@ -141,7 +153,27 @@ func (w *loadWorker) claim(ctx context.Context, job *river.Job[LoadJob]) (execut
 	if current.State != rivertype.JobStateRunning || current.Attempt != job.Attempt || current.AttemptedAt == nil || job.AttemptedAt == nil || !current.AttemptedAt.Equal(*job.AttemptedAt) {
 		return empty, errors.New("stale River delivery")
 	}
-	if err := clearAttempt(ctx, q, job.Args.ExecutionID, "failed", pgtype.Text{String: "interrupted_execution", Valid: true}); err != nil {
+	if status == "running" {
+		// A recovered delivery may have unfinished stages from its old owner.
+		if err := clearAttempt(ctx, q, id, "failed", pgtype.Text{String: "interrupted_execution", Valid: true}); err != nil {
+			return empty, err
+		}
+		if err := q.QueueForRetry(ctx, id); err != nil {
+			return empty, err
+		}
+	}
+	allowed, err := w.limits.admits(ctx, tx, q, id)
+	if err != nil {
+		return empty, err
+	}
+	if !allowed {
+		if err := tx.Commit(ctx); err != nil {
+			return empty, err
+		}
+		return empty, errCapacity
+	}
+	run, err := q.ClaimExecution(ctx, executiondb.ClaimExecutionParams{ExecutionID: id, JobID: jobID})
+	if err != nil {
 		return empty, err
 	}
 	return run, tx.Commit(ctx)
@@ -220,11 +252,14 @@ func (w *loadWorker) recordFailure(ctx context.Context, job *river.Job[LoadJob],
 		err = finish(recovery, q, owner, "canceled", pgtype.Text{})
 	case errors.Is(ctx.Err(), context.Canceled):
 		category = "worker_interrupted"
+		err = q.QueueForRetry(recovery, owner.ExecutionID)
 	case job.Attempt >= job.MaxAttempts:
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			category = "deadline_expiration"
 		}
 		err = finish(recovery, q, owner, "failed", pgtype.Text{String: category, Valid: true})
+	default:
+		err = q.QueueForRetry(recovery, owner.ExecutionID)
 	}
 	if err == nil {
 		err = clearAttempt(recovery, q, owner.ExecutionID, stageState, pgtype.Text{String: category, Valid: true})

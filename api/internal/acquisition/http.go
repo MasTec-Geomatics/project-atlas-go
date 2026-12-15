@@ -39,6 +39,7 @@ const (
 	InvalidRequest       FailureKind = "invalid_request"
 	InvalidResponse      FailureKind = "invalid_response"
 	Incomplete           FailureKind = "incomplete_acquisition"
+	ArtifactTooLarge     FailureKind = "artifact_too_large"
 	ArtifactFailure      FailureKind = "artifact_failure"
 	Canceled             FailureKind = "cancellation"
 	Deadline             FailureKind = "deadline_expiration"
@@ -70,6 +71,11 @@ type Policy struct {
 }
 
 type HTTP struct {
+	// Progress receives cumulative artifact bytes for each transfer attempt.
+	// The total is -1 for unknown lengths, including merged ArcGIS pages.
+	// Set before use. Callers should throttle expensive work.
+	Progress func(done, total int64)
+
 	client   *http.Client
 	policy   Policy
 	validate func(string) error
@@ -194,23 +200,34 @@ func (h *HTTP) acquireOnce(ctx context.Context, rawURL string, store *artifact.S
 	if store == nil {
 		return Result{}, &Failure{Kind: ArtifactFailure}
 	}
-	file, err := store.Persist(ctx, &nonEmptyReader{reader: resp.Body})
+	file, err := store.Persist(ctx, h.download(resp.Body, resp.ContentLength))
 	if err != nil {
 		return Result{}, classify(ctx, err)
 	}
 	return Result{Artifact: file, ETag: resourceETag(resp), LastModified: resp.Header.Get("Last-Modified")}, nil
 }
 
-// nonEmptyReader lets the artifact store reject a zero-byte response with unknown length.
-type nonEmptyReader struct {
-	reader io.Reader
-	read   bool
+func (h *HTTP) download(source io.Reader, total int64) io.Reader {
+	if h.Progress != nil {
+		h.Progress(0, total)
+	}
+	return &downloadReader{source: source, total: total, progress: h.Progress}
 }
 
-func (r *nonEmptyReader) Read(data []byte) (int, error) {
-	count, err := r.reader.Read(data)
-	r.read = r.read || count > 0
-	if !r.read && err == io.EOF {
+type downloadReader struct {
+	source      io.Reader
+	done, total int64
+	progress    func(int64, int64)
+}
+
+func (r *downloadReader) Read(data []byte) (int, error) {
+	count, err := r.source.Read(data)
+	r.done += int64(count)
+	if count > 0 && r.progress != nil {
+		r.progress(r.done, r.total)
+	}
+	// Reject empty responses even when the server omitted Content-Length.
+	if r.done == 0 && err == io.EOF {
 		return 0, io.ErrUnexpectedEOF
 	}
 	return count, err
@@ -272,6 +289,8 @@ func classify(ctx context.Context, err error) *Failure {
 	var signedName x509.HostnameError
 	var alert tls.AlertError
 	switch {
+	case errors.Is(err, artifact.ErrTooLarge):
+		return &Failure{Kind: ArtifactTooLarge}
 	case errors.As(err, &known):
 		return known
 	case errors.As(err, &dns):

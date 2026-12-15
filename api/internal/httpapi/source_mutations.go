@@ -99,6 +99,11 @@ func (s server) ReferenceUpdateSource(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	config.FieldMapping = original.FieldMapping
+	// The API shows the effective federal policy. Preserve the stored flag
+	// so editing metadata cannot invalidate a legacy retrieval fingerprint.
+	if current.State == nil {
+		config.ClipToState = original.ClipToState
+	}
 	revision, err := access.Store.Revise(r.Context(), actor.Subject, row.ID, expected, updated.State, stateEnabled(updated.IsEnabled), config)
 	if err != nil {
 		sourceError(w, err, id)
