@@ -77,3 +77,34 @@ func TestOGRPrefilterPreservesMissingGeometryForValidation(t *testing.T) {
 		t.Fatal("null geometry was silently dropped before validation")
 	}
 }
+
+func TestOGRGeoPackageFilterAndEmptyGeometry(t *testing.T) {
+	bin, err := exec.LookPath("ogr2ogr")
+	if err != nil {
+		t.Skip("ogr2ogr is required")
+	}
+	dir := t.TempDir()
+	extent := Extent{-106, 25, -93, 37}
+	for _, tc := range []struct{ column, extra string }{
+		{"geom", ""}, {"SHAPE", ""}, {"geom", `,{"type":"Feature","properties":{"name":"missing"},"geometry":null}`}, {"geom", `,{"type":"Feature","properties":{"name":"missing"},"geometry":{"type":"Polygon","coordinates":[]}}`},
+	} {
+		input := filepath.Join(dir, "source.geojson")
+		data := `{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"inside"},"geometry":{"type":"Polygon","coordinates":[[[-95,31],[-96,31],[-96,30],[-95,31]]]}},{"type":"Feature","properties":{"name":"outside"},"geometry":{"type":"Polygon","coordinates":[[[10,31],[11,31],[11,30],[10,31]]]}}` + tc.extra + `]}`
+		if err := os.WriteFile(input, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gpkg := filepath.Join(t.TempDir(), "source.gpkg")
+		if err := exec.CommandContext(t.Context(), bin, "-f", "GPKG", "-lco", "GEOMETRY_NAME="+tc.column, gpkg, input).Run(); err != nil {
+			t.Fatal(err)
+		}
+		for _, source := range []struct{ path, driver string }{{input, "GeoJSON"}, {gpkg, "GPKG"}} {
+			var out bytes.Buffer
+			if err := TransformInExtent(t.Context(), bin, source.path, source.driver, "source", 4096, &out, &extent); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), "inside") || tc.extra == "" && strings.Contains(out.String(), "outside") || tc.extra != "" && !strings.Contains(out.String(), "missing") {
+				t.Errorf("%s %s extra %q: %s", source.driver, tc.column, tc.extra, out.String())
+			}
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -23,7 +24,36 @@ func safeExtentFilter(ctx context.Context, binary, dataset, driver, layer string
 	}
 	// A spatial predicate drops null geometries before the staging validator
 	// sees them. Require a zero count, otherwise let staging see the full input.
-	args := []string{"-ro", "-json", "-al", "-so", "-nomd", "-noextent", "-where", "OGR_GEOMETRY IS NULL", "-if", driver, dataset}
+	predicate := "OGR_GEOMETRY IS NULL OR OGR_GEOM_WKT LIKE '% EMPTY'"
+	if driver == "GPKG" {
+		// GeoPackage evaluates -where in SQLite, without OGR virtual fields.
+		// Identify the geometry column before using a native emptiness check.
+		var info struct {
+			Layers []struct{ GeometryFields []struct{ Name string } }
+		}
+		if json.Unmarshal(extentMetadata(ctx, binary, dataset, driver, layer, ""), &info) != nil || len(info.Layers) != 1 || len(info.Layers[0].GeometryFields) != 1 {
+			return false
+		}
+		name := info.Layers[0].GeometryFields[0].Name
+		if !geometryColumn.MatchString(name) {
+			return false
+		}
+		column := `"` + name + `"`
+		predicate = column + " IS NULL OR ST_IsEmpty(" + column + ")"
+	}
+	return axisAlignedCRS(extentMetadata(ctx, binary, dataset, driver, layer, predicate), driver, layer, extent)
+}
+
+var geometryColumn = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]{0,127}$`)
+
+func extentMetadata(ctx context.Context, binary, dataset, driver, layer, predicate string) []byte {
+	args := []string{"-ro", "-json", "-al", "-so", "-nomd", "-noextent", "-if", driver}
+	if predicate == "" {
+		args = append(args, "-nocount")
+	} else {
+		args = append(args, "-where", predicate)
+	}
+	args = append(args, dataset)
 	if layer != "" {
 		args = append(args, layer)
 	}
@@ -34,9 +64,9 @@ func safeExtentFilter(ctx context.Context, binary, dataset, driver, layer string
 	var metadata bytes.Buffer
 	cmd.Stdout = &boundedWriter{output: &metadata, remaining: 2 << 20}
 	if err := cmd.Run(); err != nil {
-		return false
+		return nil
 	}
-	return axisAlignedCRS(metadata.Bytes(), driver, layer, extent)
+	return metadata.Bytes()
 }
 
 func axisAlignedCRS(data []byte, driver, layer string, extent Extent) bool {
@@ -67,7 +97,7 @@ func axisAlignedCRS(data []byte, driver, layer string, extent Extent) bool {
 		return false
 	}
 	for _, field := range selected.Fields {
-		if strings.EqualFold(field.Name, "OGR_GEOMETRY") {
+		if strings.EqualFold(field.Name, "OGR_GEOMETRY") || strings.EqualFold(field.Name, "OGR_GEOM_WKT") {
 			return false
 		}
 	}
