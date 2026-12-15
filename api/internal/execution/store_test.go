@@ -301,6 +301,7 @@ func TestTransactionalSubmissionAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("deadline and failed status recovery", func(t *testing.T) { testRecovery(t, ctx, store) })
+	t.Run("worker loss during staging", func(t *testing.T) { testStageWorkerLoss(t, ctx, store, dsn) })
 	federal := tx
 	federal.FederalOnly = true
 	if _, err := store.Submit(ctx, "fixture", []Request{tx, federal}); !errors.Is(err, ErrConflictingMode) {
