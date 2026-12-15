@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/geography"
@@ -20,6 +21,10 @@ func New(version string, ready func(context.Context) error, catalog CatalogAcces
 	handler := server{version: version, ready: ready, catalog: catalog}
 	router := chi.NewRouter()
 	router.Use(middlewares...)
+	if os.Getenv("APP_ENV") == "development" {
+		router.Get("/docs", docsHandler("text/html", docsHTML))
+		router.Get("/docs/app.js", docsHandler("text/javascript", docsJS))
+	}
 	router.Get("/api/ready", handler.readiness)
 	router.Get("/openapi.json", func(w http.ResponseWriter, _ *http.Request) {
 		contract, err := rawSpec()
