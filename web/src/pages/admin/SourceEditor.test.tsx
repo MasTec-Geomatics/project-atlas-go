@@ -334,3 +334,40 @@ it("discards a delayed result after an edit and drops discovered defaults when t
   expect(screen.getByLabelText("Format")).toHaveValue("OSM");
   expect(screen.getByLabelText("License")).toHaveValue("public");
 });
+
+it("replaces an obsolete file layer during inspection before saving the revised source", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(streamed(discovered))
+    .mockResolvedValueOnce(Response.json({}));
+  vi.stubGlobal("fetch", fetch);
+  openEditor({ ...source, state: "TX", source_layer: "retired" });
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Check link" }));
+  await screen.findByText(/Found GPKG/);
+  expect(screen.getByLabelText("Internal layer")).toHaveValue("wet001");
+  await user.click(screen.getByRole("button", { name: "Save source" }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(fetch.mock.calls[1][1].method).toBe("PATCH");
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
+    revision_id: source.revision_id,
+    source_layer: "wet001",
+    format: "GPKG",
+  });
+});
+
+it("keeps a manual layer override while discarding a discovered format after the sample changes", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(streamed(discovered)));
+  openEditor({ ...source, format: "OSM" });
+  const user = userEvent.setup();
+  const sample = screen.getByLabelText("Check with", { selector: "input" });
+  await user.type(sample, "tx");
+  await user.click(screen.getByRole("button", { name: "Check link" }));
+  await screen.findByText("WET_ID, Area");
+  const layer = screen.getByLabelText("Internal layer");
+  await user.clear(layer);
+  await user.type(layer, "custom");
+  await user.clear(sample);
+  expect(layer).toHaveValue("custom");
+  expect(screen.getByLabelText("Format")).toHaveValue("OSM");
+});

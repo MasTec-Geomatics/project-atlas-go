@@ -377,7 +377,8 @@ export function SourceEditor({
                   value={field.state.value}
                   onChange={(event) => {
                     if (name === "format" || name === "source_layer") {
-                      beforeDiscovery.current = null;
+                      if (beforeDiscovery.current)
+                        beforeDiscovery.current[name] = event.currentTarget.value;
                       check.reset();
                     } else if (name !== "license" && name !== "attribution") changeLink();
                     field.handleChange(event.currentTarget.value);
@@ -450,10 +451,14 @@ export function SourceEditor({
                           }
                           if (
                             values.access_type === "file" &&
-                            !values.source_layer &&
-                            result.layers.length > 1
-                          )
-                            form.setFieldValue("source_layer", result.layers[0].name);
+                            !values.source_layer.includes("{") &&
+                            !result.layers.some((layer) => layer.name === values.source_layer)
+                          ) {
+                            form.setFieldValue(
+                              "source_layer",
+                              result.layers.length > 1 ? result.layers[0].name : "",
+                            );
+                          }
                         });
                       }}
                     >
