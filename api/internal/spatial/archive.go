@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"io/fs"
 	"math"
@@ -136,10 +137,20 @@ func extractEntry(ctx context.Context, root *os.Root, name string, file *zip.Fil
 		return err
 	}
 	limit := int64(file.UncompressedSize64)
-	n, copyErr := io.Copy(io.MultiWriter(output, progress), io.LimitReader(cancelReader{ctx, reader}, limit+1))
+	// archive/zip treats a zero CRC without a descriptor as unspecified.
+	// Verify that case explicitly before a load can checkpoint the archive.
+	sink := io.MultiWriter(output, progress)
+	checksum := crc32.NewIEEE()
+	if file.CRC32 == 0 {
+		sink = io.MultiWriter(sink, checksum)
+	}
+	n, copyErr := io.Copy(sink, io.LimitReader(cancelReader{ctx, reader}, limit+1))
 	closeErr := output.Close()
 	if copyErr != nil || closeErr != nil {
 		return errors.Join(copyErr, closeErr)
+	}
+	if file.CRC32 == 0 && checksum.Sum32() != 0 {
+		return zip.ErrChecksum
 	}
 	if n > limit {
 		return ErrArchiveSize
