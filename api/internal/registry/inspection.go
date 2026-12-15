@@ -39,8 +39,8 @@ func (c Config) ResolveInspection(state string) (Config, error) {
 			return Config{}, errors.New("multiple county placeholders in share name")
 		}
 		member = strings.NewReplacer("{state}", s.Code, "{fips}", s.FIPS).Replace(c.ArchiveMember)
-		// Discover all layers, even when the saved layer also contains a county.
-		c.ArchiveMember, c.Layer = "", ""
+		// County-specific layers and filters apply only after listing files.
+		c.ArchiveMember, c.Layer, c.Keep = "", "", nil
 	}
 	resolved, err := c.resolve(s.Code, s.FIPS, "")
 	if err != nil {

@@ -23,3 +23,20 @@ func TestMissingCountyLayer(t *testing.T) {
 		}
 	}
 }
+
+func TestCountyDiscoveryPreservesFilters(t *testing.T) {
+	cfg := registry.Config{
+		Retrieval: registry.Retrieval{Adapter: registry.GoAnywhere, Format: "ESRI Shapefile", Endpoint: "https://data.example.org/{fips}/archive", ArchiveMember: "well{county}.zip", Layer: "well{county}s"},
+		Keep:      map[string][]string{"county": {"{county}"}},
+	}
+	listing, err := cfg.ResolveInspection("TX")
+	if err != nil || listing.ArchiveMember != "well{county}.zip" || listing.Endpoint != "https://data.example.org/48/archive" {
+		t.Fatalf("discovery: %+v %v", listing, err)
+	}
+	for _, county := range []string{"001", "ABC"} {
+		file, err := cfg.Resolve("TX", county)
+		if err != nil || file.Layer != "well"+county+"s" || len(file.Keep["county"]) != 1 || file.Keep["county"][0] != county {
+			t.Fatalf("county %s: %+v %v", county, file, err)
+		}
+	}
+}
