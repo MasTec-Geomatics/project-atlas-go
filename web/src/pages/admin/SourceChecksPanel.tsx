@@ -63,8 +63,8 @@ export function SourceChecksPanel({ selectedState }: { selectedState?: string | 
     } finally {
       if (!controller.signal.aborted) {
         // Completed observations can survive an interrupted progress stream.
-        await query.invalidateQueries({ queryKey: getReferenceListSourceChecksQueryKey() });
         setRunning(false);
+        void query.invalidateQueries({ queryKey: getReferenceListSourceChecksQueryKey() });
       }
     }
   }

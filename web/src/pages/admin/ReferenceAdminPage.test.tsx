@@ -433,6 +433,10 @@ it("reconciles partial results when a check stream ends early and preserves fede
   let started = false;
   const queued = vi.fn();
   const summaries = vi.fn();
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
     if (url.endsWith("/checks")) {
       if (options.method === "POST") {
@@ -445,6 +449,7 @@ it("reconciles partial results when a check stream ends early and preserves fede
         );
       }
       summaries();
+      if (started) await pending;
       return Response.json({
         checked_at: observation.checked_at,
         checked_count: 1,
@@ -463,6 +468,9 @@ it("reconciles partial results when a check stream ends early and preserves fede
   await user.click(screen.getByRole("button", { name: "Check for updates" }));
   await screen.findByText(/stream ended before completion/i);
   expect(summaries).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Check for updates" })).toBeEnabled();
+  release();
   await user.click(await screen.findByRole("button", { name: "Load available updates" }));
   expect(queued).toHaveBeenCalledExactlyOnceWith(
     JSON.stringify([
