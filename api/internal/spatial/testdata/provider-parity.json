@@ -1,0 +1,9 @@
+[
+  {"name":"reserved","properties":{"ID":7,"STATE":"Texas","ACRES":123456789.12345},"measured":true},
+  {"name":"filter","properties":{"CODE":"5"},"filter":{"absent":["5"]}},
+  {"name":"aliases","properties":{"ID":7,"source_id":"provider"}},
+  {"name":"lettercase","properties":{"Name":"A","NAME":"B"}},
+  {"name":"empty","empty":true},
+  {"name":"nonspatial","properties":{"NAME":"marsh"},"nonspatial":true},
+  {"name":"null","properties":{"NAME":"marsh"},"null":true}
+]

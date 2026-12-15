@@ -332,6 +332,7 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 			t.Fatal("approval allowed replacement")
 		}
 	})
+	t.Run("provider comparison", func(t *testing.T) { testProviderParity(t, ctx, pool) })
 	replaced, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
