@@ -1,4 +1,16 @@
-import { Alert, Button, Checkbox, Drawer, Select, Stack, Textarea, TextInput } from "@mantine/core";
+import {
+  Alert,
+  Autocomplete,
+  Progress,
+  Text,
+  Button,
+  Checkbox,
+  Drawer,
+  Select,
+  Stack,
+  Textarea,
+  TextInput,
+} from "@mantine/core";
 import { useForm } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -11,8 +23,15 @@ import {
   getReferenceListSourcesQueryKey,
   useReferenceCreateSource,
   useReferenceUpdateSource,
+  useReferenceListStates,
+  type CheckEvent,
+  type CheckRequest,
+  type CheckResult,
   type SourceRead,
 } from "@/api/generated";
+
+import { checkSource } from "@/api/sourceChecks";
+import { percentDone, stageText } from "./progressText";
 
 const fields = [
   { name: "layer", label: "Layer", placeholder: "hydro.wetlands" },
@@ -76,11 +95,147 @@ function defaults(source: SourceRead | null): Values {
   };
 }
 
+function automaticClip({ state, layer }: Values) {
+  return state ? undefined : layer !== "boundaries.states";
+}
+
 const flags = [
-  { name: "clip_to_state", label: "Clip to the state boundary" },
   { name: "is_enabled", label: "Enabled" },
-  { name: "is_heavy", label: "Heavy" },
+  {
+    name: "is_heavy",
+    label: "Heavy",
+    description: "New loads using this source count toward the limit on concurrent heavy loads.",
+  },
 ] as const;
+
+function matchesTemplate(name: string, template: string) {
+  const [prefix, suffix] = template.split("{county}");
+  if (suffix === undefined) return name === template;
+  return (
+    name.startsWith(prefix) &&
+    name.endsWith(suffix) &&
+    /^[0-9a-z]+$/i.test(name.slice(prefix.length, name.length - suffix.length))
+  );
+}
+
+function requestFor(values: Values, sample: string): CheckRequest {
+  const service = values.access_type === "service";
+  return {
+    layer: values.layer,
+    state: values.state || sample,
+    download_url: values.download_url,
+    access_type: values.access_type,
+    file_name: values.file_name || null,
+    format: service ? values.format : "",
+    source_layer: service && values.format === "WFS" ? values.source_layer : undefined,
+  };
+}
+
+function canCheck(request: CheckRequest) {
+  return (
+    schema.shape.layer.safeParse(request.layer).success &&
+    /^[A-Z]{2}$/.test(request.state) &&
+    request.download_url.startsWith("https://") &&
+    (request.access_type !== "share" || !!request.file_name) &&
+    (request.access_type !== "service" || !!request.format) &&
+    (request.format !== "WFS" || !!request.source_layer)
+  );
+}
+
+function useLinkCheck() {
+  const active = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [event, setEvent] = useState<CheckEvent>();
+  const [error, setError] = useState<string>();
+  useEffect(() => () => active.current?.abort(), []);
+
+  function reset() {
+    active.current?.abort();
+    active.current = null;
+    setBusy(false);
+    setError(undefined);
+    setEvent(undefined);
+  }
+
+  async function run(request: CheckRequest, apply: (result: CheckResult) => void) {
+    reset();
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true);
+    try {
+      await checkSource(request, controller.signal, (next) => {
+        if (controller.signal.aborted) return;
+        setEvent(next);
+        if (next.stage === "done" && next.result) apply(next.result);
+      });
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      if (cause instanceof ApiError && cause.status === 422) {
+        setError("Check the registered provider, layer, state and access settings.");
+      } else {
+        setError(cause instanceof Error ? cause.message : "The link could not be checked.");
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        active.current = null;
+        setBusy(false);
+      }
+    }
+  }
+  return { busy, error, event, reset, run };
+}
+
+function Discovery({
+  values,
+  result,
+  select,
+}: {
+  values: Values;
+  result: CheckResult;
+  select: (name: string) => void;
+}) {
+  const selected =
+    (values.access_type === "service" && result.layers.length === 1
+      ? result.layers[0]
+      : undefined) ??
+    result.layers.find((layer) => matchesTemplate(layer.name, values.source_layer)) ??
+    (!values.source_layer ? result.layers[0] : undefined);
+  return (
+    <>
+      <Text size="sm">
+        Found {result.format} · {result.layers.length} dataset{" "}
+        {result.layers.length === 1 ? "layer" : "layers"}
+      </Text>
+      {values.access_type === "file" && (result.layers.length > 1 || !selected) && (
+        <Select
+          label="Dataset layer"
+          data={result.layers.map((layer) => layer.name)}
+          value={selected?.name ?? null}
+          searchable
+          allowDeselect={false}
+          onChange={(value) => {
+            if (value) select(value);
+          }}
+        />
+      )}
+      {selected ? (
+        <Stack gap={2}>
+          <Text size="sm" fw={600}>
+            Fields in {selected.name}
+          </Text>
+          <Text size="sm" aria-label="Fields" style={{ overflowWrap: "anywhere" }}>
+            {selected.fields.join(", ") || "No attributes"}
+          </Text>
+        </Stack>
+      ) : (
+        <Text size="sm">
+          Check the internal layer against the sample layers (
+          {result.layers.map((layer) => layer.name).join(", ")}).
+        </Text>
+      )}
+    </>
+  );
+}
 
 export function SourceEditor({
   source: initialSource,
@@ -97,6 +252,11 @@ export function SourceEditor({
       mounted.current = false;
     };
   }, []);
+  const check = useLinkCheck();
+  const beforeDiscovery = useRef<Pick<Values, "format" | "source_layer"> | null>(null);
+  const [sample, setSample] = useState("");
+  // The sources page already fetches states. Keep manual entry available while it loads.
+  const states = useReferenceListStates({ query: { enabled: false } });
   const query = useQueryClient();
   const create = useReferenceCreateSource();
   const revise = useReferenceUpdateSource();
@@ -109,6 +269,7 @@ export function SourceEditor({
       const { layer, state, filters: filterText, ...settings } = value;
       const data = {
         ...settings,
+        clip_to_state: automaticClip(value) ?? settings.clip_to_state,
         source_layer: settings.source_layer || null,
         file_name: settings.file_name || null,
         license: settings.license || null,
@@ -157,12 +318,31 @@ export function SourceEditor({
     },
   });
 
+  // Restore the original draft if a result belongs to a different link or sample.
+  function changeLink() {
+    check.reset();
+    const original = beforeDiscovery.current;
+    if (original) {
+      form.setFieldValue("format", original.format);
+      form.setFieldValue("source_layer", original.source_layer);
+      beforeDiscovery.current = null;
+    }
+  }
+
   return (
-    <Drawer opened onClose={close} title={source ? "Edit source" : "Add source"} position="right">
+    <Drawer
+      opened
+      onClose={() => {
+        check.reset();
+        close();
+      }}
+      title={source ? "Edit source" : "Add source"}
+      position="right"
+    >
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void form.handleSubmit();
+          if (!check.busy) void form.handleSubmit();
         }}
       >
         <Stack>
@@ -173,8 +353,10 @@ export function SourceEditor({
                 label="Access"
                 value={field.state.value}
                 onChange={(value) => {
-                  if (value === "file" || value === "service" || value === "share")
+                  if (value === "file" || value === "service" || value === "share") {
+                    changeLink();
                     field.handleChange(value);
+                  }
                 }}
                 data={[
                   { value: "file", label: "File download" },
@@ -193,13 +375,103 @@ export function SourceEditor({
                   {...options}
                   readOnly={!!source && (name === "layer" || name === "state")}
                   value={field.state.value}
-                  onChange={(event) => field.handleChange(event.currentTarget.value)}
+                  onChange={(event) => {
+                    if (name === "format" || name === "source_layer") {
+                      beforeDiscovery.current = null;
+                      check.reset();
+                    } else if (name !== "license" && name !== "attribution") changeLink();
+                    field.handleChange(event.currentTarget.value);
+                  }}
                   onBlur={field.handleBlur}
                   error={field.state.meta.errors[0]?.message}
                 />
               )}
             </form.Field>
           ))}
+          <form.Subscribe selector={(state) => state.values}>
+            {(values) => {
+              const request = requestFor(values, sample);
+              const progress = check.event;
+              const percent = percentDone(progress?.progress_done, progress?.progress_total);
+              return (
+                <>
+                  {!values.state && (
+                    <Autocomplete
+                      label="Check with"
+                      description="Two-letter state for this sample only. Coverage stays federal."
+                      data={
+                        states.data?.status === 200
+                          ? states.data.data.map((state) => state.code)
+                          : []
+                      }
+                      value={sample}
+                      onChange={(value) => {
+                        changeLink();
+                        setSample(value.toUpperCase());
+                      }}
+                    />
+                  )}
+                  {values.access_type === "service" && (
+                    <Text size="sm">
+                      Use ESRIJSON or GeoJSON for ArcGIS. For WFS, enter WFS and the internal layer.
+                    </Text>
+                  )}
+                  {check.busy ? (
+                    <>
+                      <Progress
+                        value={percent ?? 100}
+                        animated={percent === null}
+                        aria-label="Check link progress"
+                      />
+                      <Text role="status" size="sm">
+                        {stageText(
+                          progress?.stage,
+                          progress?.progress_done,
+                          progress?.progress_total,
+                        ) ?? "Opening the link"}
+                      </Text>
+                      <Button type="button" variant="default" onClick={check.reset}>
+                        Cancel check
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="light"
+                      disabled={!canCheck(request)}
+                      onClick={() => {
+                        void check.run(request, (result) => {
+                          if (values.access_type !== "service") {
+                            beforeDiscovery.current ??= {
+                              format: values.format,
+                              source_layer: values.source_layer,
+                            };
+                            form.setFieldValue("format", result.format);
+                          }
+                          if (
+                            values.access_type === "file" &&
+                            !values.source_layer &&
+                            result.layers.length > 1
+                          )
+                            form.setFieldValue("source_layer", result.layers[0].name);
+                        });
+                      }}
+                    >
+                      Check link
+                    </Button>
+                  )}
+                  {check.error && <Alert color="red">{check.error}</Alert>}
+                  {progress?.stage === "done" && progress.result && (
+                    <Discovery
+                      values={values}
+                      result={progress.result}
+                      select={(name) => form.setFieldValue("source_layer", name)}
+                    />
+                  )}
+                </>
+              );
+            }}
+          </form.Subscribe>
           <form.Field name="filters">
             {(field) => (
               <Textarea
@@ -212,11 +484,32 @@ export function SourceEditor({
               />
             )}
           </form.Field>
-          {flags.map(({ name, label }) => (
+          <form.Subscribe selector={({ values }) => automaticClip(values)}>
+            {(forced) => (
+              <form.Field name="clip_to_state">
+                {(field) => (
+                  <Checkbox
+                    label="Clip to the state boundary"
+                    checked={forced ?? field.state.value}
+                    disabled={forced !== undefined}
+                    description={
+                      forced === undefined
+                        ? undefined
+                        : forced
+                          ? "Federal data is clipped to each state when loaded."
+                          : "This layer supplies the state boundary."
+                    }
+                    onChange={(event) => field.handleChange(event.currentTarget.checked)}
+                  />
+                )}
+              </form.Field>
+            )}
+          </form.Subscribe>
+          {flags.map(({ name, ...options }) => (
             <form.Field name={name} key={name}>
               {(field) => (
                 <Checkbox
-                  label={label}
+                  {...options}
                   checked={field.state.value}
                   onChange={(event) => field.handleChange(event.currentTarget.checked)}
                 />
@@ -225,7 +518,7 @@ export function SourceEditor({
           ))}
           <form.Subscribe selector={(state) => state.isSubmitting}>
             {(pending) => (
-              <Button type="submit" loading={pending}>
+              <Button type="submit" loading={pending} disabled={check.busy}>
                 Save source
               </Button>
             )}

@@ -48,7 +48,7 @@ function bytesText(name: string, done: number | null, total: number | null): str
  * What a load or a link check is doing, by its stage, such as
  * `Unzipping: 340.0 MB of 1.2 GB` or `Copying data: 40%`, or `null` for no stage.
  *
- * Downloading and unzipping count bytes, copying counts percent, and swapping and
+ * Downloading, unzipping and transforming count bytes, copying counts percent, and swapping and
  * reading have no count.
  */
 export function stageText(
@@ -63,6 +63,8 @@ export function stageText(
       return bytesText("Downloading", counted, of);
     case "unzipping":
       return bytesText("Unzipping", counted, of);
+    case "transforming":
+      return bytesText("Transforming", counted, of);
     case "copying":
       return counted === null ? "Copying data" : `Copying data: ${counted}%`;
     case "swapping":

@@ -5,6 +5,7 @@ import {
   Checkbox,
   Group,
   List,
+  Loader,
   Modal,
   MultiSelect,
   Progress,
@@ -55,12 +56,12 @@ type BoxState = LoadRead | "waiting" | undefined;
 /** Called with the run ids of the loads to cancel, to ask before canceling them. */
 type AskToCancel = (runIds: number[]) => void;
 
-function canCancel(load: LoadRead | undefined): load is LoadRead {
+function canCancel(load: LoadRead | undefined): boolean {
   return load?.status === "queued" || load?.status === "running";
 }
 
 // Keep polling while the worker reconciles a load, even though cancellation is closed.
-function isActive(load: LoadRead | undefined): load is LoadRead {
+function isActive(load: LoadRead | undefined): boolean {
   return load?.status === "reconciling" || canCancel(load);
 }
 
@@ -78,6 +79,14 @@ function loadKey(layer: string, state: string, federalOnly: boolean): string {
 
 function keyOf(load: LoadRead): string {
   return loadKey(load.layer, load.state, load.federal_only);
+}
+
+/** Older catalogs omit state_codes and leave individual state validation to the API. */
+function covers(layer: LayerRead, state: string): boolean {
+  return (
+    layer.has_federal_source ||
+    (state !== ALL_STATES && (layer.state_codes === undefined || layer.state_codes.includes(state)))
+  );
 }
 
 function newest(a: LoadRead | undefined, b: LoadRead | undefined): LoadRead | undefined {
@@ -165,6 +174,37 @@ function CancelButton({ runIds, name, askToCancel }: CancelButtonProps) {
   );
 }
 
+/** Keep an unknown stage total indeterminate, including for streaming downloads. */
+function RunningProgress({
+  load,
+  label,
+  includeState = false,
+}: {
+  load: LoadRead;
+  label: string;
+  includeState?: boolean;
+}) {
+  const percent = percentDone(load.progress_done, load.progress_total);
+  const stage = stageText(load.stage, load.progress_done, load.progress_total) ?? "Running";
+  const name = includeState ? `${label} ${load.state} running` : `${label} running`;
+  const text = includeState ? `${load.state} · ${stage}` : stage;
+
+  if (percent === null) {
+    return (
+      <Group gap={4} wrap="nowrap">
+        <Loader size="xs" role="progressbar" aria-label={name} />
+        <Text size="xs">{text}</Text>
+      </Group>
+    );
+  }
+  return (
+    <Stack gap={4}>
+      <Progress value={percent} striped animated aria-label={name} />
+      <Text size="xs">{text}</Text>
+    </Stack>
+  );
+}
+
 interface LoadStatusProps {
   load: BoxState;
   label: string;
@@ -177,7 +217,7 @@ interface LoadStatusProps {
  * While it's waiting or running, a Cancel button cancels it.
  *
  * While downloading, unzipping, or copying, the bar fills as the stage goes, such as
- * `Unzipping: 340.0 MB of 1.2 GB`. When the stage has no count, it stays full and moving.
+ * `Unzipping: 340.0 MB of 1.2 GB`. An unknown total shows a spinner.
  */
 function LoadStatus({ load, label, name, askToCancel }: LoadStatusProps) {
   if (load === undefined) return null;
@@ -186,7 +226,7 @@ function LoadStatus({ load, label, name, askToCancel }: LoadStatusProps) {
     return (
       <Stack gap={4} align="start">
         <Text size="sm" c="var(--color-med-dk-gray)">
-          waiting
+          {load !== "waiting" && load.error ? `Retry queued · ${load.error}` : "waiting"}
         </Text>
         {load !== "waiting" && (
           <CancelButton runIds={[load.id]} name={name} askToCancel={askToCancel} />
@@ -198,12 +238,9 @@ function LoadStatus({ load, label, name, askToCancel }: LoadStatusProps) {
   if (load.status === "reconciling") return <Text size="sm">Reconciling</Text>;
 
   if (load.status === "running") {
-    const percent = percentDone(load.progress_done, load.progress_total);
-    const text = stageText(load.stage, load.progress_done, load.progress_total);
     return (
       <Stack gap={4}>
-        <Progress value={percent ?? 100} striped animated aria-label={`${label} running`} />
-        {text !== null && <Text size="xs">{text}</Text>}
+        <RunningProgress load={load} label={label} />
         <Group>
           <CancelButton runIds={[load.id]} name={name} askToCancel={askToCancel} />
         </Group>
@@ -243,40 +280,70 @@ function LoadStatus({ load, label, name, askToCancel }: LoadStatusProps) {
 }
 
 interface AllStatesStatusProps {
-  boxes: [string, BoxState][];
+  boxes: BoxState[];
   label: string;
   name: string;
   askToCancel: AskToCancel;
 }
 
 /**
- * The All states box: how many states are done while loads run, with a Cancel button for
- * every state still waiting or running, then a summary with each failed state's error.
+ * The All states box shows the overall count, each active stage, and any failures.
+ * Its Cancel button targets only queued and running loads.
  *
  * Args:
- *   boxes: Each state's code and what its own box would show.
+ *   boxes: What each state's own box would show.
  *   label: The box's label, for the progress bar.
  *   name: What its Cancel button cancels, such as `wetlands for All states (Federal only)`.
  *   askToCancel: Asks before canceling.
  */
 function AllStatesStatus({ boxes, label, name, askToCancel }: AllStatesStatusProps) {
-  const shown = boxes.filter(([, box]) => box !== undefined);
+  const shown = boxes.filter((box) => box !== undefined);
   if (shown.length === 0) return null;
 
-  const done = shown.filter(([, box]) => box !== "waiting" && !isActive(box));
+  const loads = shown.filter((box) => box !== "waiting");
+  const done = loads.filter((load) => !isActive(load));
+  const failed = done.filter((load) => load.status === "failed");
+  const canceled = done.filter((load) => load.status === "canceled").length;
+  const failures = failed.map((load) => (
+    <Text key={load.id} size="xs" c="var(--color-rust)">
+      {`${load.state}: ${load.error ?? "no error recorded"}`}
+    </Text>
+  ));
+
   if (done.length < shown.length) {
-    const active = shown.flatMap(([, box]) =>
-      box !== "waiting" && canCancel(box) ? [box.id] : [],
-    );
+    const active = loads.filter(canCancel).map((load) => load.id);
+    const running = loads.filter((load) => load.status === "running");
+    const queued = loads.filter((load) => load.status === "queued").length;
+    const waiting = shown.length - loads.length;
+    const summary = [
+      running.length && `${running.length} running`,
+      queued && `${queued} queued`,
+      waiting && `${waiting} waiting`,
+      failed.length && `${failed.length} failed`,
+      canceled && `${canceled} canceled`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
     return (
       <Stack gap={4}>
-        <Progress
-          value={(done.length / shown.length) * 100}
-          striped
-          animated
-          aria-label={`${label} running`}
-        />
+        <Progress value={(done.length / shown.length) * 100} aria-label={`${label} states done`} />
         <Text size="xs">{`${done.length} of ${shown.length} states done`}</Text>
+        {summary && <Text size="xs">{summary}</Text>}
+        {loads
+          .filter((load) => load.status === "queued" && load.error)
+          .map((load) => (
+            <Text key={load.id} size="xs">{`${load.state} · Retry queued · ${load.error}`}</Text>
+          ))}
+        {running.map((load) => (
+          <RunningProgress key={load.id} load={load} label={label} includeState />
+        ))}
+        {loads
+          .filter((load) => load.status === "reconciling")
+          .map((load) => (
+            <Text key={load.id} size="xs">{`${load.state} · Reconciling`}</Text>
+          ))}
+        {failures}
         {active.length > 0 && (
           <Group>
             <CancelButton runIds={active} name={name} askToCancel={askToCancel} />
@@ -286,12 +353,6 @@ function AllStatesStatus({ boxes, label, name, askToCancel }: AllStatesStatusPro
     );
   }
 
-  const failed = done.flatMap(([state, box]) =>
-    box !== undefined && box !== "waiting" && box.status === "failed" ? [{ state, box }] : [],
-  );
-  const canceled = done.filter(
-    ([, box]) => box !== undefined && box !== "waiting" && box.status === "canceled",
-  ).length;
   if (failed.length === 0 && canceled === 0) {
     return (
       <Stack gap={0}>
@@ -311,9 +372,7 @@ function AllStatesStatus({ boxes, label, name, askToCancel }: AllStatesStatusPro
           ? `${succeeded} succeeded, ${failed.length} failed`
           : `${succeeded} succeeded, ${failed.length} failed, ${canceled} canceled`}
       </Text>
-      {failed.map(({ state, box }) => (
-        <Text key={state} size="xs">{`${state}: ${box.error ?? "no error recorded"}`}</Text>
-      ))}
+      {failures}
     </Stack>
   );
 }
@@ -434,30 +493,32 @@ export function ReferenceAdminPage() {
   }, [active, followed]);
 
   const allStatesPicked = pickedStates.includes(ALL_STATES);
-  const shownLayers = allStatesPicked
-    ? allLayers.filter((layer) => layer.has_federal_source)
-    : allLayers;
-  const rows = allStatesPicked
-    ? [ALL_STATES]
-    : [
-        ...new Set([
-          ...pickedStates,
-          ...followedKeys.map((key) => key.split("|")[1]),
-          ...runningLoads.map((load) => load.state),
-        ]),
-      ].sort();
+  // Restore active rows after reload. Once states are picked, keep unrelated work
+  // visible under Other loads without including it in the selection controls.
+  const tracked = [...new Set([...followedKeys, ...runningLoads.map(keyOf)])];
+  const rows =
+    pickedStates.length > 0
+      ? [...pickedStates].sort()
+      : [...new Set(tracked.map((key) => key.split("|")[1]))].sort();
+  const shownLayers = allLayers.filter((layer) => rows.some((state) => covers(layer, state)));
+  const available = new Set(
+    shownLayers.flatMap((layer) =>
+      rows.filter((state) => covers(layer, state)).map((state) => boxKey(layer.name, state)),
+    ),
+  );
 
-  // Loads the All states row leaves out: from a state's own source, or of a layer that isn't
-  // shown, such as one whose federal source was disabled while it loaded.
-  const shownNames = new Set(shownLayers.map((layer) => layer.name));
-  const otherKeys = allStatesPicked
-    ? [...new Set([...followedKeys, ...runningLoads.map(keyOf)])]
-        .filter((key) => {
-          const [layer, , kind] = key.split("|");
-          return loadState(key) !== undefined && (kind === "own" || !shownNames.has(layer));
-        })
-        .sort()
-    : [];
+  // A catalog refresh may remove coverage for an already checked box.
+  const validSelection = [...selected].filter((key) => available.has(key));
+  if (validSelection.length !== selected.size) setSelected(new Set(validSelection));
+
+  const otherKeys = tracked
+    .filter((key) => {
+      if (loadState(key) === undefined) return false;
+      const [layer, state, kind] = key.split("|");
+      if (allStatesPicked) return kind === "own" || !available.has(boxKey(layer, ALL_STATES));
+      return !available.has(boxKey(layer, state));
+    })
+    .sort();
 
   const stateOptions = [
     { value: ALL_STATES, label: ALL_STATES_LABEL },
@@ -516,17 +577,13 @@ export function ReferenceAdminPage() {
     };
   }
 
-  const everyKey = shownLayers.flatMap((layer) => rows.map((state) => boxKey(layer.name, state)));
-  // Only boxes on the page count: a checked layer leaves the All states row when its
-  // federal source is disabled.
-  const selectedCount = everyKey.filter((key) => selected.has(key)).length;
-
   function sendLoads() {
     const data: LoadRequest[] = [];
     for (const state of rows) {
       const codes = state === ALL_STATES ? allStates.map((item) => item.code) : [state];
       for (const layer of shownLayers) {
-        if (selected.has(boxKey(layer.name, state))) {
+        const key = boxKey(layer.name, state);
+        if (available.has(key) && selected.has(key)) {
           data.push(
             ...codes.map((code) => ({
               layer: layer.name,
@@ -654,6 +711,10 @@ export function ReferenceAdminPage() {
             <Text size="sm">No layer has an enabled federal source.</Text>
           )}
 
+          {!allStatesPicked && rows.length > 0 && layers.isSuccess && shownLayers.length === 0 && (
+            <Text size="sm">No enabled sources for these states.</Text>
+          )}
+
           {readErrors.length > 0 && (
             <Alert color="var(--color-rust)" title="The page couldn't read everything it needs">
               <List>
@@ -711,7 +772,9 @@ export function ReferenceAdminPage() {
                     <Table.Tr className={classes.headRow}>
                       <Table.Th>State</Table.Th>
                       {layersInGroup.map((layer) => {
-                        const keys = rows.map((state) => boxKey(layer.name, state));
+                        const keys = rows
+                          .map((state) => boxKey(layer.name, state))
+                          .filter((key) => available.has(key));
                         return (
                           <Table.Th key={layer.name}>
                             <Checkbox
@@ -727,7 +790,9 @@ export function ReferenceAdminPage() {
                   </Table.Thead>
                   <Table.Tbody>
                     {rows.map((state) => {
-                      const keys = layersInGroup.map((layer) => boxKey(layer.name, state));
+                      const keys = layersInGroup
+                        .map((layer) => boxKey(layer.name, state))
+                        .filter((key) => available.has(key));
                       return (
                         <Table.Tr key={state}>
                           <Table.Th scope="row">
@@ -740,6 +805,13 @@ export function ReferenceAdminPage() {
                           </Table.Th>
                           {layersInGroup.map((layer) => {
                             const key = boxKey(layer.name, state);
+                            if (!available.has(key)) {
+                              return (
+                                <Table.Td key={key}>
+                                  <Text size="xs">No enabled source</Text>
+                                </Table.Td>
+                              );
+                            }
                             const label = `Load ${layer.title} for ${rowName(state)}`;
                             return (
                               <Table.Td key={key}>
@@ -751,10 +823,9 @@ export function ReferenceAdminPage() {
                                   />
                                   {state === ALL_STATES ? (
                                     <AllStatesStatus
-                                      boxes={allStates.map(({ code }) => [
-                                        code,
+                                      boxes={allStates.map(({ code }) =>
                                         loadState(loadKey(layer.name, code, true)),
-                                      ])}
+                                      )}
                                       label={label}
                                       name={`${layer.title} for ${rowName(state)}`}
                                       askToCancel={setToCancel}
@@ -819,18 +890,18 @@ export function ReferenceAdminPage() {
 
       {rows.length > 0 && (
         <footer className={classes.actions}>
-          <Text className={classes.selectedCount}>{`${selectedCount} loads selected`}</Text>
+          <Text className={classes.selectedCount}>{`${validSelection.length} loads selected`}</Text>
           <Button
             variant="default"
-            onClick={() => setSelected(new Set(everyKey))}
-            disabled={everyKey.length === 0}
+            onClick={() => setSelected(new Set(available))}
+            disabled={available.size === 0}
           >
             Select all
           </Button>
           <Button
             variant="default"
             onClick={() => setSelected(new Set())}
-            disabled={selectedCount === 0}
+            disabled={validSelection.length === 0}
           >
             Clear
           </Button>
@@ -842,7 +913,9 @@ export function ReferenceAdminPage() {
           <Button
             onClick={sendLoads}
             // Without the last loads, the page can't tell an old result from the new one.
-            disabled={selectedCount === 0 || allStates.length === 0 || loads.data === undefined}
+            disabled={
+              validSelection.length === 0 || allStates.length === 0 || loads.data === undefined
+            }
             loading={startLoads.isPending}
           >
             Load
