@@ -97,6 +97,9 @@ func (r Change) apply(ctx context.Context, q *policydb.Queries, actor identity.S
 	if !time.Now().Before(actor.ExpiresAt) || !identity.SessionCurrent(actor.AuthenticatedAt, authority.AuthenticationCutoff) {
 		return Result{}, identity.ErrUnauthenticated
 	}
+	if !authority.Authorized {
+		return Result{}, ErrDenied
+	}
 	if !r.valid() {
 		return Result{}, ErrInvalid
 	}
@@ -156,7 +159,7 @@ func (r Change) apply(ctx context.Context, q *policydb.Queries, actor identity.S
 }
 
 func (r Change) valid() bool {
-	if strings.TrimSpace(r.Key) == "" || !utf8.ValidString(r.Key) {
+	if strings.TrimSpace(r.Key) == "" || len(r.Key) > 128 || !utf8.ValidString(r.Key) {
 		return false
 	}
 	if r.Action == Revoke {

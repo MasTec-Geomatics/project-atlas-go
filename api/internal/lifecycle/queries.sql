@@ -5,10 +5,10 @@ SELECT pg_advisory_xact_lock(28004);
 SELECT set_config('atlas.iam_correlation',gen_random_uuid()::text,true)::text AS operation_id;
 
 -- name: Authority :one
-SELECT u.authentication_cutoff, atlas_auth.full_admin(u.id)::boolean AS authorized
+SELECT u.authentication_cutoff, (i.retired_at IS NULL AND atlas_auth.full_admin(u.id))::boolean AS authorized
 FROM atlas_auth.users u JOIN atlas_auth.external_identities i ON i.user_id=u.id
 WHERE u.id=sqlc.arg(actor)::bigint AND i.issuer=sqlc.arg(issuer)::text AND i.subject=sqlc.arg(subject)::text
-AND i.retired_at IS NULL AND EXISTS(SELECT FROM atlas_auth.policy_activation);
+AND EXISTS(SELECT FROM atlas_auth.policy_activation);
 
 -- name: Receipt :one
 SELECT operation_id::text AS operation_id, user_id, version, coalesce(enrollment_id::text,'')::text AS enrollment_id, state, request_hash

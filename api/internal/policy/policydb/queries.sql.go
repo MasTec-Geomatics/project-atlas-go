@@ -57,10 +57,11 @@ func (q *Queries) CreateRole(ctx context.Context, name string) (int64, error) {
 
 const currentActor = `-- name: CurrentActor :one
 SELECT u.authentication_cutoff,
+    (i.retired_at IS NULL AND atlas_auth.full_admin(u.id))::boolean AS authorized,
     ARRAY(SELECT e.permission FROM atlas_auth.effective_permissions e WHERE e.user_id=u.id)::text[] AS permissions
 FROM atlas_auth.users u JOIN atlas_auth.external_identities i ON i.user_id=u.id
-WHERE u.id = $1::bigint AND i.issuer=$2::text AND i.subject=$3::text AND i.retired_at IS NULL
-    AND atlas_auth.full_admin(u.id) AND EXISTS(SELECT FROM atlas_auth.policy_activation)
+WHERE u.id = $1::bigint AND i.issuer=$2::text AND i.subject=$3::text
+    AND EXISTS(SELECT FROM atlas_auth.policy_activation)
 `
 
 type CurrentActorParams struct {
@@ -71,13 +72,14 @@ type CurrentActorParams struct {
 
 type CurrentActorRow struct {
 	AuthenticationCutoff pgtype.Timestamptz
+	Authorized           bool
 	Permissions          []string
 }
 
 func (q *Queries) CurrentActor(ctx context.Context, arg CurrentActorParams) (CurrentActorRow, error) {
 	row := q.db.QueryRow(ctx, currentActor, arg.Actor, arg.Issuer, arg.Subject)
 	var i CurrentActorRow
-	err := row.Scan(&i.AuthenticationCutoff, &i.Permissions)
+	err := row.Scan(&i.AuthenticationCutoff, &i.Authorized, &i.Permissions)
 	return i, err
 }
 

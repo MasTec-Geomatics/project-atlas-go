@@ -295,6 +295,20 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	change(admin, grant, ErrDenied)
 	assert(`SELECT count(*)>=2 FROM audit.iam_events WHERE outcome='denied' AND actor_id=1 AND action='create_role' AND reason_code IS NOT NULL`)
 	exec("INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES (1,3)")
+	blockWriter("UPDATE atlas_auth.users SET status='inactive' WHERE id=1", identity.ErrUnauthenticated, "invalid_session")
+	admin.AuthenticatedAt = time.Now()
+	change(admin, grant, ErrDenied)
+	exec("UPDATE atlas_auth.users SET status='active' WHERE id=1")
+	exec("INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES (1,3)")
+	admin.AuthenticatedAt = time.Now()
+	// An alternate active link keeps the employee an administrator, but cannot
+	// authorize a retired binding, even with fresh authentication.
+	exec("INSERT INTO atlas_auth.external_identities(user_id,issuer,subject) VALUES (1,'test','alternate')")
+	blockWriter("UPDATE atlas_auth.external_identities SET retired_at=clock_timestamp() WHERE subject='user1'", identity.ErrUnauthenticated, "invalid_session")
+	admin.AuthenticatedAt = time.Now()
+	change(admin, grant, ErrDenied)
+	admin.Subject = "alternate"
+	change(admin, grant, nil)
 	blockWriter("UPDATE atlas_auth.users SET authentication_cutoff='infinity' WHERE id=1", identity.ErrUnauthenticated, "invalid_session")
 }
 

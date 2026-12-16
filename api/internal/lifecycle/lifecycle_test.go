@@ -331,4 +331,42 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
             UNION ALL SELECT to_jsonb(t)::text FROM atlas_auth.enrollments t
             UNION ALL SELECT to_jsonb(t)::text FROM atlas_auth.external_effects t
         ) AS persisted WHERE raw LIKE '%session-token-canary%' OR raw LIKE '%invitation-url-canary%')`)
+
+	// Retire the admitted binding while a writer waits on the policy lock.
+	// Another active link keeps the actor's full_admin check true.
+	exec("INSERT INTO atlas_auth.external_identities(user_id,issuer,subject) VALUES (1,'fixture','alternate')")
+	holder, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := holder.Exec(ctx, "UPDATE atlas_auth.external_identities SET retired_at=clock_timestamp() WHERE subject='user1'"); err != nil {
+		t.Fatal(err)
+	}
+	blocked, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	create.Key, create.Name = "blocked", "blocked"
+	done := make(chan error, 1)
+	go func() { _, err := Apply(blocked, db, provider, a, create); done <- err }()
+	for {
+		var waiting bool
+		if err := holder.QueryRow(blocked, `SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND objid=28004 AND NOT granted)`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, identity.ErrUnauthenticated) {
+		t.Fatalf("retired session: %v", err)
+	}
+	assert(`SELECT EXISTS(SELECT FROM audit.iam_events WHERE actor_id=1 AND action='create_employee'
+		AND outcome='denied' AND reason_code='invalid_session')`)
+	change(proof(1, "user1"), create, ErrDenied)
+	assert("SELECT NOT EXISTS(SELECT FROM atlas_auth.users WHERE name='blocked')")
+	change(proof(1, "alternate"), create, nil)
 }

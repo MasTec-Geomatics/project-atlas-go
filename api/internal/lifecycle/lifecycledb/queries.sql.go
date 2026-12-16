@@ -77,10 +77,10 @@ func (q *Queries) AddLink(ctx context.Context, arg AddLinkParams) error {
 }
 
 const authority = `-- name: Authority :one
-SELECT u.authentication_cutoff, atlas_auth.full_admin(u.id)::boolean AS authorized
+SELECT u.authentication_cutoff, (i.retired_at IS NULL AND atlas_auth.full_admin(u.id))::boolean AS authorized
 FROM atlas_auth.users u JOIN atlas_auth.external_identities i ON i.user_id=u.id
 WHERE u.id=$1::bigint AND i.issuer=$2::text AND i.subject=$3::text
-AND i.retired_at IS NULL AND EXISTS(SELECT FROM atlas_auth.policy_activation)
+AND EXISTS(SELECT FROM atlas_auth.policy_activation)
 `
 
 type AuthorityParams struct {

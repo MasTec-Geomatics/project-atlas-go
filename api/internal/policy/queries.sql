@@ -6,10 +6,11 @@ SELECT set_config('atlas.iam_correlation', gen_random_uuid()::text, true)::text 
 
 -- name: CurrentActor :one
 SELECT u.authentication_cutoff,
+    (i.retired_at IS NULL AND atlas_auth.full_admin(u.id))::boolean AS authorized,
     ARRAY(SELECT e.permission FROM atlas_auth.effective_permissions e WHERE e.user_id=u.id)::text[] AS permissions
 FROM atlas_auth.users u JOIN atlas_auth.external_identities i ON i.user_id=u.id
-WHERE u.id = sqlc.arg(actor)::bigint AND i.issuer=sqlc.arg(issuer)::text AND i.subject=sqlc.arg(subject)::text AND i.retired_at IS NULL
-    AND atlas_auth.full_admin(u.id) AND EXISTS(SELECT FROM atlas_auth.policy_activation);
+WHERE u.id = sqlc.arg(actor)::bigint AND i.issuer=sqlc.arg(issuer)::text AND i.subject=sqlc.arg(subject)::text
+    AND EXISTS(SELECT FROM atlas_auth.policy_activation);
 
 -- name: Receipt :one
 SELECT role_id, version, operation_id::text AS operation_id, request_hash
