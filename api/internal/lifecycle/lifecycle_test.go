@@ -3,12 +3,15 @@ package lifecycle
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/lifecycle/lifecycledb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
@@ -40,20 +43,69 @@ func (p *providerFixture) Revoke(context.Context, string, string) error {
 	return errors.New("session-token-canary")
 }
 
+type pausedProvider struct {
+	*providerFixture
+	started, resume chan struct{}
+}
+
+func (p *pausedProvider) Invite(ctx context.Context, i Invitation) (string, error) {
+	state, err := p.providerFixture.Invite(ctx, i)
+	close(p.started)
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-p.resume:
+		return state, err
+	}
+}
+
+func (p *pausedProvider) Revoke(ctx context.Context, issuer, subject string) error {
+	close(p.started)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-p.resume:
+		return p.providerFixture.Revoke(ctx, issuer, subject)
+	}
+}
+
+func TestEnrollmentInput(t *testing.T) {
+	for _, action := range []string{"prove", "confirm"} {
+		req := Change{Key: strings.Repeat("é", 64), Action: action, EnrollmentID: "a1b2c3d4-1234-4567-8abc-123456789abc"}
+		if action == "confirm" {
+			req.UserID, req.Version = 1, 1
+		}
+		if !req.valid() {
+			t.Errorf("%s rejected valid enrollment", action)
+		}
+		long := req
+		long.Key += "a"
+		if long.valid() {
+			t.Errorf("%s accepted key over 128 bytes", action)
+		}
+		req.EnrollmentID = "a1b2c3d4_1234_4567_8abc_123456789abc"
+		if req.valid() {
+			t.Errorf("%s accepted invalid UUID separators", action)
+		}
+	}
+}
+
 func TestEmployeeLifecycle(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	container, err := postgres.Run(ctx, "postgis/postgis:18-3.6", postgres.WithDatabase("atlas"), postgres.BasicWaitStrategies())
+	if container != nil {
+		t.Cleanup(func() {
+			c, stop := context.WithTimeout(context.Background(), 20*time.Second)
+			defer stop()
+			if err := container.Terminate(c); err != nil {
+				t.Error(err)
+			}
+		})
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		c, stop := context.WithTimeout(context.Background(), 20*time.Second)
-		defer stop()
-		if err := container.Terminate(c); err != nil {
-			t.Error(err)
-		}
-	})
 	dsn, err := container.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
 		t.Fatal(err)
@@ -105,8 +157,9 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 		t.Fatal(err)
 	}
 	defer db.Close()
+	deadline, _ := ctx.Deadline()
 	proof := func(id int64, subject string) identity.Subject {
-		return identity.Subject{Issuer: "fixture", Subject: subject, EmployeeID: id, AuthenticatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Minute)}
+		return identity.Subject{Issuer: "fixture", Subject: subject, EmployeeID: id, AuthenticatedAt: time.Now(), ExpiresAt: deadline.Add(time.Minute)}
 	}
 	a, b, c := proof(1, "user1"), proof(2, "user2"), proof(3, "user3")
 	p := &providerFixture{}
@@ -133,6 +186,29 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	type reply struct {
 		r   Result
 		err error
+	}
+	// Run a competing decision after the local commit, before the provider returns.
+	duringProvider := func(req Change, compete func()) Result {
+		t.Helper()
+		paused := &pausedProvider{p, make(chan struct{}), make(chan struct{})}
+		done := make(chan reply, 1)
+		go func() { r, err := Apply(ctx, db, paused, a, req); done <- reply{r, err} }()
+		select {
+		case <-paused.started:
+			func() {
+				defer close(paused.resume)
+				compete()
+			}()
+		case out := <-done:
+			t.Fatalf("provider not called: %+v", out)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		out := <-done
+		if out.err != nil {
+			t.Fatal(out.err)
+		}
+		return out.r
 	}
 	replies := make(chan reply, 2)
 	for range 2 {
@@ -253,6 +329,20 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	assert("SELECT count(*)=1 FROM atlas_auth.external_identities WHERE user_id=$1 AND issuer='fixture' AND subject='user_existing'", existing.UserID)
 	provider = p
 
+	// A contact change during delivery expires the challenge, not the evidence.
+	create.Key = "contact-change"
+	contact := change(a, create, nil)
+	invite.Key, invite.UserID, invite.Version = "superseded", contact.UserID, contact.Version
+	expired := duringProvider(invite, func() {
+		change(b, Change{Action: "edit_employee", Key: "correct", UserID: contact.UserID, Version: contact.Version, Name: "New", Email: "correct@example.org"}, nil)
+	})
+	if expired.State != "expired" || change(a, invite, nil) != expired {
+		t.Errorf("expired invitation: %+v", expired)
+	}
+	assert("SELECT state='expired' FROM atlas_auth.enrollments WHERE id=$1::text::uuid", expired.EnrollmentID)
+	assert("SELECT state='sent' FROM atlas_auth.lifecycle_receipts WHERE operation_id=$1::text::uuid", expired.OperationID)
+	assert("SELECT count(*)=1 FROM audit.iam_events WHERE action='provider_invitation' AND outcome='success' AND correlation_id=$1::text::uuid", expired.OperationID)
+
 	// IAM-5-L03, D02, IAM-4-R05..07. Privileged linking and recovery
 	// need a different authorizer, and a target cannot approve itself.
 	link := Change{Action: "link", Key: "link", UserID: 3, Version: version(3), Issuer: "fixture", Subject: "additional"}
@@ -311,19 +401,36 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	link.Key, link.UserID, link.Version, link.Subject = "spare", id, version(id), "spare"
 	spare := change(a, link, nil)
 	off := Change{Key: "off", Action: "deactivate", Version: version(id), UserID: id}
-	inactive := change(a, off, nil)
+	inactive := duringProvider(off, func() {
+		change(b, Change{Key: "overlap", Action: "reactivate", Version: version(id), UserID: id}, ErrConflict)
+	})
 	if inactive.State != "inactive" || change(a, off, nil) != inactive || p.revoked.Load() != 1 {
 		t.Fatal("deactivation replay")
 	}
 	assert(`SELECT (SELECT count(*) FROM atlas_auth.external_effects WHERE user_id=$1 AND state='pending')=2
         AND NOT EXISTS(SELECT FROM atlas_auth.user_roles WHERE user_id=$1)
         AND (SELECT state='expired' FROM atlas_auth.enrollments WHERE id=$2::text::uuid)`, id, spare.EnrollmentID)
-	if _, err := db.Exec(ctx, "UPDATE atlas_auth.external_effects SET state='confirmed' WHERE kind='database_suspension'"); err == nil {
-		t.Fatal("API confirmed database suspension")
+	_, err = db.Exec(ctx, "UPDATE atlas_auth.external_effects SET state='confirmed' WHERE kind='database_suspension'")
+	var pg *pgconn.PgError
+	if !errors.As(err, &pg) || pg.Code != "42501" {
+		t.Fatalf("expected database suspension update to fail with insufficient privilege, got %v", err)
 	}
 	on := Change{Key: "on", Action: "reactivate", Version: inactive.Version, UserID: id}
 	change(a, on, nil)
 	assert("SELECT status='active' AND authentication_cutoff IS NOT NULL AND NOT EXISTS (SELECT FROM atlas_auth.user_roles WHERE user_id=$1) FROM atlas_auth.users WHERE id=$1", id)
+	// A delayed call cannot revoke a newer session, even if another
+	// deactivation made the employee inactive again in the meantime.
+	old := operation{accounts: []lifecycledb.AccountsRow{{Issuer: "fixture", Subject: who.Subject}}}
+	denyOld := func() {
+		t.Helper()
+		before := p.revoked.Load()
+		if err := old.revoke(ctx, db, p, inactive); err != nil || p.revoked.Load() != before {
+			t.Fatalf("stale provider revocation: %v", err)
+		}
+	}
+	denyOld()
+	change(a, Change{Action: "deactivate", Key: "off-again", Version: version(id), UserID: id}, nil)
+	denyOld()
 	assert("SELECT NOT EXISTS(SELECT FROM audit.iam_events WHERE to_jsonb(iam_events)::text LIKE '%canary%')")
 	assert(`SELECT NOT EXISTS(
         SELECT FROM (

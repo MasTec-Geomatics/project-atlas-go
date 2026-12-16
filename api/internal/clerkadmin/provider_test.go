@@ -131,3 +131,29 @@ func TestRevokeRequiresSessionList(t *testing.T) {
 		}
 	}
 }
+
+func TestInvitationRejectsRedirectEvidence(t *testing.T) {
+	const item = `{"id":"inv_123","status":"pending","public_metadata":{"atlas_enrollment":"id"}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusFound)
+		switch {
+		case r.URL.Path == "/users/user_match":
+			_, _ = fmt.Fprint(w, `{"id":"user_match","public_metadata":{"atlas_enrollment":"id"}}`)
+		case r.Method == http.MethodGet:
+			_, _ = fmt.Fprint(w, `{"data":[`+item+`],"total_count":1}`)
+		default:
+			_, _ = fmt.Fprint(w, item)
+		}
+	}))
+	defer server.Close()
+	p := newProvider("issuer", &clerk.ClientConfig{BackendConfig: clerk.BackendConfig{URL: &server.URL, Key: clerk.String("fixture"), HTTPClient: server.Client()}})
+	inv := lifecycle.Invitation{ID: "id", Issuer: "issuer", Email: "fixture@example.org"}
+	for _, call := range []func(context.Context, lifecycle.Invitation) (string, error){p.Invite, p.Lookup} {
+		if state, err := call(t.Context(), inv); err == nil || state != lifecycle.Ambiguous {
+			t.Errorf("redirect returned %s, %v", state, err)
+		}
+	}
+	if ok, err := p.VerifyInvitation(t.Context(), "id", "issuer", "user_match"); ok || err == nil {
+		t.Errorf("redirect proved invitation: %v %v", ok, err)
+	}
+}

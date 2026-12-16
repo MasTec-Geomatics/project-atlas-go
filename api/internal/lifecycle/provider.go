@@ -10,6 +10,7 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/lifecycle/lifecycledb"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -101,18 +102,32 @@ func (op *operation) currentReceipt(ctx context.Context, q *lifecycledb.Queries)
 	return fromReceipt(row), nil
 }
 
-func (op *operation) revoke(ctx context.Context, q *lifecycledb.Queries, p Provider, r Result) error {
+func (op *operation) revoke(ctx context.Context, db *pgxpool.Pool, p Provider, r Result) error {
+	// A second transaction holds only this employee's lock across the bounded
+	// provider call. Leave the durable intent pending if reactivation won.
 	bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	state := "confirmed"
-	for _, account := range op.accounts {
-		if p == nil || p.Revoke(bounded, account.Issuer, account.Subject) != nil {
-			state = "pending"
-		}
-	}
-	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer stop()
-	if err := q.RevocationResult(cleanup, lifecycledb.RevocationResultParams{Operation: r.OperationID, Employee: r.UserID, State: state}); err != nil {
+	err := pgx.BeginTxFunc(cleanup, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		q := lifecycledb.New(tx)
+		acquired, err := q.TryRevocationLock(bounded, r.UserID)
+		if err != nil || !acquired {
+			return err
+		}
+		user, err := q.Employee(bounded, r.UserID)
+		if err != nil || user.Status != "inactive" || user.Version != r.Version {
+			return err
+		}
+		state := "confirmed"
+		for _, account := range op.accounts {
+			if p == nil || p.Revoke(bounded, account.Issuer, account.Subject) != nil {
+				state = "pending"
+			}
+		}
+		return q.RevocationResult(cleanup, lifecycledb.RevocationResultParams{Operation: r.OperationID, Employee: r.UserID, State: state})
+	})
+	if err != nil {
 		return fmt.Errorf("record revocation result: %s", database.FailureKind(err))
 	}
 	return nil

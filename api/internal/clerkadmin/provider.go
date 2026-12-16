@@ -55,6 +55,11 @@ func matches(data json.RawMessage, id string) bool {
 	return id != "" && json.Unmarshal(data, &b) == nil && b.Enrollment == id
 }
 
+// The SDK treats redirects as successful, even without a Location header.
+func successful(response *clerk.APIResponse) bool {
+	return response != nil && response.StatusCode >= 200 && response.StatusCode < 300
+}
+
 func (p *provider) Invite(ctx context.Context, inv lifecycle.Invitation) (string, error) {
 	// Clerk invitations create a new subject. Existing accounts use link.
 	if inv.Issuer != p.issuer || inv.Subject != "" {
@@ -66,7 +71,7 @@ func (p *provider) Invite(ctx context.Context, inv lifecycle.Invitation) (string
 	}
 	metadata := json.RawMessage(data)
 	result, err := p.invites.Create(ctx, &invitation.CreateParams{EmailAddress: inv.Email, PublicMetadata: &metadata, ExpiresInDays: clerk.Int64(1)})
-	if err != nil || !sent(result, inv) {
+	if err != nil || result == nil || !successful(result.Response) || !sent(result, inv) {
 		return lifecycle.Ambiguous, errUnavailable
 	}
 	return lifecycle.Sent, nil
@@ -82,7 +87,7 @@ func (p *provider) Lookup(ctx context.Context, inv lifecycle.Invitation) (string
 	}
 	// Missing or partial results never authorize a resend.
 	list, err := p.invites.List(ctx, &invitation.ListParams{Query: &inv.Email, ListParams: clerk.ListParams{Limit: clerk.Int64(100)}})
-	if err != nil || list == nil {
+	if err != nil || list == nil || !successful(list.Response) {
 		return lifecycle.Ambiguous, errUnavailable
 	}
 	for _, item := range list.Invitations {
@@ -98,7 +103,7 @@ func (p *provider) VerifyInvitation(ctx context.Context, id, issuer, subject str
 		return false, nil
 	}
 	account, err := p.users.Get(ctx, subject)
-	if err != nil || account == nil {
+	if err != nil || account == nil || !successful(account.Response) {
 		return false, errUnavailable
 	}
 	return account.ID == subject && matches(account.PublicMetadata, id), nil
@@ -138,7 +143,7 @@ func (p *provider) revokeSessions(ctx context.Context, subject, status string) e
 				return errUnavailable
 			}
 			result, err := p.sessions.Revoke(ctx, &session.RevokeParams{ID: s.ID})
-			if err != nil || result == nil || result.ID != s.ID || result.Status != "revoked" {
+			if err != nil || result == nil || !successful(result.Response) || result.ID != s.ID || result.Status != "revoked" {
 				return errUnavailable
 			}
 		}

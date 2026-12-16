@@ -236,14 +236,15 @@ func (q *Queries) Invitation(ctx context.Context, enrollment string) (Invitation
 }
 
 const invitationResult = `-- name: InvitationResult :exec
-WITH changed AS (
+WITH challenge AS (
     UPDATE atlas_auth.enrollments e SET state=$1::text
     WHERE e.id=$3::text::uuid AND e.state IN ('pending','ambiguous') AND e.state<>$1::text
         AND e.expires_at>clock_timestamp()
-    RETURNING e.id,e.user_id
-), receipt AS (
+), changed AS (
     UPDATE atlas_auth.lifecycle_receipts r SET state=$1::text
-    FROM changed c WHERE r.enrollment_id=c.id AND r.operation_id=$2::text::uuid
+    WHERE r.enrollment_id=$3::text::uuid AND r.operation_id=$2::text::uuid
+        AND r.state IN ('pending','ambiguous') AND r.state<>$1::text
+    RETURNING r.user_id
 )
 INSERT INTO audit.iam_events(actor_kind,service_principal,target_type,target_id,action,outcome,reason_code,correlation_id,safe_changes)
 SELECT 'service','invitation_adapter','employee',c.user_id::text,'provider_invitation',
@@ -258,6 +259,7 @@ type InvitationResultParams struct {
 	Enrollment string
 }
 
+// Keep delivery evidence even when a concurrent edit expired the challenge.
 func (q *Queries) InvitationResult(ctx context.Context, arg InvitationResultParams) error {
 	_, err := q.db.Exec(ctx, invitationResult, arg.State, arg.Operation, arg.Enrollment)
 	return err
@@ -342,8 +344,12 @@ func (q *Queries) Prove(ctx context.Context, arg ProveParams) (int64, error) {
 }
 
 const receipt = `-- name: Receipt :one
-SELECT operation_id::text AS operation_id, user_id, version, coalesce(enrollment_id::text,'')::text AS enrollment_id, state, request_hash
-FROM atlas_auth.lifecycle_receipts WHERE actor_scope=$1 AND key_hash=$2
+SELECT r.operation_id::text AS operation_id, r.user_id, r.version, coalesce(r.enrollment_id::text,'')::text AS enrollment_id,
+    CASE WHEN e.action='invite' AND r.state IN ('pending','ambiguous','sent')
+        AND (e.state='expired' OR (e.state<>'confirmed' AND e.expires_at<=clock_timestamp()))
+        THEN 'expired' ELSE r.state END::text AS state, r.request_hash
+FROM atlas_auth.lifecycle_receipts r LEFT JOIN atlas_auth.enrollments e ON e.id=r.enrollment_id
+WHERE r.actor_scope=$1 AND r.key_hash=$2
 `
 
 type ReceiptParams struct {
@@ -537,4 +543,16 @@ UPDATE atlas_auth.users SET updated_at=clock_timestamp() WHERE id=$1
 func (q *Queries) TouchEmployee(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, touchEmployee, id)
 	return err
+}
+
+const tryRevocationLock = `-- name: TryRevocationLock :one
+SELECT pg_try_advisory_xact_lock(-$1::bigint)::boolean AS acquired
+`
+
+// A negative employee ID separates this lock from the shared policy lock.
+func (q *Queries) TryRevocationLock(ctx context.Context, employee int64) (bool, error) {
+	row := q.db.QueryRow(ctx, tryRevocationLock, employee)
+	var acquired bool
+	err := row.Scan(&acquired)
+	return acquired, err
 }

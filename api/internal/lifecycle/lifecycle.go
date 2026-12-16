@@ -89,7 +89,7 @@ func Apply(ctx context.Context, db *pgxpool.Pool, provider Provider, actor ident
 		}
 	case "deactivate":
 		if !op.replay {
-			if err := op.revoke(ctx, q, provider, res); err != nil {
+			if err := op.revoke(ctx, db, provider, res); err != nil {
 				return Result{}, err
 			}
 		}
@@ -129,12 +129,12 @@ func present(value string) bool {
 }
 
 func (r Change) valid() bool {
-	if !present(r.Key) || len(r.Key) > 256 {
+	if !present(r.Key) || len(r.Key) > 128 {
 		return false
 	}
 	if r.Action == "prove" || r.Action == "confirm" {
 		var id pgtype.UUID
-		if id.Scan(r.EnrollmentID) != nil || !id.Valid {
+		if id.Scan(r.EnrollmentID) != nil || !strings.EqualFold(id.String(), r.EnrollmentID) {
 			return false
 		}
 	} else if r.EnrollmentID != "" {
@@ -296,6 +296,15 @@ func (op *operation) write(ctx context.Context, q *lifecycledb.Queries, provider
 	case "reactivate":
 		if user.Status != "inactive" {
 			return "", ErrDenied
+		}
+		// A provider call may still be listing sessions. Never wait for it
+		// while holding the shared policy lock.
+		acquired, err := q.TryRevocationLock(ctx, op.UserID)
+		if err != nil {
+			return "", err
+		}
+		if !acquired {
+			return "", ErrConflict
 		}
 		return "active", q.SetStatus(ctx, lifecycledb.SetStatusParams{ID: op.UserID, Status: "active"})
 	case "prove":

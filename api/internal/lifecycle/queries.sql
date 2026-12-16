@@ -1,6 +1,10 @@
 -- name: LockPolicy :exec
 SELECT pg_advisory_xact_lock(28004);
 
+-- A negative employee ID separates this lock from the shared policy lock.
+-- name: TryRevocationLock :one
+SELECT pg_try_advisory_xact_lock(-sqlc.arg(employee)::bigint)::boolean AS acquired;
+
 -- name: StartOperation :one
 SELECT set_config('atlas.iam_correlation',gen_random_uuid()::text,true)::text AS operation_id;
 
@@ -11,8 +15,12 @@ WHERE u.id=sqlc.arg(actor)::bigint AND i.issuer=sqlc.arg(issuer)::text AND i.sub
 AND EXISTS(SELECT FROM atlas_auth.policy_activation);
 
 -- name: Receipt :one
-SELECT operation_id::text AS operation_id, user_id, version, coalesce(enrollment_id::text,'')::text AS enrollment_id, state, request_hash
-FROM atlas_auth.lifecycle_receipts WHERE actor_scope=$1 AND key_hash=$2;
+SELECT r.operation_id::text AS operation_id, r.user_id, r.version, coalesce(r.enrollment_id::text,'')::text AS enrollment_id,
+    CASE WHEN e.action='invite' AND r.state IN ('pending','ambiguous','sent')
+        AND (e.state='expired' OR (e.state<>'confirmed' AND e.expires_at<=clock_timestamp()))
+        THEN 'expired' ELSE r.state END::text AS state, r.request_hash
+FROM atlas_auth.lifecycle_receipts r LEFT JOIN atlas_auth.enrollments e ON e.id=r.enrollment_id
+WHERE r.actor_scope=$1 AND r.key_hash=$2;
 
 -- name: SaveReceipt :exec
 INSERT INTO atlas_auth.lifecycle_receipts (actor_scope,key_hash,request_hash,operation_id,user_id,version,enrollment_id,state)
@@ -80,14 +88,16 @@ WHERE e.id=sqlc.arg(enrollment)::text::uuid AND e.action='invite' AND e.state IN
     AND e.expires_at>clock_timestamp() AND u.status='pending';
 
 -- name: InvitationResult :exec
-WITH changed AS (
+-- Keep delivery evidence even when a concurrent edit expired the challenge.
+WITH challenge AS (
     UPDATE atlas_auth.enrollments e SET state=sqlc.arg(state)::text
     WHERE e.id=sqlc.arg(enrollment)::text::uuid AND e.state IN ('pending','ambiguous') AND e.state<>sqlc.arg(state)::text
         AND e.expires_at>clock_timestamp()
-    RETURNING e.id,e.user_id
-), receipt AS (
+), changed AS (
     UPDATE atlas_auth.lifecycle_receipts r SET state=sqlc.arg(state)::text
-    FROM changed c WHERE r.enrollment_id=c.id AND r.operation_id=sqlc.arg(operation)::text::uuid
+    WHERE r.enrollment_id=sqlc.arg(enrollment)::text::uuid AND r.operation_id=sqlc.arg(operation)::text::uuid
+        AND r.state IN ('pending','ambiguous') AND r.state<>sqlc.arg(state)::text
+    RETURNING r.user_id
 )
 INSERT INTO audit.iam_events(actor_kind,service_principal,target_type,target_id,action,outcome,reason_code,correlation_id,safe_changes)
 SELECT 'service','invitation_adapter','employee',c.user_id::text,'provider_invitation',
