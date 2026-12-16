@@ -85,6 +85,11 @@ func (s Store) change(ctx context.Context, id, expected int64, revision Revision
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := registrydb.New(tx)
+	// Keep the import conflict check valid through commit. Take the catalog
+	// lock before the source row, as web imports do.
+	if err := q.LockDatasetNames(ctx); err != nil {
+		return Revision{}, err
+	}
 	current, err := q.LockSource(ctx, id)
 	if err != nil {
 		return Revision{}, err

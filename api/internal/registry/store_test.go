@@ -48,6 +48,7 @@ func TestSourceRevisionRollbackAndAudit(t *testing.T) {
 	}
 	store := NewStore(pool)
 	t.Run("web source import", func(t *testing.T) { testImportSources(t, ctx, store) })
+	t.Run("edits wait for import", func(t *testing.T) { testImportEdit(t, ctx, store) })
 	t.Run("publication names", func(t *testing.T) {
 		candidate := LegacySource{ID: 1, Layer: "hydro.wetlands_tx", URL: "https://data.example.org/data", AccessType: "file", Format: "GPKG"}
 		if _, err := store.CreateCompatible(ctx, "admin", candidate); !errors.Is(err, ErrSourceConfiguration) {
@@ -192,5 +193,71 @@ func testImportSources(t *testing.T, ctx context.Context, store Store) {
 	check(true, []LegacySource{first, other}, "unchanged", "conflict")
 	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM atlas_etl.source_revisions WHERE revision_author='web-admin'").Scan(&count); err != nil || count != 2 {
 		t.Fatalf("expected two audited revisions, got %d, %v", count, err)
+	}
+}
+
+func testImportEdit(t *testing.T, ctx context.Context, store Store) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	entry := LegacySource{Layer: "hydro.edit", URL: "https://data.example.org/old", AccessType: "file", Format: "GPKG"}
+	source, err := store.CreateCompatible(ctx, "admin", entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Pause the real import at the dataset INSERT, after its conflict check.
+	gate, err := store.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gate.Rollback(ctx) }()
+	if _, err := gate.Exec(ctx, "LOCK TABLE atlas_etl.datasets IN SHARE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	waitForBlock := func(kind string, done <-chan error) {
+		t.Helper()
+		for {
+			var waiting bool
+			if err := gate.QueryRow(ctx, "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = $1 AND NOT granted)", kind).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting {
+				return
+			}
+			select {
+			case err := <-done:
+				t.Fatalf("operation completed before import released its locks: %v", err)
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}
+	entry.URL = "https://data.example.org/new"
+	imported := make(chan error, 1)
+	go func() {
+		rows, err := store.ImportSources(ctx, "importer", []LegacySource{entry}, true)
+		if err == nil && !slices.Equal(rows, []string{"new"}) {
+			err = errors.New("expected one new source")
+		}
+		imported <- err
+	}()
+	waitForBlock("relation", imported)
+	// Editing the old source to match the incoming URL with a different
+	// enabled flag would turn the import's new row into a conflict.
+	edited := make(chan error, 1)
+	go func() {
+		config := source.Revision.Config
+		config.Endpoint = entry.URL
+		_, err := store.Revise(ctx, "editor", source.Revision.SourceID, source.Revision.ID, nil, true, config)
+		edited <- err
+	}()
+	waitForBlock("advisory", edited)
+	if _, err := gate.Exec(ctx, "SELECT id FROM atlas_etl.sources WHERE id=$1 FOR UPDATE NOWAIT", source.Revision.SourceID); err != nil {
+		t.Fatalf("edit acquired source row before catalog lock: %v", err)
+	}
+	if err := gate.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(<-imported, <-edited); err != nil {
+		t.Fatal(err)
 	}
 }
