@@ -1,8 +1,8 @@
 # 0028 — Centralized Identity and Access Management
 
-- **Status** — Proposed. The owner approved the requirements. Owner merge of the Phase 1 documentation PR approves this design for implementation.
+- **Status** — Accepted for implementation by the project owner on 2026-12-16 in [PR #37](https://github.com/MasTec-Geomatics/project-atlas-go/pull/37).
 - **Date** — 2026-12-16 (recorded)
-- **Scope on approval** — Amend the identity and role relations in [0016](0016-identity-provider-and-application-authorization.md), supersede the unresolved delegated login management requirement in [0019](0019-read-only-reference-database-access.md) and replace the open role hierarchy in [0026](0026-reference-administration-security-and-configuration-auditing.md). Their other controls remain in force.
+- **Scope** — Amend the identity and role relations in [0016](0016-identity-provider-and-application-authorization.md), supersede the unresolved delegated login management requirement in [0019](0019-read-only-reference-database-access.md) and replace the open role hierarchy in [0026](0026-reference-administration-security-and-configuration-auditing.md). Their other controls remain in force.
 
 ## Context
 
@@ -212,7 +212,7 @@ Return the existing outcome on identical retries and reject conflicting reuse.
 Under [ADR 0007](0007-independent-background-processing.md), use River for
 execution ownership, timeouts and retries. Dispatch committed intents to a
 dedicated IAM queue in reference using a versioned operation ID only. This
-proposed [OD-01](../open-decisions.md) exception separates IAM and ETL
+[OD-01](../open-decisions.md) exception separates IAM and ETL
 queue consumers. Contention for shared PostgreSQL connections or I/O can
 still delay IAM operations, including revocations.
 
@@ -240,4 +240,4 @@ work across independent systems. No distributed atomicity is assumed.
 The [migration and phase gates](../iam-roadmap.md) define acceptance, including
 concurrent administrator protection, real PostgreSQL privilege checks, adapter
 replacement, QGIS regression and rollback. The [logical schema](../atlas-db.dbml)
-is proposed. No phase authorizes production changes.
+describes the implementation target. No phase authorizes production changes.

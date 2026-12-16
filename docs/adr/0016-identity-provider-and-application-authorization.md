@@ -33,11 +33,11 @@ Centralize verification, enforce authorization on the server and plan identity m
 
 ## Implementation Constraints
 
-Keep frontend identity-provider calls behind a boundary. Preserve the DBML role relations and define detailed role policies during feature design.
+Keep frontend identity-provider calls behind a boundary.
 
-## Proposed amendment
+## Amendment accepted 2026-12-16
 
-On owner approval of [ADR 0028](0028-centralized-identity-and-access-management.md), the following change applies. Replace the original DBML role relations with one employee identity, verified issuer and subject links and configurable permissions. Keep Clerk and the planned Okta transition.
+[ADR 0028](0028-centralized-identity-and-access-management.md) replaces the original DBML role relations with one employee identity, verified issuer and subject links and configurable permissions. Keep Clerk and the planned Okta transition.
 
 ## References
 

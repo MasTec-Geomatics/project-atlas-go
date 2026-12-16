@@ -11,7 +11,7 @@ Project atlas {
 }
 
 // ---------------------------------------------------------------
-// Proposed Go ADR 0028. Remaining domain tables derive from the Python design.
+// Target under accepted Go ADR 0028. Remaining domain tables derive from the Python design.
 // Implemented atlas_auth.reference_roles is migration input only.
 
 Table atlas_auth.users {

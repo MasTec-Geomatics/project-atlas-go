@@ -43,9 +43,9 @@ A version-controlled OpenAPI specification drives Go interfaces through oapi-cod
 
 Clerk provides temporary sign-in. Okta integration depends on corporate availability. The API verifies identity and resolves Atlas roles for each protected action. PostgreSQL grants and storage access enforce the corresponding data boundaries, including for authorized direct QGIS use. The reviewed Python routes have no implemented Atlas identity or role enforcement to carry over. [Identity decision](adr/0016-identity-provider-and-application-authorization.md)
 
-### Proposed IAM data model
+### Approved IAM data model
 
-[ADR 0028](adr/0028-centralized-identity-and-access-management.md) and the [transition plan](iam-roadmap.md) separate current behavior from the proposed target. Today the operational migrations store only fixed reference role assignments in `atlas_auth.reference_roles` for IAM. The original `operations.users` and role tables were design sketches. Do not create a second employee store.
+[ADR 0028](adr/0028-centralized-identity-and-access-management.md) and the [transition plan](iam-roadmap.md) separate current behavior from the approved target. Today the operational migrations store only fixed reference role assignments in `atlas_auth.reference_roles` for IAM. The original `operations.users` and role tables were design sketches. Do not create a second employee store.
 
 | Authority | Relationships and integrity |
 | --- | --- |
@@ -174,7 +174,7 @@ flowchart LR
 
 ### Database design evidence
 
-The [Atlas DBML](atlas-db.dbml) updates the historical snapshot at `d3d4764` with the proposed Go IAM model and related employee references. The [reference DBML](reference-db.dbml) remains a historical snapshot. The initial Go physical schema is defined by the [Goose migrations](../api/internal/migrations). The accepted logical target, including its entities and relationships, is in [ADR 0017](adr/0017-reference-database-architecture.md). Except for explicit Go references, ADR numbers in those files refer to the original repository. The original migrations are authoritative for migrated schema. Loader-created objects are evidenced separately by the source and tests. Review both before authoring a Go migration baseline.
+The [Atlas DBML](atlas-db.dbml) updates the historical snapshot at `d3d4764` with the approved Go IAM model and related employee references. The [reference DBML](reference-db.dbml) remains a historical snapshot. The initial Go physical schema is defined by the [Goose migrations](../api/internal/migrations). The accepted logical target, including its entities and relationships, is in [ADR 0017](adr/0017-reference-database-architecture.md). Except for explicit Go references, ADR numbers in those files refer to the original repository. The original migrations are authoritative for migrated schema. Loader-created objects are evidenced separately by the source and tests. Review both before authoring a Go migration baseline.
 
 | Area | Verified difference or limitation |
 | --- | --- |
@@ -244,4 +244,4 @@ Evidence comes from the local Python checkout at `d3d4764`. Reviewed its README,
 - Original test tooling ADR 0016 describes an adjacent test database. The reviewed API and web fixtures start disposable PostgreSQL containers. Go tests should preserve that isolation.
 - The original Podman decision and existing Docker Compose database configuration coexist. Go uses Docker Compose by explicit project direction. Existing deployment topology is evidence of the previous system, and final Go production hosting is open.
 - Original ADR 0017 mentions AWS S3 for elevation rasters and original ADR 0014 mentions Sentry. The Go decisions keep the physical storage provider open and adopt the observability stack in [ADR 0023](adr/0023-observability-structured-logging-and-distributed-tracing.md).
-- Historical Python ADR 0022 calls for delegated database login management in Atlas. [Go ADR 0022](adr/0022-provider-communication-rate-limiting-and-failure-recovery.md) covers provider communication. [Go ADR 0028](adr/0028-centralized-identity-and-access-management.md) proposes the IAM design and supersedes the unresolved delegated login requirement in Go ADR 0019 upon owner approval. Original ADR 0023's shared QGIS styles are covered by the QGIS and reference access decisions. See the [ADR coverage and follow-up proposals](adr/README.md#original-decision-coverage).
+- Historical Python ADR 0022 calls for delegated database login management in Atlas. [Go ADR 0022](adr/0022-provider-communication-rate-limiting-and-failure-recovery.md) covers provider communication. [Go ADR 0028](adr/0028-centralized-identity-and-access-management.md) defines the IAM design and supersedes the unresolved delegated login requirement in Go ADR 0019. Original ADR 0023's shared QGIS styles are covered by the QGIS and reference access decisions. See the [ADR coverage and follow-up proposals](adr/README.md#original-decision-coverage).
