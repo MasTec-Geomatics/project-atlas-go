@@ -38,6 +38,11 @@ The branch is a development candidate. Functional parity and production cutover 
 - Verification against a restored, authorized copy of the production database, including QGIS styles, user grants, downstream views, historical runs and source checks. No QGIS end-to-end production rehearsal or representative performance comparison has been run.
 - Complete compatibility verification of relied-upon error bodies and all APIs. The initial Go authorization model adds Clerk and Atlas role requirements. Development source URL validation limits outbound inputs to HTTPS and approved hosts.
 
+## Future multi-user operations
+
+- Track durable import receipts so a maintainer can verify the outcome of an interrupted confirmation even after later edits. Until then, follow the [catalog reconciliation procedure](reference-load-behavior.md#manage-source-definitions-in-the-browser) before retrying.
+- Keep the current catalog transaction lock and reference connection pool. Revisit them if measured lock waits or pool saturation during imports delay catalog reads, checks or load submissions.
+
 ## Cutover prerequisites
 
 Require closed parity gaps, verified role mapping and production access, measured capacity, a verified backup/restore, provider licensing and egress authorization, QGIS and downstream consumer acceptance, and owner approval before staging a production migration or switching traffic. See the [migration, cutover and rollback procedures](cutover-runbook.md).

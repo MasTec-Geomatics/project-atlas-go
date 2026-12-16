@@ -481,6 +481,22 @@ export interface CheckRequest {
   source_layer?: string;
 }
 
+export interface SourceImport {
+  /**
+   * @minItems 1
+   * @maxItems 500
+   */
+  sources: SourceCreate[];
+  apply: boolean;
+}
+
+export interface SourceImportResult {
+  /** One status per input in order: new, unchanged, conflict or invalid. */
+  results: string[];
+  /** True only for a committed import. */
+  applied: boolean;
+}
+
 export type HealthHealthCheck200 = { [key: string]: string };
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -2538,4 +2554,136 @@ export const useReferenceCheckSource = <
   TContext
 > => {
   return useMutation(getReferenceCheckSourceMutationOptions(options), queryClient);
+};
+
+export type referenceImportSourcesResponse200 = {
+  data: SourceImportResult;
+  status: 200;
+};
+
+export type referenceImportSourcesResponse401 = {
+  data: void;
+  status: 401;
+};
+
+export type referenceImportSourcesResponse403 = {
+  data: void;
+  status: 403;
+};
+
+export type referenceImportSourcesResponse422 = {
+  data: SourceValidationError;
+  status: 422;
+};
+
+export type referenceImportSourcesResponse503 = {
+  data: void;
+  status: 503;
+};
+
+export type referenceImportSourcesResponseSuccess = referenceImportSourcesResponse200 & {
+  headers: Headers;
+};
+export type referenceImportSourcesResponseError = (
+  | referenceImportSourcesResponse401
+  | referenceImportSourcesResponse403
+  | referenceImportSourcesResponse422
+  | referenceImportSourcesResponse503
+) & {
+  headers: Headers;
+};
+
+export type referenceImportSourcesResponse =
+  | referenceImportSourcesResponseSuccess
+  | referenceImportSourcesResponseError;
+
+export const getReferenceImportSourcesUrl = () => {
+  return `/api/v1/reference/sources/import`;
+};
+
+/**
+ * Preview or atomically add source definitions (4 MiB maximum). Existing sources are never overwritten. Invalid or conflicting rows block the whole import.
+ * @summary Import Sources
+ */
+export const referenceImportSources = async (
+  sourceImport: SourceImport,
+  options?: Parameters<typeof customFetch>[1],
+): Promise<referenceImportSourcesResponse> => {
+  return customFetch<referenceImportSourcesResponse>(getReferenceImportSourcesUrl(), {
+    ...options,
+    method: "POST",
+    body: JSON.stringify(sourceImport),
+  });
+};
+
+export const getReferenceImportSourcesMutationKey = () => ["referenceImportSources"] as const;
+
+export const getReferenceImportSourcesMutationOptions = <
+  TError = ErrorType<void | SourceValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof referenceImportSources>>,
+    TError,
+    ReferenceImportSourcesMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof referenceImportSources>>,
+  TError,
+  ReferenceImportSourcesMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReferenceImportSourcesMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof referenceImportSources>>,
+    ReferenceImportSourcesMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return referenceImportSources(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReferenceImportSourcesMutationResult = NonNullable<
+  Awaited<ReturnType<typeof referenceImportSources>>
+>;
+export type ReferenceImportSourcesMutationBody = SourceImport;
+export type ReferenceImportSourcesMutationError = ErrorType<void | SourceValidationError>;
+export type ReferenceImportSourcesMutationVariables = { data: SourceImport };
+
+/**
+ * Preview or atomically add source definitions (4 MiB maximum). Existing sources are never overwritten. Invalid or conflicting rows block the whole import.
+ * @summary Import Sources
+ */
+export const useReferenceImportSources = <
+  TError = ErrorType<void | SourceValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof referenceImportSources>>,
+      TError,
+      ReferenceImportSourcesMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof referenceImportSources>>,
+  TError,
+  ReferenceImportSourcesMutationVariables,
+  TContext
+> => {
+  return useMutation(getReferenceImportSourcesMutationOptions(options), queryClient);
 };

@@ -167,11 +167,8 @@ func registerDataset(ctx context.Context, q *registrydb.Queries, entry legacyEnt
 	if err != nil {
 		return 0, err
 	}
-	base := stateViewBase(entry.table)
-	for _, name := range names {
-		if base == name || stateViewBase(name) == entry.table {
-			return 0, fmt.Errorf("%w: publication table conflicts with a state view", ErrSourceConfiguration)
-		}
+	if conflictsWithView(names, entry.table) {
+		return 0, fmt.Errorf("%w: publication table conflicts with a state view", ErrSourceConfiguration)
 	}
 	dataset := registrydb.CreateLegacyDatasetParams{PublicationSchema: entry.schema, PublicationTable: entry.table}
 	if err := q.CreateLegacyDataset(ctx, dataset); err != nil {
@@ -285,4 +282,14 @@ func importProvider(ctx context.Context, q *registrydb.Queries, host string) (in
 		return 0, err
 	}
 	return q.LegacyProviderID(ctx, slug)
+}
+
+func conflictsWithView(names []string, table string) bool {
+	base := stateViewBase(table)
+	for _, name := range names {
+		if base == name || stateViewBase(name) == table {
+			return true
+		}
+	}
+	return false
 }
