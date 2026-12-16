@@ -115,8 +115,9 @@ func (op *operation) revoke(ctx context.Context, db *pgxpool.Pool, p Provider, r
 		if err != nil || !acquired {
 			return err
 		}
-		user, err := q.Employee(bounded, r.UserID)
-		if err != nil || user.Status != "inactive" || user.Version != r.Version {
+		// Contact edits advance the employee version without ending deactivation.
+		current, err := q.CurrentRevocation(bounded, lifecycledb.CurrentRevocationParams{Employee: r.UserID, Operation: r.OperationID})
+		if err != nil || !current {
 			return err
 		}
 		state := "confirmed"

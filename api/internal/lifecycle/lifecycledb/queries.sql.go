@@ -165,6 +165,27 @@ func (q *Queries) CurrentEnrollment(ctx context.Context, enrollment string) (Cur
 	return i, err
 }
 
+const currentRevocation = `-- name: CurrentRevocation :one
+SELECT EXISTS(
+    SELECT FROM atlas_auth.users u
+    JOIN atlas_auth.provider_revocations r ON r.user_id=u.id AND r.operation_id=u.deactivation_id
+    WHERE u.id=$1::bigint AND u.status='inactive'
+        AND r.operation_id=$2::text::uuid AND r.state='pending'
+)
+`
+
+type CurrentRevocationParams struct {
+	Employee  int64
+	Operation string
+}
+
+func (q *Queries) CurrentRevocation(ctx context.Context, arg CurrentRevocationParams) (bool, error) {
+	row := q.db.QueryRow(ctx, currentRevocation, arg.Employee, arg.Operation)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const editEmployee = `-- name: EditEmployee :exec
 UPDATE atlas_auth.users SET name=$2,email=$3 WHERE id=$1
 `

@@ -108,6 +108,14 @@ FROM changed c;
 -- name: Accounts :many
 SELECT issuer,subject FROM atlas_auth.external_identities WHERE user_id=$1 AND retired_at IS NULL;
 
+-- name: CurrentRevocation :one
+SELECT EXISTS(
+    SELECT FROM atlas_auth.users u
+    JOIN atlas_auth.provider_revocations r ON r.user_id=u.id AND r.operation_id=u.deactivation_id
+    WHERE u.id=sqlc.arg(employee)::bigint AND u.status='inactive'
+        AND r.operation_id=sqlc.arg(operation)::text::uuid AND r.state='pending'
+);
+
 -- name: RevocationResult :exec
 WITH changed AS (
     UPDATE atlas_auth.provider_revocations e SET state=sqlc.arg(state)::text

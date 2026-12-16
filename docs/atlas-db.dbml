@@ -20,6 +20,7 @@ Table atlas_auth.users {
   email text [not null, note: 'Contact only. Never use as a linking key.']
   status text [not null, note: 'pending, active or inactive']
   authentication_cutoff timestamptz
+  deactivation_id uuid [note: 'Current deactivation operation. Cleared on activation.']
   version bigint [not null, default: 1]
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]

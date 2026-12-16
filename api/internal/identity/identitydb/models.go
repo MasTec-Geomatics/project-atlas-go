@@ -131,6 +131,7 @@ type AtlasAuthUser struct {
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
 	Version              int64
+	DeactivationID       pgtype.UUID
 }
 
 type AtlasAuthUserRole struct {

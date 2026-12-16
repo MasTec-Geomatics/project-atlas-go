@@ -11,6 +11,7 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/lifecycle/lifecycledb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -404,6 +405,11 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	off := Change{Key: "off", Action: "deactivate", Version: version(id), UserID: id}
 	inactive := duringProvider(off, func() {
 		change(b, Change{Key: "overlap", Action: "reactivate", Version: version(id), UserID: id}, ErrConflict)
+		_, err := owner.Exec(ctx, "UPDATE atlas_auth.users SET status='active' WHERE id=$1", id)
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != "55P03" {
+			t.Fatalf("expected direct reactivation to conflict with revocation, got %v", err)
+		}
 	})
 	if inactive.State != "inactive" || change(a, off, nil) != inactive || p.revoked.Load() != 1 {
 		t.Fatal("deactivation replay")
@@ -449,6 +455,40 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
             UNION ALL SELECT to_jsonb(t)::text FROM atlas_auth.enrollments t
             UNION ALL SELECT to_jsonb(t)::text FROM atlas_auth.external_effects t
         ) AS persisted WHERE raw LIKE '%session-token-canary%' OR raw LIKE '%invitation-url-canary%')`)
+
+	// Pause between the deactivation commit and the provider call. Contact
+	// edits increment the employee version but leave the revocation current.
+	queued := operation{actor: a, Change: Change{Key: "contact-off", Action: "deactivate", UserID: 4, Version: version(4)}}
+	if err := queued.prepare(ctx, lifecycledb.New(db), p); err != nil {
+		t.Fatal(err)
+	}
+	var deactivation Result
+	if err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		var err error
+		deactivation, err = queued.apply(ctx, lifecycledb.New(tx), p)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	corrected := change(b, Change{Key: "inactive-edit", Action: "edit_employee", UserID: 4, Version: deactivation.Version, Name: "Corrected", Email: "corrected@example.org"}, nil)
+	if corrected.Version <= deactivation.Version {
+		t.Fatal("contact edit did not advance version")
+	}
+	before := p.revoked.Load()
+	if err := queued.revoke(ctx, db, p, deactivation); err != nil || p.revoked.Load() != before+1 {
+		t.Fatalf("contact edit suppressed revocation: %v", err)
+	}
+	assert(`SELECT state='confirmed' FROM atlas_auth.provider_revocations WHERE operation_id=$1::text::uuid`, deactivation.OperationID)
+	assert(`SELECT count(*)=1 FROM audit.iam_events WHERE correlation_id=$1::text::uuid
+		AND action='provider_revocation' AND outcome='success'`, deactivation.OperationID)
+
+	// A direct status transition also changes the generation.
+	exec("UPDATE atlas_auth.users SET status='active' WHERE id=4")
+	assert("SELECT deactivation_id IS NULL FROM atlas_auth.users WHERE id=4")
+	exec("UPDATE atlas_auth.users SET status='inactive' WHERE id=4")
+	assert(`SELECT EXISTS(SELECT FROM atlas_auth.users u JOIN atlas_auth.provider_revocations r
+		ON u.id=r.user_id AND u.deactivation_id=r.operation_id
+		WHERE u.id=4 AND r.state='pending' AND r.operation_id<>$1::text::uuid)`, deactivation.OperationID)
 
 	// Retire the admitted binding while a writer waits on the policy lock.
 	// Another active link keeps the actor's full_admin check true.
