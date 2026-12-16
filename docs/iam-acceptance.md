@@ -1,6 +1,6 @@
 # IAM acceptance contracts
 
-**All scenarios below are PENDING.** They describe future evidence. This file defines independent acceptance contracts for phases 3–8 of
+**Phase 3 has local fixture evidence.** Phases 4–8 and full cross-cutting evidence remain pending. This file defines independent acceptance contracts for phases 3–8 of
 the [IAM roadmap](iam-roadmap.md) and [ADR 0028](adr/0028-centralized-identity-and-access-management.md).
 The project owner approved the design in [PR #37](https://github.com/MasTec-Geomatics/project-atlas-go/pull/37) on 2026-12-16.
 
@@ -47,6 +47,16 @@ the authentication cutoff (401).
 | IAM-X-04 | The old reference behavior is unchanged for any employee whose effective permissions include the permission for that action, such as seeded Maintainer or Admin. Statuses, payloads and NDJSON framing are the same. The same request from an employee without that permission is 403. In Phase 3 the legacy grant decides. | GH |
 
 ## 2. Phase 3: identity and sign-in
+
+The [Phase 3 guide](identity-foundation.md) describes operator prerequisites. Evidence below uses local fixtures. Actual Clerk issuance, authenticated production access and deployment remain unverified.
+
+| Cases | Executable evidence |
+| --- | --- |
+| A01–A05, A08, S03 | [Signed token, expiry, key rotation and production rejection tests](../api/internal/identity/clerk_session_test.go) and [Clerk claims](../api/internal/identity/clerk_test.go) |
+| A06–A07, B03, S01 | [Router and database checks](../api/internal/httpapi/identity_test.go), [catalog compatibility](../api/internal/httpapi/catalog_test.go) and [offline bootstrap exclusion](../tests/acceptance/identity-foundation.sh) |
+| M01–M02 | [Snapshot restore and forward migration](../api/internal/migrations/identity_test.go) |
+| B01–B04, L01–L04 | [Provisioning transactions](../api/internal/provision/provision_test.go) and [host command through API authorization](../api/cmd/atlas-identity/command_test.go) |
+| S01–S03 | [Browser sessions](../web/src/auth/AdminSession.test.tsx) and [credential scope](../web/src/api/fetcher.test.ts) |
 
 Fixture: two issuers (only A trusted unless specified), test adapter signing keys, one
 active linked employee, one unlinked subject, one inactive employee, and the

@@ -2,7 +2,7 @@
 
 The owner approved [ADR 0028](adr/0028-centralized-identity-and-access-management.md)
 by merging [PR #37](https://github.com/MasTec-Geomatics/project-atlas-go/pull/37)
-on 2026-12-16. The migration below remains future work. Use the
+on 2026-12-16. Phase 3 implements the [identity foundation](identity-foundation.md). Environment migration and cutover remain pending. Use the
 [independent acceptance contracts](iam-acceptance.md) to start each phase
 with its tests.
 

@@ -2,6 +2,8 @@
 
 ## IAM release blockers
 
+The [Phase 3 procedure](identity-foundation.md) requires verified audience issuance, controlled administrator bootstrap, a second recovery administrator and a complete reviewed mapping before switching. Legacy slots can still trust retired grants. Keep them isolated after the switch.
+
 The [IAM roadmap](iam-roadmap.md) requires isolated evidence for administrator continuity, migration and rollback, authorization on both slots, live revocation, invitation and reset recovery, audit redaction, restricted provisioning and QGIS access. Capture actual effective privileges and session termination, including failure recovery. Existing Clerk smoke tests and publication fixtures do not qualify these controls. Owner approval remains necessary for production.
 
 ## Current decision
