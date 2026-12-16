@@ -14,7 +14,7 @@ func (op *operation) start(ctx context.Context, q *lifecycledb.Queries, user lif
 	if !canEnroll(op.Action, user.Status) {
 		return "", ErrDenied
 	}
-	independent := user.Privileged || op.Action == "recover" || (op.Action == "link" && user.Unlinked)
+	independent := user.Privileged || op.Action == "recover" || (op.Action == "link" && user.Status == "active" && user.Unlinked)
 	state := "pending"
 	issuer, subject := op.Issuer, op.Subject
 	if op.LinkID != 0 {
@@ -55,7 +55,7 @@ func canEnroll(action, status string) bool {
 	if action == "invite" {
 		return status == "pending"
 	}
-	return status == "active"
+	return status == "active" || (action == "link" && status == "pending")
 }
 
 func available(ctx context.Context, q *lifecycledb.Queries, issuer, subject string) error {
@@ -139,9 +139,10 @@ func (op *operation) confirm(ctx context.Context, q *lifecycledb.Queries, user l
 	if err := q.AddLink(ctx, lifecycledb.AddLinkParams{UserID: op.UserID, Issuer: e.Issuer, Subject: e.Subject}); err != nil {
 		return "", err
 	}
-	switch e.Action {
-	case "invite":
+	if user.Status == "pending" {
 		return "active", q.SetStatus(ctx, lifecycledb.SetStatusParams{ID: op.UserID, Status: "active"})
+	}
+	switch e.Action {
 	case "recover":
 		return "confirmed", retire(ctx, q, op.UserID, e.LinkID)
 	case "link":

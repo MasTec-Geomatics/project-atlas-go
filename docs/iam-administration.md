@@ -27,6 +27,8 @@ audit infrastructure returns 503. Do not cache responses.
 
 Employee and role lists use an exclusive `after` ID. Audit lists newest
 first with an exclusive `before` ID. Each page holds up to 100 entries.
+For an unknown employee, the access, link and enrollment reads return empty
+collections. Confirm employee existence through the employee list.
 The access report assumes fresh authentication. It retains assignment IDs
 for revocation even when those assignments confer no permissions.
 
@@ -62,7 +64,11 @@ employee `version` for every action after creation.
    enrollment ID before expiry. Only successful confirmation activates
    the pending employee and binds the exact pair. Assign roles separately.
 
-Use `link` with the intended issuer and subject for an existing account.
+For an existing provider account, use `link` with the independently verified
+issuer and subject. This also works for a pending employee who missed the
+confirmation window after signup. Initiate a new challenge and repeat proof
+and explicit confirmation. No new signup email is sent. Confirmation activates
+a pending employee without granting roles.
 Use `recover` with the replacement pair and prior `link_id` to replace a
 binding. Both require proof of the new identity. Privileged changes and
 recovery require a second independent administrator to confirm. Use
@@ -74,7 +80,10 @@ session cutoff and records pending database suspension and provider
 revocation in the local transaction. Local denial holds while effects
 remain pending. `reactivate` requires fresh authentication and separate
 access decisions. Never infer database suspension from local denial.
-Phase 6 owns database execution and reconciliation.
+Phase 6 owns database execution and reconciliation, including audited retry
+of pending provider revocations. Replaying a deactivation does not revoke
+later sessions. Until reconciliation is available, inspect outstanding
+effects and verify provider-side revocation separately before reactivation.
 
 ### Role changes
 

@@ -227,6 +227,28 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	provider = p
 	assert("SELECT state='expired' FROM atlas_auth.enrollments WHERE id=$1::text::uuid", bound.EnrollmentID)
 
+	// An existing account cannot repeat Clerk signup when the first
+	// confirmation window lapses. A new exact-pair enrollment needs no send.
+	create.Key = "existing-account"
+	existing := change(a, create, nil)
+	invite.Key, invite.UserID, invite.Version = "existing-invite", existing.UserID, existing.Version
+	late := change(a, invite, nil)
+	exec("UPDATE atlas_auth.enrollments SET expires_at=clock_timestamp() WHERE id=$1::text::uuid", late.EnrollmentID)
+	provider = nil
+	start := Change{Key: "existing-link", Action: "link", UserID: existing.UserID, Version: existing.Version, Issuer: "fixture", Subject: "user_existing"}
+	exact := change(a, start, nil)
+	finish := Change{Key: "existing-confirm", Action: "confirm", UserID: existing.UserID, Version: exact.Version, EnrollmentID: exact.EnrollmentID}
+	change(a, finish, ErrDenied)
+	prove.Key, prove.EnrollmentID = "existing-proof", exact.EnrollmentID
+	change(proof(0, "wrong"), prove, ErrDenied)
+	change(proof(0, start.Subject), prove, nil)
+	assert("SELECT status='pending' AND NOT EXISTS(SELECT FROM atlas_auth.external_identities WHERE user_id=$1) FROM atlas_auth.users WHERE id=$1", existing.UserID)
+	if r := change(a, finish, nil); r.State != "active" {
+		t.Fatal(r)
+	}
+	assert("SELECT count(*)=1 FROM atlas_auth.external_identities WHERE user_id=$1 AND issuer='fixture' AND subject='user_existing'", existing.UserID)
+	provider = p
+
 	// IAM-5-L03, D02, IAM-4-R05..07. Privileged linking and recovery
 	// need a different authorizer, and a target cannot approve itself.
 	link := Change{Action: "link", Key: "link", UserID: 3, Version: version(3), Issuer: "fixture", Subject: "additional"}
