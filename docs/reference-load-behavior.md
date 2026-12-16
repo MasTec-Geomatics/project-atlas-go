@@ -21,3 +21,17 @@ Load errors use fixed guidance and stable category codes. Correlate the run ID w
 ## Recovery evidence
 
 Run `just api-unit` and `just test-integration` using the isolated workflow. The suite exercises a stalled HTTP response, a Linux FIFO blocking GDAL, PostGIS advisory and DDL waits, aborted staging, status write failure, River restart, and replay of failure handling after a committed transaction. The last test simulates a lost acknowledgement by invoking the recovery path against a committed River job. It does not disconnect a production database or require a network fault proxy.
+
+## Manage source definitions in the browser
+
+Open **Reference Loaders → Sources** at `/admin/reference/sources`. Source maintainers can add multiple definitions from this page.
+
+1. Choose **Import sources**. Use the built-in template, paste a JSON array or upload a JSON file. Replace the sample URL with a credential-free HTTPS URL on a registered provider host. Check the state, enabled and heavy settings. The template starts disabled.
+2. Choose **Preview import**. This checks configuration and provider registration without downloading data or saving sources. Use **Check Link** in the source editor for provider inspection.
+3. Correct the JSON in the drawer or remove problematic rows. Preview again after edits. An invalid row or a conflict blocks the batch. Exact matches are skipped. Definitions with the same layer, state, URL, source layer and file but different settings conflict. Use the existing source editor for deliberate changes. Publication names must also avoid collisions with state views.
+4. Choose **Confirm import**. Atlas rechecks the new entries and saves them together under your signed-in identity. If confirmation is interrupted, preview again to see what was saved.
+5. To download and publish data, return to **Reference Loaders**, select the desired layers and states, and choose **Load**.
+
+**Export visible** downloads the editable definitions as JSON. Clear the state filter first for the full catalog. With a state selected, the export includes federal sources and that state's sources. IDs, revision history, provider policies and published datasets are excluded. The destination must already have matching registered providers.
+
+The web import accepts up to 500 definitions per batch, 4 MiB per request and 128 KiB per encoded definition. Split larger exports before importing. The API uses `POST /api/v1/reference/sources/import` with a `sources` array of `SourceCreate` definitions and an explicit `apply` boolean. Both preview and apply require source maintenance permission.

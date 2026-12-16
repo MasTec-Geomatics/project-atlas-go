@@ -16,6 +16,8 @@
 
 Import the [development template](deploy/local/doppler.env.example) into Doppler and run `doppler run -- just local-up` with the development config selected. See the [local environment guide](deploy/local/README.md), [parity matrix](docs/parity-matrix.md) and [release readiness record](docs/release-readiness.md) for verified behavior and open work.
 
+Source maintainers can [import and export reference definitions](docs/reference-load-behavior.md#manage-source-definitions-in-the-browser) from **Reference Sources**.
+
 ## Overview
 
 **Project Atlas** is an internal geospatial project dashboard, task management, and data management platform being developed for MasTec's Geomatics group.

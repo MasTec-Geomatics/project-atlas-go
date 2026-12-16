@@ -27,6 +27,7 @@ import { DateSettingsMenu } from "@/dates/DateSettingsMenu";
 
 import classes from "./ReferenceSourcesPage.module.css";
 import { SourceEditor } from "./SourceEditor";
+import { SourceTransfer } from "./SourceTransfer";
 import { SourceChecksPanel } from "./SourceChecksPanel";
 
 const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel() });
@@ -107,7 +108,10 @@ export function ReferenceSourcesPage() {
         </Group>
         <Group justify="space-between">
           <Title className={classes.accent}>Reference Sources</Title>
-          <Button onClick={() => setEditor(null)}>Add source</Button>
+          <Group>
+            <SourceTransfer rows={rows} />
+            <Button onClick={() => setEditor(null)}>Add source</Button>
+          </Group>
         </Group>
       </Stack>
       <div className={classes.content}>

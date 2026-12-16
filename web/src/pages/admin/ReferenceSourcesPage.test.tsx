@@ -14,6 +14,7 @@ afterEach(() => vi.unstubAllGlobals());
 const sources = [
   {
     id: 1,
+    access_type: "file",
     layer: "roads",
     state: "TX",
     format: "WFS",
@@ -23,6 +24,7 @@ const sources = [
   },
   {
     id: 2,
+    access_type: "file",
     layer: "airports",
     state: "AK",
     format: "GPKG",
@@ -32,6 +34,7 @@ const sources = [
   },
   {
     id: 3,
+    access_type: "file",
     layer: "wetlands",
     state: null,
     format: "GPKG",
@@ -102,4 +105,112 @@ it("explains an empty filtered catalog separately from unconfigured sources", as
   await user.click(await screen.findByText("Texas (TX)"));
   expect(screen.getByText(/no sources match/i)).toBeVisible();
   expect(screen.queryByText("airports")).not.toBeInTheDocument();
+});
+
+const definition = {
+  layer: "hydro.wetlands",
+  download_url: "https://provider.test/water.gpkg",
+  access_type: "file",
+  format: "GPKG",
+  is_heavy: true,
+};
+
+it("previews an uploaded catalog, rechecks removed conflicts and only writes on confirmation", async () => {
+  const calls: unknown[] = [];
+  let reads = 0;
+  const same = { ...definition, state: "TX" };
+  const changed = { ...definition, is_heavy: false };
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method === "POST") {
+      if (typeof init.body !== "string") throw new Error("Expected JSON request");
+      calls.push(JSON.parse(init.body));
+      return Response.json({
+        results:
+          calls.length === 1
+            ? ["new", "conflict", "unchanged"]
+            : calls.length === 2
+              ? ["new", "unchanged"]
+              : ["new"],
+        applied: calls.length === 3,
+      });
+    }
+    if (url.endsWith("/sources")) reads++;
+    if (url.endsWith("/checks")) return Response.json({ updates: [], mode_history: [] });
+    return Response.json([]);
+  });
+  renderRoute("/admin/reference/sources");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Import sources" }));
+  const entries = [definition, changed, same];
+  await user.upload(
+    await screen.findByLabelText("Upload JSON"),
+    new File([JSON.stringify(entries)], "catalog.json", { type: "application/json" }),
+  );
+  const preview = await screen.findByRole("button", { name: "Preview import" });
+  await user.click(preview);
+  await user.click(await screen.findByRole("button", { name: "Remove row 2" }));
+  expect(screen.queryByRole("button", { name: "Confirm import" })).toBeNull();
+  await user.click(preview);
+  const confirm = await screen.findByRole("button", { name: "Confirm import" });
+  expect(calls).toEqual([
+    { sources: entries, apply: false },
+    { sources: [definition, same], apply: false },
+  ]);
+  const before = reads;
+  await user.click(confirm);
+  expect(await screen.findByText(/Added 1 source. Skipped 1 unchanged/)).toBeVisible();
+  expect(calls[2]).toEqual({ sources: [definition], apply: true });
+  expect(reads).toBeGreaterThan(before);
+});
+
+it("allows inline JSON correction and invalidates a preview when the text changes", async () => {
+  const user = openCatalog([]);
+  await user.click(await screen.findByRole("button", { name: "Import sources" }));
+  const field = await screen.findByLabelText("Source definitions");
+  await user.click(field);
+  await user.paste("broken");
+  await user.click(screen.getByRole("button", { name: "Preview import" }));
+  expect(await screen.findByText(/valid JSON array/i)).toBeVisible();
+  await user.clear(field);
+  await user.paste(JSON.stringify([definition]));
+  vi.stubGlobal("fetch", async () => Response.json({ results: ["new"], applied: false }));
+  await user.click(screen.getByRole("button", { name: "Preview import" }));
+  expect(await screen.findByRole("button", { name: "Confirm import" })).toBeVisible();
+  await user.clear(field);
+  expect(screen.queryByRole("button", { name: "Confirm import" })).toBeNull();
+});
+
+it("exports only visible sources without database identifiers", async () => {
+  const user = openCatalog();
+  await screen.findByText("wetlands");
+  await user.click(screen.getByLabelText("Filter by state", { selector: "input" }));
+  await user.click(await screen.findByText("Texas (TX)"));
+  const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const captured: Blob[] = [];
+  class DownloadURL extends URL {
+    static override createObjectURL(blob: Blob) {
+      captured.push(blob);
+      return "blob:catalog";
+    }
+    static override revokeObjectURL() {}
+  }
+  vi.stubGlobal("URL", DownloadURL);
+  try {
+    await user.click(screen.getByRole("button", { name: "Export visible" }));
+    expect(download).toHaveBeenCalledOnce();
+    const reader = new FileReader();
+    const content = new Promise<string>((resolve, reject) => {
+      reader.onload = () =>
+        typeof reader.result === "string"
+          ? resolve(reader.result)
+          : reject(new Error("Expected JSON text"));
+      reader.onerror = () => reject(reader.error);
+    });
+    reader.readAsText(captured[0]);
+    expect(JSON.parse(await content)).toEqual(
+      sources.filter(({ state }) => state !== "AK").map(({ id: _id, ...source }) => source),
+    );
+  } finally {
+    download.mockRestore();
+  }
 });

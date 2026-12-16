@@ -18,8 +18,6 @@ import { z } from "zod";
 
 import { ApiError } from "@/api/fetcher";
 import {
-  getReferenceListLayersQueryKey,
-  getReferenceListSourceChecksQueryKey,
   getReferenceListSourcesQueryKey,
   useReferenceCreateSource,
   useReferenceUpdateSource,
@@ -32,6 +30,7 @@ import {
 
 import { checkSource } from "@/api/sourceChecks";
 import { percentDone, stageText } from "./progressText";
+import { refreshSources } from "./refreshSources";
 
 const fields = [
   { name: "layer", label: "Layer", placeholder: "hydro.wetlands" },
@@ -296,11 +295,7 @@ export function SourceEditor({
         } else {
           await create.mutateAsync({ data: { ...data, layer, state: state || null } });
         }
-        await Promise.all([
-          query.invalidateQueries({ queryKey: getReferenceListSourcesQueryKey() }),
-          query.invalidateQueries({ queryKey: getReferenceListLayersQueryKey() }),
-          query.invalidateQueries({ queryKey: getReferenceListSourceChecksQueryKey() }),
-        ]);
+        await refreshSources(query);
         if (mounted.current) close();
       } catch (error) {
         if (source && error instanceof ApiError && error.status === 409) {
