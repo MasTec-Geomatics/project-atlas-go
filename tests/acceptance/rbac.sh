@@ -65,7 +65,7 @@ jq -e -f /dev/stdin "$root/contracts/openapi.json" >/dev/null <<'JQ'
    "fresh_identity"] as $allowed
 
 | [
-    (if (.openapi | type == "string" and test("^3\\.1\\.[0-9]+")) then empty
+    (if (.openapi | type == "string" and test("^3\\.1\\.[0-9]+$")) then empty
      else "contracts/openapi.json: openapi must be 3.1.x" end),
 
     ($matrix | to_entries[] | . as $m

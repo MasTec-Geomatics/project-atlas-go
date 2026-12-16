@@ -211,7 +211,7 @@ def conditional_ok: [.then | flat([]) | .required? // [] | .[]] | index("assignm
 def topfields: [body | flat([]) | .properties? // {} | keys[]] | unique;
 
 # OpenAPI 3.1 is required, and so is a jq that implements the filters used.
-(.openapi | type == "string" and test("^3\\.1\\.[0-9]+")) as $is31
+(.openapi | type == "string" and test("^3\\.1\\.[0-9]+$")) as $is31
 | [
     (if $is31 then empty else "contracts/openapi.json: openapi must be 3.1.x" end),
 
