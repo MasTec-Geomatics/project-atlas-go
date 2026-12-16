@@ -35,6 +35,10 @@ Test grants on existing and future objects, including style access. Protect logi
 
 Preserve the original admin-portal login lifecycle requirement. Review delegated role administration separately before implementation.
 
+## Proposed amendment
+
+On owner approval of [ADR 0028](0028-centralized-identity-and-access-management.md), the following change applies. Resolve delegated login management through restricted operations and employee credential setup before direct login. Preserve individual QGIS access and existing groups.
+
 ## References
 
 - [Architecture](../architecture.md)

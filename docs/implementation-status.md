@@ -1,5 +1,7 @@
 # Implementation status
 
+**IAM Phase 1 is documentation only.** The [IAM review sequence](iam-roadmap.md) takes priority over broader development and has separate phase numbers from the parity work below. Clerk and fixed reference roles remain in use. Central employee records, configurable RBAC and delegated login management await approval and implementation.
+
 The verified Python reference revision is `f9ecbeffbfdd7888c0f72036a7f2966cd1cf532b`. The [Python parity project](https://github.com/orgs/MasTec-Geomatics/projects/4) tracks the issues for this revision. PRs #31 and #32 merged inspection, state filtering, scheduling, cache recovery and publication safeguards. The final cycle covers inspection feedback, interrupted update streams, large loads and provider compatibility. The [parity matrix](parity-matrix.md) tracks supported behavior, evidence and gaps.
 
 | Phase | Status | Exit evidence required |

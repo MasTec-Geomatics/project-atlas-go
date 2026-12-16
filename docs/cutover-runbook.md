@@ -4,6 +4,8 @@ Production adoption requires owner approval and an approved maintenance window. 
 
 Before cutover, rehearse the maintainer’s unsaved-link inspection workflow (SRC-02) with approved providers. The installed-source checks route does not inspect candidate links.
 
+For a candidate containing centralized IAM, apply the [identity migration and rollback gates](iam-roadmap.md#migration-and-rollback) before routing traffic. Never restore an older authorization path that would reinstate revoked access.
+
 ## Inventory and rehearse
 
 1. Use an authorized read-only PostgreSQL session to inventory database and extension versions, Alembic head, schemas and owners, layers and geometry types, state views and dependencies, spatial indexes, readers and maintainers, default privileges and layer styles. Record source IDs, source checks, load history and any legacy rows without source signatures. Preserve the inventory securely.

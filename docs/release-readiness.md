@@ -1,5 +1,9 @@
 # Release readiness
 
+## IAM release blockers
+
+The [IAM roadmap](iam-roadmap.md) requires isolated evidence for administrator continuity, migration and rollback, authorization on both slots, live revocation, invitation and reset recovery, audit redaction, restricted provisioning and QGIS access. Capture actual effective privileges and session termination, including failure recovery. Existing Clerk smoke tests and publication fixtures do not qualify these controls. Owner approval remains necessary for production.
+
 ## Current decision
 
 The branch is a development candidate. Functional parity and production cutover acceptance remain open.

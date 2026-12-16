@@ -304,7 +304,8 @@ The databases maintain separate schemas, migration histories, connection pools, 
 
 | Schema       | Responsibility                                                 |
 | ------------ | -------------------------------------------------------------- |
-| `operations` | Users, roles, projects, tasks, deliverables, and publications  |
+| `atlas_auth` | Reference role assignments today. Employee identity and IAM proposed. |
+| `operations` | Projects, tasks, deliverables, and publications |
 | `gis`        | Project-specific spatial data, datasets, and survey points     |
 | `standards`  | Coordinate system profiles and point codes                     |
 | `audit`      | Records of inserts, updates, and deletes on application tables |
@@ -523,7 +524,7 @@ Guiding principles:
 9. Authentication and application authorization remain separate responsibilities.
 10. Development, demonstration, and production environments maintain appropriate data and credential isolation.
 
-Specific role definitions and permission policies are still being developed.
+[Proposed ADR 0028](docs/adr/0028-centralized-identity-and-access-management.md) and the [IAM roadmap](docs/iam-roadmap.md) describe the transition from fixed reference roles to employee identities, configurable application permissions and independently managed PostgreSQL access.
 
 ## Repository Structure
 
