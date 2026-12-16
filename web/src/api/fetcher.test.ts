@@ -177,3 +177,88 @@ it("delivers source-check progress and completion as separate events", async () 
   await runSourceChecks(new AbortController().signal, progress);
   expect(progress.mock.calls).toEqual([[{ stage: "checking" }], [{ stage: "done" }]]);
 });
+
+it("does not resolve or forward credentials for non-API destinations", async () => {
+  const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json([])));
+  vi.stubGlobal("fetch", fetch);
+  const token = vi.fn(async () => "fixture-token");
+  const clear = setSessionTokenProvider(token);
+  try {
+    for (const url of ["/admin", "/api/../admin", "//provider.example.test/api/catalog"]) {
+      await customFetch(url, { headers: { Authorization: "Bearer stale" } });
+    }
+    expect(token).not.toHaveBeenCalled();
+    for (const [, options] of fetch.mock.calls) {
+      expect(new Headers(options.headers).has("authorization")).toBe(false);
+    }
+  } finally {
+    clear();
+  }
+});
+
+it("checks the effective browser URL even when the document has a cross-origin base", async () => {
+  const base = document.createElement("base");
+  base.href = providerTestUrl;
+  document.head.append(base);
+  const fetch = fixture(Response.json([]));
+  const token = vi.fn(async () => "fixture-token");
+  const clear = setSessionTokenProvider(token);
+  try {
+    await customFetch("/api/v1/reference/layers", {});
+    expect(token).not.toHaveBeenCalled();
+    expect(new Headers(fetch.mock.calls[0][1].headers).has("authorization")).toBe(false);
+  } finally {
+    clear();
+    base.remove();
+  }
+});
+
+it("does not dispatch an old credential after a session changes during token acquisition", async () => {
+  const fetch = fixture(Response.json([]));
+  let finish!: (value: string) => void;
+  const pending = new Promise<string>((resolve) => {
+    finish = resolve;
+  });
+  const clear = setSessionTokenProvider(() => pending);
+  const request = customFetch("/api/v1/reference/layers", {});
+  clear();
+  finish("stale-token");
+  await expect(request).rejects.toMatchObject({ status: 0, cause: { name: "AbortError" } });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("aborts authenticated requests on session cleanup and rejects redirect overrides", async () => {
+  const fetch = fixture(Response.json([]));
+  const clear = setSessionTokenProvider(async () => "fixture-token");
+  try {
+    await customFetch("/api/v1/reference/layers", { redirect: "follow" });
+  } finally {
+    clear();
+  }
+  const options = fetch.mock.calls[0][1] as RequestInit;
+  expect(options.redirect).toBe("error");
+  expect(options.signal?.aborted).toBe(true);
+});
+
+it("disallows redirects for caller-supplied API authorization too", async () => {
+  const fetch = fixture(Response.json([]));
+  await customFetch("/api/v1/reference/layers", {
+    headers: { Authorization: "Bearer fixture-token" },
+    redirect: "follow",
+  });
+  expect(fetch.mock.calls[0][1].redirect).toBe("error");
+});
+
+it("preserves the caller's cancellation during session token acquisition", async () => {
+  const fetch = fixture(Response.json([]));
+  const clear = setSessionTokenProvider(async () => "fixture-token");
+  const controller = new AbortController();
+  try {
+    const request = customFetch("/api/v1/reference/layers", { signal: controller.signal });
+    controller.abort();
+    await expect(request).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    clear();
+  }
+});
