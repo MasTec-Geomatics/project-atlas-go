@@ -1,0 +1,109 @@
+# Application permissions
+
+Phase 4 implements [ADR 0028](adr/0028-centralized-identity-and-access-management.md)
+for the current reference API. Apply the forward migrations through 00008
+and follow the [reviewed transition](iam-transition.md) before allowing
+traffic. Phase 3 binaries still consult legacy grants. Keep them unreachable
+after switching, including on standby slots.
+
+## Decisions
+
+The authorizer verifies the session and reads the active issuer and subject
+binding, employee, cutoff, activation and effective permission in a single
+database snapshot. Each request uses the union of explicit grants on the
+employee's non-retired roles. Role labels have no authority. The catalog
+rejects wildcards and a new entry starts with no grants. The three starter
+roles are editable. These are their initial permission sets.
+
+| Seed | Explicit permissions at installation |
+| --- | --- |
+| Standard user | `use_application`, `view_profile` |
+| Maintainer | Both general permissions plus the eleven reference permissions below |
+| Admin | All thirteen above plus `manage_registry`, `manage_employees`, `manage_identities`, `manage_roles`, `manage_assignments`, `manage_database`, `review_audit` |
+
+The final seven permissions constitute full administrative authority.
+Application permissions never imply a database login. Each protected
+[OpenAPI operation](../contracts/openapi.json) names its required capability
+in `x-atlas-permission`.
+
+| Permission | Reference operation |
+| --- | --- |
+| `view_reference` | GET layers, sources, loads and source check results |
+| `submit_loads` | Submit a load batch |
+| `cancel_loads` | Cancel a run |
+| `check_sources` | Submit and stream source checks |
+| `inspect_sources` | Inspect a source draft and stream diagnostics |
+| `edit_sources` | Create or revise a source |
+| `import_sources` | Preview or apply an import |
+| `retry_loads`, `rollback_sources`, `schedule_loads`, `publish_reference` | Separate permissions for controls without a current HTTP operation |
+
+Health and static state codes remain public. Missing or invalid credentials
+and sessions invalidated by a cutoff return 401. Unlinked subjects, inactive
+employees with otherwise valid sessions and missing grants receive 403.
+Unavailable verification, policy lookup or denial recording returns 503.
+Responses contain fixed descriptions. An unavailable database can prevent
+durable denial evidence. No stored allow is reused.
+
+## Revocation and writes
+
+The reference store is separate. Admission is the last authoritative check
+before submission or mutation, after body processing. Recheck the same
+employee and pair before sending each protected stream event. A refusal
+before the first event uses the HTTP error status. After streaming begins
+the connection ends without disclosing another event. Work already committed
+to River continues under service authority with its original actor and
+unchanged payload. New requests require a fresh decision. On a 401 or 403
+the current browser session clears protected queries, aborts subscriptions
+and offers a retry. A late response from a replaced session cannot clear
+its successor. Administrative navigation and permission refresh belong to
+Phase 7.
+
+[Policy changes](../api/internal/policy/policy.go) run in READ COMMITTED
+transactions. Acquire transaction advisory lock 28004 before reading
+authority. Check the actor's verified binding, expiry, cutoff, activation
+and full authority again after the wait. The same lock covers host commands
+and direct changes through statement triggers. The database checks the
+final graph at commit. Once activated it must retain a seal and at least
+one active employee with an active link, a usable cutoff and all seven
+administrative permissions. Deactivation removes assignments. Both
+deactivation and link retirement advance the cutoff. Reactivation alone
+restores neither old grants nor stale sessions.
+
+Use the current role version for every existing role operation. Edits and
+retirement advance the version. Stale changes return `policy.ErrConflict`.
+An actor cannot grant outside their effective set, self-assign or add
+permissions to a role they hold. A successful change stores a receipt keyed
+by actor and a digest of the operation key. Replaying the identical request
+after checking authority returns the original result without reapplying a
+revoked grant. A different request under the same key conflicts. Reconcile
+uncertain commits against receipts and audit before retry. Phase 5 owns the
+administration HTTP contract.
+
+## Database access
+
+Give the API CONNECT to atlas and USAGE on `atlas_auth` and `audit`.
+Grant SELECT on the lookup columns of `users` and `external_identities`,
+the `effective_permissions` view and `policy_activation`. Grant EXECUTE
+on `audit.deny_permission(bigint,text,text)`. The function can write only
+denials, using a linked employee ID or an unauthenticated actor, registered
+permission or unknown marker, fixed reason code and correlation ID. It
+cannot record successful grants. The runtime needs no legacy or audit table
+access. Local Compose credential separation remains due under IAM-6-Q07.
+
+Use a separate restricted policy writer as exercised by the
+[policy fixture](../api/internal/policy/policy_test.go). Keep host and policy
+writer privileges away from ordinary request and ETL pools. Successful
+writes correlate the employee decision with database login events and
+allowlisted changes. Rejected or failed changes use a separate bounded
+audit after rollback. Exceptional direct administrative edits must acquire
+the same advisory lock before reading state and increment the role version
+in the same transaction for every changed definition or permission set.
+Direct SQL bypasses service version checks. Retain its database audit and
+compare the effective graph again before reopening.
+
+[Acceptance evidence](iam-acceptance.md) uses disposable PostGIS fixtures.
+The concurrency test holds the first transaction open after its mutation,
+checks that the second backend is blocked by the first, then commits and
+checks the refusal. It exercises all 25 ordered pairs of edit, retirement,
+unlink, deactivation and assignment removal. This does not establish live
+provider availability, production grants or safe ingress routing.

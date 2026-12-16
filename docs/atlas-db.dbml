@@ -40,14 +40,45 @@ Table atlas_auth.external_identities {
 Table atlas_auth.roles {
   id bigint [pk, increment]
   name text [unique, not null]
-  description text
+  version bigint [not null, default: 1]
   retired_at timestamptz
 }
 
 Table atlas_auth.permissions {
-  id bigint [pk, increment]
-  capability text [unique, not null, note: 'Code-defined and migration-seeded']
-  description text [not null]
+  name text [pk, note: 'Code-defined and migration-seeded']
+  administrative boolean [not null, default: false]
+}
+
+Table atlas_auth.policy_activation {
+  singleton boolean [pk, default: true]
+}
+
+Table atlas_auth.policy_receipts {
+  actor_id bigint [not null, ref: > atlas_auth.users.id]
+  key_hash bytea [not null]
+  request_hash bytea [not null]
+  role_id bigint [not null, ref: > atlas_auth.roles.id]
+  version bigint [not null]
+  operation_id uuid [unique, not null]
+  indexes {
+    (actor_id, key_hash) [pk]
+  }
+}
+
+Table atlas_auth.seed_permissions {
+  role_id bigint [not null, ref: > atlas_auth.roles.id]
+  permission text [not null, ref: > atlas_auth.permissions.name]
+  indexes {
+    (role_id, permission) [pk]
+  }
+}
+
+Table atlas_auth.seed_assignments {
+  user_id bigint [not null, ref: > atlas_auth.users.id]
+  role_id bigint [not null, ref: > atlas_auth.roles.id]
+  indexes {
+    (user_id, role_id) [pk]
+  }
 }
 
 Table atlas_auth.user_roles {
@@ -61,10 +92,9 @@ Table atlas_auth.user_roles {
 
 Table atlas_auth.role_permissions {
   role_id bigint [not null, ref: > atlas_auth.roles.id]
-  permission_id bigint [not null, ref: > atlas_auth.permissions.id]
+  permission text [not null, ref: > atlas_auth.permissions.name]
   indexes {
-    (role_id, permission_id) [pk]
-    permission_id
+    (role_id, permission) [pk]
   }
 }
 
@@ -382,6 +412,10 @@ TableGroup users_and_roles {
   atlas_auth.permissions
   atlas_auth.user_roles
   atlas_auth.role_permissions
+  atlas_auth.policy_activation
+  atlas_auth.policy_receipts
+  atlas_auth.seed_permissions
+  atlas_auth.seed_assignments
   atlas_auth.database_accounts
   atlas_auth.approved_database_roles
   atlas_auth.database_role_grants

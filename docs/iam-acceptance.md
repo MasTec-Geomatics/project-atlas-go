@@ -1,6 +1,6 @@
 # IAM acceptance contracts
 
-**Phase 3 has local fixture evidence.** Phases 4–8 and full cross-cutting evidence remain pending. This file defines independent acceptance contracts for phases 3–8 of
+**Phases 3 and 4 have local fixture evidence.** Phases 5–8 and full cross-cutting evidence remain pending. This file defines independent acceptance contracts for phases 3–8 of
 the [IAM roadmap](iam-roadmap.md) and [ADR 0028](adr/0028-centralized-identity-and-access-management.md).
 The project owner approved the design in [PR #37](https://github.com/MasTec-Geomatics/project-atlas-go/pull/37) on 2026-12-16.
 
@@ -87,6 +87,17 @@ legacy role table populated.
 | IAM-3-S03 | Use production configuration and present a credential that only the test adapter would accept. | The credential does not authenticate. The test adapter is unavailable in production. How that is achieved is not prescribed. |
 
 ## 3. Phase 4: application RBAC
+
+The [implementation notes](application-rbac.md) describe the permission
+matrix, lock order, cutover boundary and outstanding environment checks.
+
+| Cases | Executable evidence |
+| --- | --- |
+| P01–P07, R04 | [Live role decisions](../api/internal/identity/permissions_test.go), [contract matrix](../tests/acceptance/rbac.sh) and [real router](../api/internal/httpapi/rbac_test.go) |
+| R01–R03, I01 | [Revocation during requests and streams](../api/internal/httpapi/rbac_test.go), [queued load](../api/internal/httpapi/catalog_test.go), [browser denial](../web/src/auth/AdminSession.test.tsx) and the existing ingestion and publication integration suite |
+| C01, U02–U03 | [Concurrent mutations and database audit](../api/internal/migrations/rbac_test.go) |
+| C02–C03, R02, U01 | [Policy changes and replay](../api/internal/policy/policy_test.go) and [denial evidence](../api/internal/identity/permissions_test.go) |
+| T01–T06 | [Host provisioning and comparison](../api/internal/provision/provision_test.go) and [legacy isolation](../api/internal/identity/permissions_test.go). Live ingress isolation and owner approval remain release gates. |
 
 Fixture: Standard user, Maintainer, Admin seed roles plus custom roles, five
 employees, legacy rows covering admin, maintainer, viewer, operator and
