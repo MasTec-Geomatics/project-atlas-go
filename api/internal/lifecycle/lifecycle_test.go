@@ -19,6 +19,7 @@ import (
 type providerFixture struct {
 	sends, lookups, revoked atomic.Int64
 	timeout                 bool
+	revokeErr               error
 }
 
 func (p *providerFixture) Invite(_ context.Context, i Invitation) (string, error) {
@@ -40,7 +41,7 @@ func (p *providerFixture) VerifyInvitation(_ context.Context, id, issuer, subjec
 
 func (p *providerFixture) Revoke(context.Context, string, string) error {
 	p.revoked.Add(1)
-	return errors.New("session-token-canary")
+	return p.revokeErr
 }
 
 type pausedProvider struct {
@@ -162,7 +163,7 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 		return identity.Subject{Issuer: "fixture", Subject: subject, EmployeeID: id, AuthenticatedAt: time.Now(), ExpiresAt: deadline.Add(time.Minute)}
 	}
 	a, b, c := proof(1, "user1"), proof(2, "user2"), proof(3, "user3")
-	p := &providerFixture{}
+	p := &providerFixture{revokeErr: errors.New("session-token-canary")}
 	var provider Provider = p
 	change := func(actor identity.Subject, req Change, want error) Result {
 		t.Helper()
@@ -429,7 +430,17 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 		}
 	}
 	denyOld()
-	change(a, Change{Action: "deactivate", Key: "off-again", Version: version(id), UserID: id}, nil)
+	p.revokeErr = nil
+	again := Change{Action: "deactivate", Key: "off-again", Version: version(id), UserID: id}
+	confirmed := change(a, again, nil)
+	if change(a, again, nil) != confirmed || p.revoked.Load() != 2 {
+		t.Fatal("successful revocation replay")
+	}
+	assert(`SELECT count(*) FILTER (WHERE kind='provider_revocation' AND state='confirmed')=1
+		AND count(*) FILTER (WHERE kind='database_suspension' AND state='pending')=1
+		FROM atlas_auth.external_effects WHERE operation_id=$1::text::uuid`, confirmed.OperationID)
+	assert(`SELECT count(*)=1 FROM audit.iam_events WHERE correlation_id=$1::text::uuid
+		AND action='provider_revocation' AND outcome='success'`, confirmed.OperationID)
 	denyOld()
 	assert("SELECT NOT EXISTS(SELECT FROM audit.iam_events WHERE to_jsonb(iam_events)::text LIKE '%canary%')")
 	assert(`SELECT NOT EXISTS(
