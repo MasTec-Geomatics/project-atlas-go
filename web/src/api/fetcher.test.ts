@@ -262,3 +262,32 @@ it("preserves the caller's cancellation during session token acquisition", async
     clear();
   }
 });
+
+it.each([401, 403])(
+  "keeps status %i when session cleanup interrupts a pending response body",
+  async (status) => {
+    const clear = setSessionTokenProvider(
+      async () => "fixture-token",
+      () => clear(),
+    );
+    vi.stubGlobal("fetch", async (_url: string, options: RequestInit) => {
+      const body = new ReadableStream({
+        start(controller) {
+          options.signal?.addEventListener(
+            "abort",
+            () => controller.error(new DOMException("session ended", "AbortError")),
+            { once: true },
+          );
+        },
+      });
+      return new Response(body, { status });
+    });
+    try {
+      const error = await catchError(customFetch("/api/v1/reference/layers", {}));
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({ status, body: null });
+    } finally {
+      clear();
+    }
+  },
+);

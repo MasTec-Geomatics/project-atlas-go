@@ -122,7 +122,7 @@ export async function atlasFetch(url: string, options: RequestInit): Promise<Res
  * Returns Orval’s response shape, including the unconsumed stream for NDJSON. Throws an
  * `ApiError` when the response is not 2xx or no response arrives, so TanStack
  * Query puts the query or mutation into its error state. A cancelled request's
- * abort error is rethrown unchanged, so TanStack Query handles it as a cancel.
+ * abort error is rethrown unless a session denial has already arrived.
  */
 export const customFetch = async <T>(url: string, options: RequestInit): Promise<T> => {
   const method = (options.method ?? "GET").toUpperCase();
@@ -154,6 +154,11 @@ export const customFetch = async <T>(url: string, options: RequestInit): Promise
   try {
     text = [204, 205, 304].includes(response.status) ? "" : await response.text();
   } catch (cause) {
+    // Clearing the denied session also aborts this response's pending body.
+    // Preserve the authoritative status already delivered in the headers.
+    if (response.status === 401 || response.status === 403) {
+      throw new ApiError({ method, url, status: response.status, body: null, cause });
+    }
     if (options.signal?.aborted || (cause instanceof DOMException && cause.name === "AbortError"))
       throw cause;
     throw new ApiError({ method, url, status: response.status, body: null, cause });
