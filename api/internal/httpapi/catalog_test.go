@@ -280,6 +280,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	payload := `{"layer":"soils.fixture","state":"TX","download_url":"https://data.example.org/inventory","access_type":"file","format":"GPKG","license":"fixture","is_enabled":false}`
 	request(http.MethodPost, "/api/v1/reference/sources", operator, payload, 403)
 	t.Run("denial during request body", func(t *testing.T) {
+		checkWriteRevocation(t, atlas, handler, maintainer, http.MethodPost, loadsPath, `[{"layer":"missing.layer","state":"TX"}]`)
 		checkWriteRevocation(t, atlas, handler, maintainer, http.MethodPost, "/api/v1/reference/sources", payload)
 	})
 	added := request(http.MethodPost, "/api/v1/reference/sources", maintainer, payload, 201)

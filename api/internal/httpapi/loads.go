@@ -99,6 +99,10 @@ func (s server) ReferenceStartLoads(w http.ResponseWriter, r *http.Request) {
 		loadProblems(w, invalid)
 		return
 	}
+	// Validation itself reveals catalog coverage and active loads.
+	if !s.reauthorize(w, r, actor, identity.SubmitLoads) {
+		return
+	}
 	batch, accepted, problems, err := validateBatch(r.Context(), loads.Queries, requested)
 	if err != nil {
 		loadUnavailable(w)
