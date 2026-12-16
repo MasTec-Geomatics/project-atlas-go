@@ -63,7 +63,7 @@ These numbers refer to the original Project-Atlas checkout at `d3d4764`. The ori
 | 0009 enterprise ownership, 0010 controlled release, 0012 authentication | 0014–0016 preserve ownership, restricted WIP, approval and identity boundaries. |
 | 0016 Python tooling | 0010 adopts component-native tooling, keeps Just, and reserves uv for approved Python components. |
 | 0017 reference database, 0018 loader, 0021 state boundaries | 0017, 0018 and 0020 preserve reference design and ingestion behavior. 0021–0026 define the configuration, acquisition, operational and security extensions. |
-| 0019 reference access, 0022 login management | 0019 preserves database grants and the delegated login lifecycle requirement. See [0028](0028-centralized-identity-and-access-management.md) for the proposed delegation boundary. |
+| 0019 reference access, Python ADR 0022 login management | Go ADR 0019 preserves individual database grants. Upon owner approval, [Go ADR 0028](0028-centralized-identity-and-access-management.md) supersedes its unresolved delegated login requirement. [Go ADR 0022](0022-provider-communication-rate-limiting-and-failure-recovery.md) covers provider communication. |
 | 0020 API versioning | 0006 preserves versioned URLs and stable operation IDs while moving to a checked-in specification. |
 
 ### Additional ADR proposals

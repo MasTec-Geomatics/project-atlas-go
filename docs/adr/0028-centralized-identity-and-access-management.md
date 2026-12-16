@@ -2,7 +2,7 @@
 
 - **Status** — Proposed. The owner approved the requirements. Owner merge of the Phase 1 documentation PR approves this design for implementation.
 - **Date** — 2026-12-16 (recorded)
-- **Scope on approval** — Amend the identity and role relations in [0016](0016-identity-provider-and-application-authorization.md), resolve delegated login design in [0019](0019-read-only-reference-database-access.md) and replace the open role hierarchy in [0026](0026-reference-administration-security-and-configuration-auditing.md). Their other controls remain in force.
+- **Scope on approval** — Amend the identity and role relations in [0016](0016-identity-provider-and-application-authorization.md), supersede the unresolved delegated login management requirement in [0019](0019-read-only-reference-database-access.md) and replace the open role hierarchy in [0026](0026-reference-administration-security-and-configuration-auditing.md). Their other controls remain in force.
 
 ## Context
 
@@ -211,8 +211,12 @@ operation ID and scoped idempotency key bound to nonsecret request parameters.
 Return the existing outcome on identical retries and reject conflicting reuse.
 Under [ADR 0007](0007-independent-background-processing.md), use River for
 execution ownership, timeouts and retries. Dispatch committed intents to a
-dedicated IAM queue in reference using a versioned operation ID only. Rescan
-unconfirmed dispatches after interruption and deduplicate by operation ID.
+dedicated IAM queue in reference using a versioned operation ID only. This
+proposed [OD-01](../open-decisions.md) exception separates IAM and ETL
+queue consumers. Contention for shared PostgreSQL connections or I/O can
+still delay IAM operations, including revocations.
+
+Rescan unconfirmed dispatches after interruption and deduplicate by operation ID.
 Never trust a queue writer as the authority for a change. The isolated worker
 reloads the intent from atlas, checks its state and serializes per target.
 Fence stale generations at the executor. Recheck desired state, employee and initiating authority

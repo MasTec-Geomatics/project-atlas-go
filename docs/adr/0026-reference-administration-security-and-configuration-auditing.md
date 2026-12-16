@@ -36,7 +36,7 @@ Protect against SSRF, unsafe redirects, restricted destinations and DNS rebindin
 
 ## Implementation Constraints
 
-The administrative role hierarchy, permission matrix, approval workflows, credential resolution and network egress enforcement remain [open](../open-decisions.md). Preserve individual QGIS roles and the delegated login administration follow-up under [ADR 0019](0019-read-only-reference-database-access.md) and the [ADR index](README.md#decision-index).
+The administrative role hierarchy, permission matrix, approval workflows, credential resolution and network egress enforcement remain [open](../open-decisions.md). Preserve individual QGIS roles under [ADR 0019](0019-read-only-reference-database-access.md). Its proposed amendment identifies when [ADR 0028](0028-centralized-identity-and-access-management.md) would govern delegated login management.
 
 ## Proposed amendment
 
