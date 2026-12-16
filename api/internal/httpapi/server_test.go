@@ -91,6 +91,26 @@ func TestPublishedContractOperationIDs(t *testing.T) {
 		t.Fatal("missing bulk import operation")
 	}
 	delete(actual.Paths, importPath)
+	for path, methods := range map[string]map[string]string{
+		"/api/v1/iam/employees":                  {"get": "IAMListEmployees", "post": "IAMChangeEmployee"},
+		"/api/v1/iam/employees/{id}/access":      {"get": "IAMGetAccess"},
+		"/api/v1/iam/employees/{id}/links":       {"get": "IAMListLinks"},
+		"/api/v1/iam/employees/{id}/enrollments": {"get": "IAMListEnrollments"},
+		"/api/v1/iam/enrollments/prove":          {"post": "IAMProveEnrollment"},
+		"/api/v1/iam/roles":                      {"get": "IAMListRoles", "post": "IAMChangeRole"},
+		"/api/v1/iam/permissions":                {"get": "IAMListPermissions"},
+		"/api/v1/iam/audit":                      {"get": "IAMListAudit"},
+	} {
+		if len(actual.Paths[path]) != len(methods) {
+			t.Fatalf("unexpected method count for %s", path)
+		}
+		for method, id := range methods {
+			if actual.Paths[path][method].OperationID != id {
+				t.Fatalf("missing %s %s operation %s", method, path, id)
+			}
+		}
+		delete(actual.Paths, path)
+	}
 	if len(actual.Paths) != len(baseline.Paths) {
 		t.Fatalf("unexpected route count %d", len(actual.Paths))
 	}

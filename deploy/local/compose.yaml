@@ -57,6 +57,7 @@ services:
       CLERK_JWT_KEY: ${CLERK_JWT_KEY:-}
       ATLAS_API_AUDIENCE: ${ATLAS_API_AUDIENCE:-}
       CLERK_ISSUER: ${CLERK_ISSUER:-}
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
       ATLAS_WEB_ORIGIN: ${ATLAS_WEB_ORIGIN:?required in Doppler}
       <<: *databases
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:?required in Doppler}

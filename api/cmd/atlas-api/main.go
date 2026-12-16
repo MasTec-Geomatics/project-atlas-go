@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/clerkadmin"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/database"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
@@ -67,6 +68,10 @@ func run() (result error) {
 	}
 	store := registry.NewStore(pools.Reference)
 	catalog := httpapi.CatalogAccess{
+		IAM: &httpapi.IAMAccess{
+			DB: pools.Atlas, Verifier: verifier,
+			Provider: clerkadmin.New(os.Getenv("CLERK_ISSUER"), os.Getenv("CLERK_SECRET_KEY")),
+		},
 		Checks:  checks,
 		Sources: httpapi.SourceAccess{Index: registrydb.New(pools.Reference), Store: &store},
 		Loads:   httpapi.LoadAccess{Queries: executiondb.New(pools.Reference), Queue: queue},

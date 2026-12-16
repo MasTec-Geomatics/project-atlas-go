@@ -897,12 +897,476 @@
             "description": "True only for a committed import."
           }
         }
+      },
+      "IAMEmployee": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "pending_effects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "name",
+          "email",
+          "status",
+          "pending_effects"
+        ],
+        "additionalProperties": false
+      },
+      "IAMRole": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "retired": {
+            "type": "boolean"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "name",
+          "retired",
+          "permissions"
+        ],
+        "additionalProperties": false
+      },
+      "IAMPermission": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "administrative": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "administrative"
+        ],
+        "additionalProperties": false
+      },
+      "IAMLink": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "retired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "issuer",
+          "subject",
+          "retired"
+        ],
+        "additionalProperties": false
+      },
+      "IAMEnrollment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "state",
+          "requested_by",
+          "expires_at"
+        ],
+        "additionalProperties": false
+      },
+      "IAMAssignment": {
+        "type": "object",
+        "properties": {
+          "assignment_id": {
+            "type": "string"
+          },
+          "role_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "assignment_id",
+          "role_id",
+          "version",
+          "name",
+          "permissions"
+        ],
+        "additionalProperties": false,
+        "description": "The assignment instance ID and current role version are both required for revocation. Retired roles contribute no permissions."
+      },
+      "IAMAccessRead": {
+        "type": "object",
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IAMAssignment"
+            }
+          }
+        },
+        "required": [
+          "permissions",
+          "assignments"
+        ],
+        "additionalProperties": false
+      },
+      "IAMEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "actor_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor_kind": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "target_type": {
+            "type": "string"
+          },
+          "target_id": {
+            "type": "string"
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "correlation_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "actor_id",
+          "occurred_at",
+          "actor_kind",
+          "action",
+          "outcome",
+          "target_type",
+          "target_id",
+          "reason_code",
+          "correlation_id"
+        ],
+        "additionalProperties": false,
+        "description": "Safe audit summary. An actor ID of zero indicates a service or unauthenticated actor."
+      },
+      "IAMEmployeeChange": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "create_employee",
+              "edit_employee",
+              "deactivate",
+              "reactivate",
+              "invite",
+              "confirm",
+              "link",
+              "unlink",
+              "recover"
+            ]
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "x-go-type-skip-optional-pointer": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "x-go-type-skip-optional-pointer": true
+          },
+          "name": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "email": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "issuer": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "subject": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "link_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "x-go-type-skip-optional-pointer": true
+          },
+          "enrollment_id": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false,
+        "description": "Create requires name and email. All other commands require user_id and the current employee version. Edit replaces name and email. Invite requires issuer and an exact subject or a provider-bound invitation. Link and recover require issuer and subject. Recover and unlink require link_id. Confirm requires enrollment_id and independent approval for privileged links and recovery."
+      },
+      "IAMRoleChange": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "create_role",
+              "edit_role",
+              "retire_role",
+              "assign_role",
+              "revoke_role"
+            ]
+          },
+          "role_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "x-go-type-skip-optional-pointer": true
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "x-go-type-skip-optional-pointer": true
+          },
+          "name": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "x-go-type-skip-optional-pointer": true
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "x-go-type-skip-optional-pointer": true
+          },
+          "assignment_id": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false,
+        "description": "Create or edit with a name and the complete permission list. Every command except creation requires role_id and the current role version. Assign and revoke require user_id. Revoke also requires assignment_id from the current effective access response.",
+        "if": {
+          "properties": {
+            "action": {
+              "const": "revoke_role"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "assignment_id"
+          ]
+        }
+      },
+      "IAMEnrollmentProof": {
+        "type": "object",
+        "properties": {
+          "enrollment_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enrollment_id"
+        ],
+        "additionalProperties": false
+      },
+      "IAMEmployeeResult": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "enrollment_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "version",
+          "operation_id",
+          "enrollment_id",
+          "state"
+        ],
+        "additionalProperties": false,
+        "description": "The committed decision and any external effect state. An empty enrollment_id means this command did not open an enrollment. Unsupported or ambiguous invitations require review."
+      },
+      "IAMRoleResult": {
+        "type": "object",
+        "properties": {
+          "role_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "operation_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "version",
+          "operation_id"
+        ],
+        "additionalProperties": false
+      },
+      "IAMError": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "additionalProperties": false
       }
     },
     "securitySchemes": {
       "ClerkSession": {
         "bearerFormat": "JWT",
-        "description": "Clerk session token with the configured Atlas API audience and browser origin. Access requires an active employee linked by issuer and subject and the operation's current Atlas permission.",
+        "description": "Session token with the configured Atlas API audience and browser origin. Administration and reference actions require an active linked employee and current permissions. Enrollment proof accepts a fresh token for the intended provider account before activation.",
         "scheme": "bearer",
         "type": "http"
       }
@@ -1535,6 +1999,861 @@
           "reference"
         ],
         "x-atlas-permission": "import_sources"
+      }
+    },
+    "/api/v1/iam/employees": {
+      "get": {
+        "operationId": "IAMListEmployees",
+        "summary": "List employees by ascending ID",
+        "tags": [
+          "IAM"
+        ],
+        "x-atlas-permission": "manage_employees",
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IAMEmployee"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid bearer credential required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient authority or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "after",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "Exclusive ID cursor. Omit for the first page of up to 100 entries.",
+            "in": "query"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "IAMChangeEmployee",
+        "summary": "Manage employees, invitations and links with full administrative authority",
+        "tags": [
+          "IAM"
+        ],
+        "x-atlas-permission": "manage_employees",
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMEmployeeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid bearer credential required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient authority or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale precondition or conflicting request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Reuse this key only for an identical retry of this operation.",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IAMEmployeeChange"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/iam/roles": {
+      "get": {
+        "operationId": "IAMListRoles",
+        "summary": "List roles by ascending ID",
+        "tags": [
+          "IAM"
+        ],
+        "x-atlas-permission": "manage_roles",
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IAMRole"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid bearer credential required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient authority or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "after",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "Exclusive ID cursor. Omit for the first page of up to 100 entries.",
+            "in": "query"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "IAMChangeRole",
+        "summary": "Manage roles and assignments with full administrative authority",
+        "tags": [
+          "IAM"
+        ],
+        "x-atlas-permission": "manage_roles",
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMRoleResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid bearer credential required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient authority or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale precondition or conflicting request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Reuse this key only for an identical retry of this operation.",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IAMRoleChange"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/iam/audit": {
+      "get": {
+        "operationId": "IAMListAudit",
+        "summary": "List audit events by descending ID",
+        "tags": [
+          "IAM"
+        ],
+        "x-atlas-permission": "review_audit",
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IAMEvent"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid bearer credential required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient authority or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "before",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "Exclusive ID cursor. Omit for the first page of up to 100 entries.",
+            "in": "query"
+          }
+        ]
+      }
+    },
+    "/api/v1/iam/permissions": {
+      "get": {
+        "operationId": "IAMListPermissions",
+        "summary": "List registered permissions",
+        "tags": [
+          "IAM"
+        ],
+        "x-atlas-permission": "manage_roles",
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IAMPermission"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid bearer credential required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient authority or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/iam/employees/{id}/access": {
+      "get": {
+        "operationId": "IAMGetAccess",
+        "summary": "Read effective access and contributing assignments",
+        "tags": [
+          "IAM"
+        ],
+        "x-atlas-permission": "manage_employees",
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMAccessRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid bearer credential required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient authority or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/api/v1/iam/employees/{id}/links": {
+      "get": {
+        "operationId": "IAMListLinks",
+        "summary": "List employee identity links",
+        "tags": [
+          "IAM"
+        ],
+        "x-atlas-permission": "manage_identities",
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IAMLink"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid bearer credential required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient authority or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/api/v1/iam/employees/{id}/enrollments": {
+      "get": {
+        "operationId": "IAMListEnrollments",
+        "summary": "List employee enrollments",
+        "tags": [
+          "IAM"
+        ],
+        "x-atlas-permission": "manage_identities",
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IAMEnrollment"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid bearer credential required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient authority or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/api/v1/iam/enrollments/prove": {
+      "post": {
+        "operationId": "IAMProveEnrollment",
+        "summary": "Prove the intended account with fresh provider authentication",
+        "tags": [
+          "IAM"
+        ],
+        "x-atlas-permission": "fresh_identity",
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMEmployeeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid bearer credential required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient authority or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale precondition or conflicting request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Reuse this key only for an identical retry of this operation.",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IAMEnrollmentProof"
+              }
+            }
+          }
+        }
       }
     }
   }

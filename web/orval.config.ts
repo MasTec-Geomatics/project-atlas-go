@@ -8,6 +8,7 @@ export default defineConfig({
     output: {
       target: "src/api/generated.ts",
       client: "react-query",
+      headers: true,
       httpClient: "fetch",
       baseUrl: "",
       override: {

@@ -1,0 +1,229 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/lifecycle"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+)
+
+// The client and the session adapter are both test-only.
+type iamFixture struct{ start time.Time }
+
+func (f iamFixture) Verify(_ context.Context, token string) (identity.Subject, error) {
+	if !strings.HasPrefix(token, "canary-") {
+		return identity.Subject{}, identity.ErrUnauthenticated
+	}
+	return identity.Subject{Issuer: "fixture", Subject: strings.TrimPrefix(token, "canary-"), AuthenticatedAt: f.start, ExpiresAt: f.start.Add(time.Minute)}, nil
+}
+
+func (iamFixture) Invite(_ context.Context, inv lifecycle.Invitation) (string, error) {
+	if inv.Subject != "new" || inv.Issuer != "fixture" || inv.ID == "" {
+		return "", errors.New("canary")
+	}
+	return "sent", nil
+}
+
+func (iamFixture) Lookup(context.Context, lifecycle.Invitation) (string, error) {
+	return "", errors.New("canary")
+}
+func (iamFixture) Revoke(context.Context, string, string) error { return errors.New("canary") }
+
+func asIAM(subject string) RequestEditorFn {
+	return func(_ context.Context, r *http.Request) error {
+		r.Header.Set("Authorization", "Bearer canary-"+subject)
+		return nil
+	}
+}
+
+// IAM-5-L01..03, D04. Use the generated client and real router through
+// enrollment, privilege changes, independent approval and deactivation.
+func TestIAMAdministration(t *testing.T) {
+	ctx := t.Context()
+	container, err := postgres.Run(ctx, "postgis/postgis:18-3.6", postgres.WithDatabase("atlas"), postgres.BasicWaitStrategies())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 15*time.Second)
+		defer stop()
+		if err := container.Terminate(cleanup); err != nil {
+			t.Error(err)
+		}
+	})
+	dsn, err := container.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.Up(ctx, migrations.Atlas, dsn); err != nil {
+		t.Fatal(err)
+	}
+	db, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(ctx, `
+ INSERT INTO atlas_auth.users(name,email,status) SELECT name,'test@example.org','active' FROM unnest(ARRAY['admin','second','third','basic','delegate','database']) name;
+ INSERT INTO atlas_auth.external_identities(user_id,issuer,subject) SELECT id,'fixture',name FROM atlas_auth.users;
+ INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES(1,3),(2,3),(3,3),(4,1);
+ INSERT INTO atlas_auth.roles(name) VALUES ('delegate'),('database');
+ INSERT INTO atlas_auth.role_permissions(role_id,permission)
+ SELECT id, CASE name WHEN 'delegate' THEN 'manage_roles' ELSE 'manage_database' END FROM atlas_auth.roles WHERE name IN ('delegate','database');
+ INSERT INTO atlas_auth.user_roles(user_id,role_id) SELECT u.id,r.id FROM atlas_auth.users u JOIN atlas_auth.roles r USING(name);
+ INSERT INTO atlas_auth.bootstrap(user_id) VALUES(1);
+ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := iamFixture{time.Now()}
+	auth := identity.NewAuthorizer(f, db)
+	server := httptest.NewServer(New("test", nil, CatalogAccess{Authorizer: auth, IAM: &IAMAccess{DB: db, Verifier: f, Provider: f}}))
+	defer server.Close()
+	client, err := NewClientWithResponses(server.URL, WithRequestEditorFn(asIAM("admin")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	employee := func(key string, cmd IAMEmployeeChange, code int, edit ...RequestEditorFn) IAMEmployeeResult {
+		t.Helper()
+		r, err := client.IAMChangeEmployeeWithResponse(ctx, &IAMChangeEmployeeParams{IdempotencyKey: key}, cmd, edit...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.StatusCode() != code || strings.Contains(string(r.Body), "canary") {
+			t.Fatalf("employee %s: %d %s", key, r.StatusCode(), r.Body)
+		}
+		if code != 200 {
+			return IAMEmployeeResult{}
+		}
+		if r.JSON200 == nil || r.JSON200.OperationId == "" {
+			t.Fatal("missing employee receipt")
+		}
+		return *r.JSON200
+	}
+	role := func(key string, cmd IAMRoleChange, code int, edit ...RequestEditorFn) IAMRoleResult {
+		t.Helper()
+		r, err := client.IAMChangeRoleWithResponse(ctx, &IAMChangeRoleParams{IdempotencyKey: key}, cmd, edit...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.StatusCode() != code || strings.Contains(string(r.Body), "canary") {
+			t.Fatalf("role %s: %d %s", key, r.StatusCode(), r.Body)
+		}
+		if code != 200 {
+			return IAMRoleResult{}
+		}
+		if r.JSON200 == nil || r.JSON200.OperationId == "" {
+			t.Fatal("missing role receipt")
+		}
+		return *r.JSON200
+	}
+	prove := func(enrollment, subject string, code int) {
+		t.Helper()
+		r, err := client.IAMProveEnrollmentWithResponse(ctx, &IAMProveEnrollmentParams{IdempotencyKey: "proof-" + subject}, IAMEnrollmentProof{EnrollmentId: enrollment}, asIAM(subject))
+		if err != nil || r.StatusCode() != code || strings.Contains(string(r.Body), "canary") {
+			t.Fatalf("proof %s: %+v %v", subject, r, err)
+		}
+	}
+	create := IAMEmployeeChange{Action: CreateEmployee, Name: "Employee", Email: "new@example.org"}
+	employee("not-admin", create, 403, asIAM("basic"))
+	pending := employee("create", create, 200)
+	if pending.State != "pending" || employee("create", create, 200) != pending {
+		t.Fatal("non-idempotent create")
+	}
+	create.Name = "Different"
+	employee("create", create, 409)
+	id := pending.UserId
+	inv := employee("invite", IAMEmployeeChange{Action: Invite, UserId: id, Version: pending.Version, Issuer: "fixture", Subject: "new"}, 200)
+	if inv.State != "sent" || inv.EnrollmentId == "" {
+		t.Fatalf("invitation: %+v", inv)
+	}
+	prove(inv.EnrollmentId, "basic", 403)
+	prove(inv.EnrollmentId, "new", 200)
+	check := func(want error) {
+		t.Helper()
+		if _, err := auth.Check(ctx, "Bearer canary-new", identity.ViewReference); !errors.Is(err, want) {
+			t.Fatalf("reference permission: %v, want %v", err, want)
+		}
+	}
+	check(identity.ErrForbidden)
+	active := employee("confirm", IAMEmployeeChange{Action: Confirm, UserId: id, Version: inv.Version, EnrollmentId: inv.EnrollmentId}, 200)
+	if active.State != "active" {
+		t.Fatal("failed activation")
+	}
+	check(identity.ErrForbidden)
+	custom := role("create", IAMRoleChange{Action: CreateRole, Name: "Limited", Permissions: []string{"view_profile"}}, 200)
+	edit := IAMRoleChange{Action: EditRole, Name: "Limited", RoleId: custom.RoleId, Version: custom.Version, Permissions: []string{"view_reference"}}
+	edited := role("edit", edit, 200)
+	role("stale", edit, 409)
+	grant := IAMRoleChange{Action: AssignRole, RoleId: custom.RoleId, Version: edited.Version, UserId: id}
+	role("grant", grant, 403, asIAM("delegate"))
+	role("self-assign", IAMRoleChange{Action: AssignRole, RoleId: 1, Version: 1, UserId: 5}, 403, asIAM("delegate"))
+	role("db-edit", edit, 403, asIAM("database"))
+	employee("db-link", IAMEmployeeChange{Action: Link, UserId: id, Version: active.Version, Issuer: "fixture", Subject: "other"}, 403, asIAM("database"))
+	var denials int
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM audit.iam_events WHERE outcome='denied' AND actor_id IN (5,6)").Scan(&denials); err != nil || denials != 4 {
+		t.Fatalf("delegation denials %d: %v", denials, err)
+	}
+	role("grant", grant, 200)
+	role("seed", IAMRoleChange{Action: AssignRole, RoleId: 1, Version: 1, UserId: id}, 200)
+	check(nil)
+	instance := func() string {
+		t.Helper()
+		r, err := client.IAMGetAccessWithResponse(ctx, id)
+		if err != nil || r.JSON200 == nil || len(r.JSON200.Assignments) != 2 || !slices.Contains(r.JSON200.Permissions, "view_reference") || !slices.Contains(r.JSON200.Permissions, "view_profile") {
+			t.Fatalf("access: %+v %v", r, err)
+		}
+		for _, a := range r.JSON200.Assignments {
+			if a.RoleId == custom.RoleId && a.AssignmentId != "" && slices.Contains(a.Permissions, "view_reference") {
+				return a.AssignmentId
+			}
+		}
+		t.Fatal("missing assignment instance")
+		return ""
+	}
+	revoke := grant
+	revoke.Action, revoke.AssignmentId = RevokeRole, instance()
+	role("revoke", revoke, 200)
+	check(identity.ErrForbidden)
+	role("regrant", grant, 200)
+	role("stale-revoke", revoke, 409)
+	check(nil)
+	revoke.AssignmentId = instance()
+	role("current-revoke", revoke, 200)
+	check(identity.ErrForbidden)
+	link := employee("link", IAMEmployeeChange{Action: Link, UserId: 3, Version: 1, Issuer: "fixture", Subject: "other"}, 200)
+	prove(link.EnrollmentId, "other", 200)
+	confirm := IAMEmployeeChange{Action: Confirm, UserId: 3, Version: link.Version, EnrollmentId: link.EnrollmentId}
+	employee("self", confirm, 403)
+	employee("independent", confirm, 200, asIAM("second"))
+	disabled := employee("disable", IAMEmployeeChange{Action: Deactivate, UserId: id, Version: active.Version}, 200)
+	if disabled.State != "inactive" {
+		t.Fatal("employee not deactivated")
+	}
+	check(identity.ErrUnauthenticated)
+	list, err := client.IAMListEmployeesWithResponse(ctx, nil)
+	if err != nil || list.JSON200 == nil || !slices.ContainsFunc(*list.JSON200, func(e IAMEmployee) bool {
+		return e.Id == id && slices.Contains(e.PendingEffects, "database_suspension") && slices.Contains(e.PendingEffects, "provider_revocation")
+	}) {
+		t.Fatalf("pending effects: %+v %v", list, err)
+	}
+	audit, err := client.IAMListAuditWithResponse(ctx, nil)
+	if err != nil || audit.JSON200 == nil || len(*audit.JSON200) == 0 || strings.Contains(string(audit.Body), "canary") || strings.Contains(string(audit.Body), "@example.org") {
+		t.Fatal("audit response missing or unsafe")
+	}
+	denied, err := client.IAMListAuditWithResponse(ctx, nil, asIAM("basic"))
+	if err != nil || denied.StatusCode() != 403 {
+		t.Fatal("audit permission not enforced")
+	}
+}

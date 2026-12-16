@@ -35,7 +35,7 @@ func New(version string, ready func(context.Context) error, catalog CatalogAcces
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(contract)
 	})
-	return HandlerFromMux(handler, router)
+	return HandlerWithOptions(handler, ChiServerOptions{BaseRouter: router, ErrorHandlerFunc: handler.parameterError})
 }
 
 func (s server) HealthHealthCheck(w http.ResponseWriter, _ *http.Request) {
