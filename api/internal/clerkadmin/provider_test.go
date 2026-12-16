@@ -54,7 +54,7 @@ func TestClerkEnrollment(t *testing.T) {
 				_, _ = fmt.Fprint(w, `{"data":[],"total_count":0}`)
 			}
 		case "POST /sessions/sess_pending/revoke":
-			pendingRevoked=true
+			pendingRevoked = true
 			_, _ = fmt.Fprint(w, `{"id":"sess_pending","user_id":"user_match","status":"revoked"}`)
 		case "POST /sessions/sess_one/revoke":
 			revoked++
