@@ -37,6 +37,14 @@ func (check checkPermission) Check(ctx context.Context, header string, permissio
 	return check(ctx, header, permission)
 }
 
+func (check checkPermission) RecheckStream(ctx context.Context, actor identity.Subject, permission identity.Permission) error {
+	current, err := check(ctx, "", permission)
+	if err == nil && (current.EmployeeID != actor.EmployeeID || current.Subject != actor.Subject || current.Issuer != actor.Issuer) {
+		return identity.ErrForbidden
+	}
+	return err
+}
+
 // IAM-X-01. Check every generated handler before it reaches the reference
 // service, even when the policy error wraps internal diagnostic context.
 func TestReferencePermissionBoundary(t *testing.T) {
@@ -86,8 +94,14 @@ func checkReferenceMatrix(t *testing.T, atlas *pgxpool.Pool, auth identity.Autho
 		if grant != "" {
 			exec(`INSERT INTO atlas_auth.role_permissions (role_id,permission)
 			 SELECT id,$1 FROM atlas_auth.roles WHERE name='Single permission'`, grant)
-			if _, err := auth.Check(t.Context(), token, grant); err != nil {
+			actor, err := auth.Check(t.Context(), token, grant)
+			if err != nil {
 				t.Fatalf("grant %q missing: %v", grant, err)
+			}
+			if grant == identity.CheckSources || grant == identity.InspectSources {
+				t.Run(string(grant), func(t *testing.T) {
+					checkAdmittedStream(t, atlas, actor, grant)
+				})
 			}
 		}
 		for _, route := range protectedReference {
@@ -255,5 +269,37 @@ func TestStreamFirstEvent(t *testing.T) {
 		if send("private-canary") || w.Code != test.code || w.Header().Get("Content-Type") != "application/json" || strings.Contains(w.Body.String(), "canary") {
 			t.Errorf("expected %d without progress, got %d %s", test.code, w.Code, w.Body)
 		}
+	}
+}
+
+// Model time advancing past the admission credential without sleeping.
+func checkAdmittedStream(t *testing.T, atlas *pgxpool.Pool, actor identity.Subject, permission identity.Permission) {
+	t.Helper()
+	actor.ExpiresAt = time.Now().Add(-time.Second)
+	auth := identity.NewAuthorizer(testVerifier{subject: actor}, atlas)
+	req := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(t.Context())
+	req.Header.Set("Authorization", "Bearer fixture-only")
+	if _, err := auth.Check(t.Context(), "Bearer fixture-only", permission); err != identity.ErrUnauthenticated {
+		t.Fatalf("expired admission: %v", err)
+	}
+	wrong := actor
+	wrong.EmployeeID++
+	if err := auth.RecheckStream(t.Context(), wrong, permission); err != identity.ErrForbidden {
+		t.Fatalf("different employee: %v", err)
+	}
+	s := server{catalog: CatalogAccess{Authorizer: auth}}
+	w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	send := s.streamSender(w, req, actor, permission, time.Minute)
+	if !send("progress") || !send("more") {
+		t.Fatalf("admitted %s stopped at credential expiry: %s", permission, w.Body)
+	}
+	if _, err := atlas.Exec(t.Context(), "DELETE FROM atlas_auth.role_permissions WHERE role_id=(SELECT id FROM atlas_auth.roles WHERE name='Single permission')"); err != nil {
+		t.Fatal(err)
+	}
+	if send("private-canary") || strings.Contains(w.Body.String(), "canary") {
+		t.Fatal("continued after revocation")
+	}
+	if _, err := atlas.Exec(t.Context(), "INSERT INTO atlas_auth.role_permissions (role_id,permission) SELECT id,$1 FROM atlas_auth.roles WHERE name='Single permission'", permission); err != nil {
+		t.Fatal(err)
 	}
 }

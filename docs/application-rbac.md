@@ -48,7 +48,12 @@ durable denial evidence. No stored allow is reused.
 
 The reference store is separate. Admission is the last authoritative check
 before submission or mutation, after body processing. Recheck the same
-employee and pair before sending each protected stream event. A refusal
+employee and pair before sending each protected stream event. New requests
+and pre-write checks require an unexpired credential. An open response
+retains the verified issuer, subject, employee ID and authentication time.
+Each event checks the live link, cutoff, employee status, activation and
+permission. Expiry of the original bearer token alone does not end that
+response. Even a final timeout event requires a successful check. A refusal
 before the first event uses the HTTP error status. After streaming begins
 the connection ends without disclosing another event. Work already committed
 to River continues under service authority with its original actor and

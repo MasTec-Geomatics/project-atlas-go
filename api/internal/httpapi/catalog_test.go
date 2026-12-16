@@ -394,6 +394,19 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		t.Fatalf("incorrect pinned total: %+v %v", queued, err)
 	}
 	stream := server{catalog: CatalogAccess{Authorizer: auth, Checks: checks}}
+	t.Run("inspection deadline", func(t *testing.T) {
+		actor, err := auth.Check(t.Context(), maintainer, identity.InspectSources)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expired, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+		defer cancel()
+		req := httptest.NewRequest(http.MethodPost, checkPath, nil).WithContext(t.Context())
+		w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		if stream.streamInspection(expired, w, req, 0, actor) || !strings.Contains(w.Body.String(), "timed out") {
+			t.Fatalf("missing final timeout event: %s", w.Body)
+		}
+	})
 	streamRequest := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
 	streamRequest.Header.Set("Authorization", operator)
 	streamActor, err := auth.Check(ctx, operator, identity.CheckSources)

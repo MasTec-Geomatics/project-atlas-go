@@ -134,10 +134,13 @@ func (s server) streamSender(w http.ResponseWriter, r *http.Request, actor ident
 	encoder := json.NewEncoder(w)
 	started := false
 	return func(event any) bool {
+		if r.Context().Err() != nil {
+			return false
+		}
 		// Every event needs a fresh decision even within a single poll.
 		// After the first flush the HTTP status and NDJSON frame are fixed.
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		err := s.verifyActor(r.WithContext(ctx), actor, permission)
+		err := s.catalog.Authorizer.RecheckStream(ctx, actor, permission)
 		cancel()
 		if err != nil {
 			if !started {

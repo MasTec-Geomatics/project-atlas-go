@@ -18,6 +18,7 @@ type Catalog interface {
 }
 
 type Authorizer interface {
+	RecheckStream(context.Context, identity.Subject, identity.Permission) error
 	Check(context.Context, string, identity.Permission) (identity.Subject, error)
 }
 

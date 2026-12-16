@@ -60,6 +60,20 @@ func (a Authorizer) Check(ctx context.Context, authorization string, permission 
 		}
 		return a.deny(ctx, 0, permission, "unavailable", ErrUnavailable)
 	}
+	return a.checkAccess(ctx, subject, permission, true)
+}
+
+// RecheckStream uses only the verified identity admitted to this response.
+// The original credential cannot be refreshed on an open HTTP response.
+func (a Authorizer) RecheckStream(ctx context.Context, actor Subject, permission Permission) error {
+	if a.queries == nil || actor.EmployeeID <= 0 {
+		return ErrUnavailable
+	}
+	_, err := a.checkAccess(ctx, actor, permission, false)
+	return err
+}
+
+func (a Authorizer) checkAccess(ctx context.Context, subject Subject, permission Permission, admission bool) (Subject, error) {
 	access, err := a.queries.ReferenceAccess(ctx, identitydb.ReferenceAccessParams{
 		Issuer: subject.Issuer, Subject: subject.Subject, Permission: string(permission),
 	})
@@ -70,7 +84,10 @@ func (a Authorizer) Check(ctx context.Context, authorization string, permission 
 		return a.deny(ctx, 0, permission, "unavailable", ErrUnavailable)
 	}
 	// Session validity must cover the lookup, including a connection wait.
-	if !time.Now().Before(subject.ExpiresAt) {
+	if !admission && access.ID != subject.EmployeeID {
+		return a.deny(ctx, 0, permission, "not_linked", ErrForbidden)
+	}
+	if admission && !time.Now().Before(subject.ExpiresAt) {
 		return a.deny(ctx, access.ID, permission, "invalid_session", ErrUnauthenticated)
 	}
 	if !SessionCurrent(subject.AuthenticatedAt, access.AuthenticationCutoff) {
