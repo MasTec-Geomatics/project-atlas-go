@@ -147,8 +147,8 @@ Live tenant delivery and session termination remain release checks.
 | Cases | Executable evidence |
 | --- | --- |
 | G01, X01–X02 | [Contract checks](../tests/acceptance/iam.sh), [route policy](../tests/acceptance/rbac.sh), [HTTP failures](../api/internal/httpapi/iam_test.go) and [Orval requests](../web/src/api/iam.test.ts) |
-| D01–D04, E01, L01–L03 | [Generated client through the real router](../api/internal/httpapi/iam_lifecycle_test.go), [policy transactions](../api/internal/policy/policy_test.go) and [read projections](../api/internal/iamread/read_test.go) |
-| I01–I03, V01–V05, S01–S03, U01–U02 and Phase 4 R05–R06 | [Employee lifecycle and cutoff tests](../api/internal/lifecycle/lifecycle_test.go), [Clerk loopback tests](../api/internal/clerkadmin/provider_test.go) and the read and router fixtures above |
+| D01–D05, E01, L01–L03 | [Generated client through the real router](../api/internal/httpapi/iam_lifecycle_test.go), [policy transactions](../api/internal/policy/policy_test.go) and [read projections](../api/internal/iamread/read_test.go) |
+| I01–I03, V01–V05, S01–S04, U01–U02 and Phase 4 R05–R06 | [Employee lifecycle and cutoff tests](../api/internal/lifecycle/lifecycle_test.go), [Clerk loopback tests](../api/internal/clerkadmin/provider_test.go) and the read and router fixtures above |
 | Phase 4 R07 (partial) | The lifecycle fixture checks stale, refreshed and fresh authentication on the retained identity. Authentication with the replacement after recovery and a full unlink and relink remain unverified. |
 
 | ID | Action | Pass evidence |
@@ -158,6 +158,7 @@ Live tenant delivery and session termination remain release checks.
 | IAM-5-D02 | Admin approves their own privileged link, or resets another administrator's credentials unilaterally. | Refused. |
 | IAM-5-D03 | Database administration permission used to edit a role or identity link. | 403. |
 | IAM-5-D04 | Before exposing revoke operations through the administrative API, read an assignment, revoke it, then reassign the same role to the same employee without changing the role version. Submit the stale revoke, then a current one. | Verify the assignment instance atomically at revocation. Employee, role and role version alone are insufficient. Reject the stale request and preserve the replacement assignment. A currently authorized revoke targeting the replacement succeeds. |
+| IAM-5-D05 | Connect with distinct ordinary and IAM logins. Exercise the generated client and attempt direct writes with the ordinary credential. | Authorization and denial recording work. PostgreSQL denies employee, identity and assignment changes, direct success audit inserts and assumption of the IAM role with SQLSTATE 42501. IAM operations succeed under the restricted writer. |
 | IAM-5-I01 | Repeat an identical request with the same idempotency key. | Same outcome, one effect, one operation ID. |
 | IAM-5-I02 | Reuse the key with different parameters. | Conflict. Original is unchanged. |
 | IAM-5-I03 | Two concurrent identical requests. | One effect. Both receive the same outcome. |
@@ -169,6 +170,7 @@ Live tenant delivery and session termination remain release checks.
 | IAM-5-S01 | Deactivate an employee. | In the committing transaction: sessions blocked, assignments removed, challenges expired, cutoff advanced. Database suspension is requested and shown as pending until confirmed. |
 | IAM-5-S02 | Reactivate. | Starts with no access until fresh decisions and fresh authentication. |
 | IAM-5-S03 | Provider session revocation unsupported or failed. | Local denial is still immediate. Shown as pending external effect. |
+| IAM-5-S04 | Edit contact details between deactivation commit and provider dispatch. Then exercise a delayed operation after reactivation and after a later deactivation. | The edit preserves the pending revocation. Only the current deactivation can revoke sessions. Reactivation cannot overlap an in-flight attempt. |
 | IAM-5-E01 | Effective-access read. | Lists the union with each contributing role. Matches the live authorizer. |
 | IAM-5-U01 | Audit reads. | Allowed for audit permission only. Allowlisted fields. Canary absent in every response, including errors. |
 | IAM-5-U02 | Audit history for each operation above. | A successful change and its audit row commit together. A failure is recorded after rollback. |

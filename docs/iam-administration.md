@@ -2,13 +2,16 @@
 
 Phase 5 implements the application administration boundary of
 [ADR 0028](adr/0028-centralized-identity-and-access-management.md).
-Apply atlas migrations through 00011 before starting the new API. Preserve
+Apply atlas migrations through 00012 before starting the new API. Preserve
 the [pre-provisioning snapshot and activation order](iam-transition.md).
 Drain readers and writers, including the old API, before applying 00010
 to the isolated candidate. It gives each assignment a unique ID and
 rewrites the assignment table under an exclusive lock. Rehearse the
 duration and disk requirements before rollout. Migration 00011
 adds employee versions, enrollments, receipts and external effects.
+Migration 00012 records the current deactivation operation on the employee.
+Reconcile outstanding pre-migration effects separately. Existing inactive
+rows have no verified generation and cannot authorize a delayed revoke.
 The administrative UI and database executor remain
 [separate phases](iam-roadmap.md).
 
@@ -101,6 +104,10 @@ revocation in the local transaction. Local denial holds while effects
 remain pending. `reactivate` requires fresh authentication and separate
 access decisions. While a provider revocation is running, reactivation
 returns 409. Retry after revocation finishes and check the current version.
+The provider call requires a pending effect for the employee's current
+deactivation ID under the employee lock. Contact edits advance the edit
+version but preserve that ID. Reactivation clears it. A later deactivation
+creates a new ID, so an earlier attempt cannot revoke newer sessions.
 Never infer database suspension from local denial.
 Phase 6 owns database execution and reconciliation, including audited retry
 of pending provider revocations. Replaying a deactivation does not revoke
@@ -138,18 +145,32 @@ release. Local evidence uses test adapters and loopback HTTP fixtures.
 
 ## Atlas grants
 
-The API cannot confirm a database suspension. The updatable view restricts
-confirmation to provider revocations. Use the [reference authorization grants](application-rbac.md#database-access)
-and add only the following application privileges. Keep host provisioning
-separate. Runtime credential separation remains due in Phase 6.
+Configure the API with distinct, non-owner PostgreSQL logins. The ordinary
+Atlas pool uses `ATLAS_DATABASE_URL` and the [authorization grants](application-rbac.md#database-access).
+It checks permissions and records denials through the restricted function.
+Only the IAM administration handlers use the second Atlas pool. It reuses
+the Atlas endpoint and TLS settings with `ATLAS_IAM_USER` and
+`ATLAS_IAM_PASSWORD` from Doppler. Both are required and must differ from
+ordinary and reference credentials. Readiness checks all three pools.
+
+Apply the [Atlas grants](../deploy/local/atlas-grants.sql) after migrations.
+Use the local names `atlas_api` and `atlas_iam` or map them to the respective
+environment logins. Do not grant membership between them or reuse a
+migration, provisioning or owner account. Check existing grants and role
+memberships before rollout. GRANT statements do not remove older privileges.
+
+The IAM login needs CONNECT on atlas, USAGE on `atlas_auth` and `audit`,
+and the following privileges. Only the provider view can confirm an
+external effect. Database suspension remains outside this login's authority.
 
 | Object in `atlas_auth` unless qualified | Privileges |
 | --- | --- |
-| `users` | SELECT, INSERT and UPDATE of name, email, status and updated_at |
-| `external_identities` | SELECT, INSERT and UPDATE of retired_at |
+| `users` | SELECT, INSERT of name and email, UPDATE of name, email, status and updated_at |
+| `external_identities` | SELECT, INSERT of user_id, issuer and subject, UPDATE of retired_at |
 | `permissions`, `policy_activation`, `effective_permissions` | SELECT |
-| `roles` | SELECT, INSERT and UPDATE of name and retired_at |
-| `role_permissions`, `user_roles` | SELECT, INSERT and DELETE |
+| `roles` | SELECT, INSERT of name, UPDATE of name and retired_at |
+| `role_permissions` | SELECT, INSERT and DELETE |
+| `user_roles` | SELECT, INSERT of user_id and role_id, DELETE |
 | `policy_receipts` | SELECT and INSERT |
 | `lifecycle_receipts` | SELECT, INSERT and UPDATE of state |
 | `external_effects` | SELECT only |
