@@ -528,12 +528,15 @@ func prepareAdoption(t *testing.T, db *pgxpool.Pool) {
 		INSERT INTO atlas_auth.users(name,email,status) VALUES
 		  ('legacy-admin','a@example.org','active'), ('linked','b@example.org','active'),
 		  ('unlinked','c@example.org','active'), ('inactive','d@example.org','inactive'),
-		  ('lost','e@example.org','active');
+		  ('viewer','e@example.org','active'), ('operator','f@example.org','active'),
+		  ('maintainer','g@example.org','active'), ('admin','h@example.org','active');
 		INSERT INTO atlas_auth.bootstrap(user_id) SELECT id FROM atlas_auth.users WHERE name='legacy-admin';
 		INSERT INTO atlas_auth.external_identities(user_id,issuer,subject)
 		  SELECT id,'https://fixture.example.org',name FROM atlas_auth.users WHERE name <> 'unlinked';
 		INSERT INTO atlas_auth.reference_roles(issuer,subject,role,granted_by)
-		  SELECT 'https://fixture.example.org',name,'viewer','legacy' FROM atlas_auth.users WHERE name <> 'legacy-admin'`); err != nil {
+		  SELECT 'https://fixture.example.org', name,
+		    CASE WHEN name IN ('operator','maintainer','admin') THEN name ELSE 'viewer' END, 'legacy'
+		  FROM atlas_auth.users WHERE name <> 'legacy-admin'`); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -588,6 +591,13 @@ func checkAdoption(t *testing.T, db, operator *pgxpool.Pool, who identity.Subjec
 		t.Fatal(err)
 	}
 	defer rows.Close()
+	// Linked employees left without an assignment lose the full legacy set.
+	operates := []string{"cancel_loads", "check_sources", "submit_loads", "view_reference"}
+	maintains := append(slices.Clone(operates), "edit_sources", "import_sources", "inspect_sources")
+	losses := map[string][]string{
+		"viewer": {"view_reference"}, "operator": operates,
+		"maintainer": maintains, "admin": append(slices.Clone(maintains), "manage_registry"),
+	}
 	seen := 0
 	for rows.Next() {
 		var employee int64
@@ -605,19 +615,22 @@ func checkAdoption(t *testing.T, db, operator *pgxpool.Pool, who identity.Subjec
 		if err := db.QueryRow(ctx, "SELECT name FROM atlas_auth.users WHERE id=$1", employee).Scan(&name); err != nil {
 			t.Fatal(err)
 		}
-		var lost, gained []string
-		switch name {
-		case "lost":
-			lost = []string{"view_reference"}
-		case "inactive", "unlinked":
+		role := "viewer"
+		lost, prior := losses[name]
+		if prior {
+			role = name
+			slices.Sort(lost)
+		}
+		var gained []string
+		if name == "inactive" || name == "unlinked" {
 			gained = []string{"view_reference"}
 		}
-		if !slices.Equal(legacy, []string{"viewer"}) || !slices.Equal(missing, lost) || !slices.Equal(expanded, gained) || review != (name != "linked") {
-			t.Errorf("%s viewer: missing %v expanded %v review %v", name, missing, expanded, review)
+		if !slices.Equal(legacy, []string{role}) || !slices.Equal(missing, lost) || !slices.Equal(expanded, gained) || review != (name != "linked") {
+			t.Errorf("%s: legacy %v missing %v expanded %v review %v", name, legacy, missing, expanded, review)
 		}
 	}
-	if rows.Err() != nil || seen != 4 {
-		t.Fatalf("viewer comparisons: %d, %v", seen, rows.Err())
+	if rows.Err() != nil || seen != 7 {
+		t.Fatalf("comparisons: %d, %v", seen, rows.Err())
 	}
 }
 
