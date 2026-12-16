@@ -33,7 +33,9 @@ Keep persistent data outside application container lifecycles and document netwo
 
 ## Implementation Constraints
 
-DigitalOcean Droplets are the current development and demo context. kind is future local testing. K3s is a candidate and production hosting and orchestration remain open.
+DigitalOcean Droplets are the current development and demo context. kind is future local testing. K3s remains a future option. The owner selected Vultr for initial Go deployment preparation, using one Compose application host and a separate PostgreSQL/PostGIS host. Provisioning and cutover require explicit approval.
+
+The [release workflow](../releases.md) coordinates independently built API, web, worker and migration images under a trusted owner-signed SemVer tag. Publish only after verification, with digest-pinned GHCR references, keyless image signatures and attested provenance and SBOMs. Main branch integration never deploys to production.
 
 ## References
 

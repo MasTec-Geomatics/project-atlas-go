@@ -391,25 +391,7 @@ Atlas must remain deployable behind other approved ingress and access-control sy
 
 ### Blue/Green Deployment
 
-Atlas will use a blue/green deployment strategy to minimize application downtime during releases.
-
-Two application environments will temporarily operate alongside one another:
-
-- **Blue:** The currently active release.
-- **Green:** The candidate release.
-
-See the [deployment architecture](docs/architecture.md#deployment-architecture) for the application slots, independently deployed ETL workers, persistent jobs and artifacts, and observability services.
-
-The deployment process will:
-
-1. Build and test immutable container images.
-2. Publish versioned images to the container registry.
-3. Apply backward-compatible database migrations where required.
-4. Start the inactive application environment.
-5. Validate application readiness and critical functionality.
-6. Switch production traffic to the new release.
-7. Monitor the release while retaining the previous environment for rollback.
-8. Drain and remove the previous environment after validation.
+[Release management](docs/releases.md) separates integration, signed publication and owner-authorized deployment. Merging to main runs verification only. The [Vultr runbook](deploy/production/README.md) stages the inactive API and web pair, checks readiness and requires a separate owner signature to switch both Traefik targets. Either slot can be active. Retain the prior pair for rollback.
 
 Database changes must support both application versions during the transition.
 
@@ -427,13 +409,13 @@ Blue/green deployment reduces application release downtime but does not provide 
 | ---------------------------- | -------------------------------------------------------- |
 | Local Development            | Native development tools, Docker Compose, local PostGIS  |
 | Development/Demo             | DigitalOcean Droplets, Docker Compose, Traefik, Pangolin |
-| Production                   | To be determined                                         |
+| Initial Go production        | Vultr application host and separate PostgreSQL/PostGIS host |
 | Future Kubernetes Testing    | kind                                                     |
 | Future Kubernetes Deployment | K3s or an approved managed Kubernetes platform           |
 
 DigitalOcean provides the current development and demonstration infrastructure.
 
-Final production hosting, infrastructure ownership, network architecture, security requirements, persistent storage, and orchestration will be determined with the appropriate MasTec stakeholders.
+Production access, infrastructure ownership, network architecture, security requirements, persistent storage, and orchestration will be determined with the appropriate MasTec stakeholders.
 
 Production deployment must not depend on personal infrastructure or accounts without corporate authorization.
 

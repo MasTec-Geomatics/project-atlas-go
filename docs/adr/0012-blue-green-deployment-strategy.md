@@ -19,6 +19,8 @@ An in-place replacement has fewer resources but slower rollback. Blue/green prov
 
 Stage the candidate frontend and API, verify readiness and compatibility, and switch traffic using Traefik. Retain the prior pair for traffic rollback.
 
+The [production procedure](../../deploy/production/README.md) requires a protected authorization run plus an owner-signed action for each change. Switch both targets only after smoke checks and separate approval. Keep the previous slot and browser assets available. Roll back traffic independently of worker recovery and leave compatible migrations in place.
+
 ## Positive Consequences
 
 A failed application release can be routed away quickly.

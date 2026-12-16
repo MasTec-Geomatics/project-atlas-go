@@ -29,6 +29,8 @@ The branch is a development candidate. Functional parity and production cutover 
 
 ## Outstanding release criteria
 
+- Rehearse the [release and deployment controls](releases.md) with owner authorization. Record signed tag and immutable asset verification, GHCR pull permissions, Clerk configuration, two-slot smoke checks, asset retention, queue drain, restore evidence and timed traffic rollback before production use.
+
 - Rehearse the [Go worker downgrade](cutover-runbook.md#go-worker-downgrade-and-recovery) with the actual candidate and rollback images on an isolated restore. Include a missing checkpoint file, changed validator and an interrupted publication. Verify compatible recovery before starting the older image, then compare committed slices and provenance. Cross-version recovery has not been rehearsed.
 
 - Live provider inspection, advanced provider and dataset administration, service-specific health and version monitoring, configurable freshness policy and authorized automatic refresh. Manual and opt-in scheduled direct-HTTP checks, NDJSON progress and strong-ETag artifact reuse are implemented.
@@ -37,6 +39,10 @@ The branch is a development candidate. Functional parity and production cutover 
 - Production-grade database privilege grants, Clerk and Doppler provisioning, deploy-time topology, notification destinations, telemetry budgets, and enterprise network access.
 - Verification against a restored, authorized copy of the production database, including QGIS styles, user grants, downstream views, historical runs and source checks. No QGIS end-to-end production rehearsal or representative performance comparison has been run.
 - Complete compatibility verification of relied-upon error bodies and all APIs. The initial Go authorization model adds Clerk and Atlas role requirements. Development source URL validation limits outbound inputs to HTTPS and approved hosts.
+
+## Release engineering evidence
+
+Local checks exercise signature trust using disposable keys and non-release objects, manifest rejection with simulated verification tools, both slot configurations and owner request generation. They do not establish live GitHub OIDC, registry, Vultr or database compatibility. See the [release instructions](releases.md) and [Vultr prerequisites](../deploy/production/README.md).
 
 ## Future multi-user operations
 

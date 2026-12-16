@@ -179,7 +179,7 @@ The Go baseline must reconcile the historical designs, migrated schema and objec
 ```mermaid
 flowchart TB
     Browser["Browser"] --> Ingress["Traefik"]
-    External["Authorized external demo access"] --> Tunnel["Pangolin / Newt"]
+    External["Authorized external access"] --> Tunnel["Pangolin / Newt"]
     Tunnel --> Ingress
     subgraph Env["One environment"]
         subgraph Slots["Blue/green application release boundary"]
@@ -213,7 +213,7 @@ flowchart TB
     Config -.-> Worker
 ```
 
-The diagram shows logical deployment boundaries with blue active. River database placement, storage backends and physical allocation remain open. Traefik serves frontend routes and `/api/*` under one origin and switches the frontend and API as a compatible pair. Docker Compose is the initial deployment model. Stage and verify the inactive slot prior to switching. Keep the previous pair during the rollback window. Both slots and workers must tolerate the shared schema and contracts. Deploy additive migrations first and defer destructive cleanup until old consumers have retired. Roll back traffic separately from database changes and committed jobs. [Ingress](adr/0011-traefik-ingress-and-same-origin-routing.md) · [Release strategy](adr/0012-blue-green-deployment-strategy.md)
+The diagram shows logical deployment boundaries with blue active. The initial Vultr layout places River in the reference database on the separate PostgreSQL/PostGIS server and uses a persistent acquisition volume on the app host. Traefik serves frontend routes and `/api/*` under one origin and switches the frontend and API as a compatible pair. Docker Compose is the initial deployment model. Stage and verify the inactive slot prior to switching. Keep the previous pair during the rollback window. Both slots and workers must tolerate the shared schema and contracts. Deploy additive migrations first and defer destructive cleanup until old consumers have retired. Roll back traffic separately from database changes and committed jobs. [Ingress](adr/0011-traefik-ingress-and-same-origin-routing.md) · [Release strategy](adr/0012-blue-green-deployment-strategy.md)
 
 Development, demonstration and production have separate credentials, configuration, persistence and access policies. DigitalOcean Droplets provide the current development and demonstration infrastructure context, with authorized demo access through Pangolin and Newt. A future local kind environment can exercise Kubernetes packaging. K3s remains a potential orchestration option. [Container decision](adr/0008-docker-and-docker-compose.md) · [Configuration decision](adr/0009-doppler-configuration-and-secrets-management.md)
 
@@ -229,6 +229,6 @@ Evidence comes from the local Python checkout at `d3d4764`. Reviewed its README,
 - Original worker ADR 0007 requires independent execution. The implementation uses API-owned tasks and reconciles interrupted runs on startup. Preserve behavior at the boundary while moving ownership to Go workers. Do not copy startup recovery into a multi-worker deployment without execution ownership.
 - The original README describes a maintainer command before the portal. The current reference routes and tests establish portal/API operation. Original ADR 0020 includes an older load path example. The reviewed implementation uses the batch `POST /api/v1/reference/loads` route. The original core ADR describes `/api/ready` and request-ID/error conventions. `api/src/app.py` currently implements `/api/health` and has no readiness route.
 - Original test tooling ADR 0016 describes an adjacent test database. The reviewed API and web fixtures start disposable PostgreSQL containers. Go tests should preserve that isolation.
-- The original Podman decision and existing Docker Compose database configuration coexist. Go uses Docker Compose by explicit project direction. Existing deployment topology is evidence of the previous system, and final Go production hosting is open.
+- The original Podman decision and existing Docker Compose database configuration coexist. Go uses Docker Compose by explicit project direction. The initial Go production target is Vultr with separate application and database hosts. See [signed releases](releases.md) and [deployment controls](../deploy/production/README.md).
 - Original ADR 0017 mentions AWS S3 for elevation rasters and original ADR 0014 mentions Sentry. The Go decisions keep the physical storage provider open and adopt the observability stack in [ADR 0023](adr/0023-observability-structured-logging-and-distributed-tracing.md).
 - Original ADR 0022 calls for delegated database login management in Atlas. The requirement carries forward and the mechanism needs security design. Original ADR 0023's shared QGIS styles are covered by the QGIS and reference access decisions. See the [ADR coverage and follow-up proposals](adr/README.md#original-decision-coverage).
