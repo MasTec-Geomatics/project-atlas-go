@@ -249,7 +249,21 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	if err := json.Unmarshal(rejected.Body.Bytes(), &problems); err != nil || len(problems.Detail) != 1 || !strings.HasPrefix(problems.Detail[0], "Invalid load at position 3.") {
 		t.Fatalf("expected only the invalid entry before conflict checks: %s", rejected.Body)
 	}
+	checkRevokedValidation := func(t *testing.T) {
+		q := revokeDuringValidation{LoadQueries: executiondb.New(reference), revoke: func() { revokeOperator(t, atlas) }}
+		h := New("test", nil, CatalogAccess{Authorizer: auth, Loads: LoadAccess{Queries: q, Queue: queue}})
+		req := httptest.NewRequest(http.MethodPost, loadsPath, strings.NewReader(batch)).WithContext(t.Context())
+		req.Header.Set("Authorization", operator)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		restoreOperator(t, atlas)
+		if w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "boundaries.counties") {
+			t.Errorf("revoked during validation: %d %s", w.Code, w.Body)
+		}
+	}
+	t.Run("revoke during valid load validation", checkRevokedValidation)
 	started := request(http.MethodPost, "/api/v1/reference/loads", operator, batch, 202)
+	t.Run("revoke during busy load validation", checkRevokedValidation)
 	assertActor(t, atlas, reference, "operator", "SELECT requested_by FROM atlas_etl.executions")
 	if body := strings.TrimSpace(started.Body.String()); body != `{"loads":[{"federal_only":false,"layer":"boundaries.counties","state":"TX"}]}` {
 		t.Fatalf("unexpected submitted batch: %s", body)

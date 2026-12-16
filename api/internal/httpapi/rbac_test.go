@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -120,6 +121,17 @@ func checkReferenceMatrix(t *testing.T, atlas *pgxpool.Pool, auth identity.Autho
 	}
 }
 
+type revokeDuringValidation struct {
+	LoadQueries
+	revoke func()
+}
+
+func (q revokeDuringValidation) ActiveLoadScopes(ctx context.Context) ([]executiondb.ActiveLoadScopesRow, error) {
+	rows, err := q.LoadQueries.ActiveLoadScopes(ctx)
+	q.revoke()
+	return rows, err
+}
+
 func revokeOperator(t *testing.T, db *pgxpool.Pool) {
 	t.Helper()
 	result, err := db.Exec(t.Context(), `DELETE FROM atlas_auth.user_roles WHERE user_id=(SELECT id FROM atlas_auth.users WHERE name='operator')`)
@@ -146,7 +158,12 @@ func checkQueuedLoad(t *testing.T, atlas, reference *pgxpool.Pool) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	assertActor(t, atlas, reference, "operator", "SELECT requested_by FROM atlas_etl.executions WHERE state='OK'")
-	if _, err := atlas.Exec(ctx, `INSERT INTO atlas_auth.user_roles (user_id,role_id)
+	restoreOperator(t, atlas)
+}
+
+func restoreOperator(t *testing.T, atlas *pgxpool.Pool) {
+	t.Helper()
+	if _, err := atlas.Exec(t.Context(), `INSERT INTO atlas_auth.user_roles (user_id,role_id)
 	 SELECT u.id,r.id FROM atlas_auth.users u, atlas_auth.roles r WHERE u.name='operator' AND r.name='Operations'`); err != nil {
 		t.Fatal(err)
 	}

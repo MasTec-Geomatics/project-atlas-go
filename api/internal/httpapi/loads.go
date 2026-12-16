@@ -108,11 +108,11 @@ func (s server) ReferenceStartLoads(w http.ResponseWriter, r *http.Request) {
 		loadUnavailable(w)
 		return
 	}
-	if len(problems) != 0 {
-		loadProblems(w, problems)
+	if !s.reauthorize(w, r, actor, identity.SubmitLoads) {
 		return
 	}
-	if !s.reauthorize(w, r, actor, identity.SubmitLoads) {
+	if len(problems) != 0 {
+		loadProblems(w, problems)
 		return
 	}
 	if _, err := loads.Queue.SubmitValidated(r.Context(), actor.Actor(), batch, validateLoadSource); err != nil {
