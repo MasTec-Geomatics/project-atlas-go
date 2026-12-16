@@ -57,3 +57,12 @@ sql:
         out: internal/provision/provisiondb
         sql_package: pgx/v5
         omit_unused_structs: true
+  - engine: postgresql
+    schema: internal/migrations/atlas
+    queries: internal/policy/queries.sql
+    gen:
+      go:
+        package: policydb
+        out: internal/policy/policydb
+        sql_package: pgx/v5
+        omit_unused_structs: true
