@@ -856,6 +856,47 @@
         ],
         "title": "CheckResult",
         "type": "object"
+      },
+      "SourceImport": {
+        "type": "object",
+        "required": [
+          "sources",
+          "apply"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "sources": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/SourceCreate"
+            }
+          },
+          "apply": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SourceImportResult": {
+        "type": "object",
+        "required": [
+          "results",
+          "applied"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "One status per input in order: new, unchanged, conflict or invalid."
+          },
+          "applied": {
+            "type": "boolean",
+            "description": "True only for a committed import."
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -1403,9 +1444,6 @@
           "403": {
             "description": "Atlas reference role required"
           },
-          "503": {
-            "description": "Service unavailable"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -1415,6 +1453,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Service unavailable"
           }
         },
         "summary": "Check Source",
@@ -1425,6 +1466,62 @@
           {
             "ClerkSession": []
           }
+        ]
+      }
+    },
+    "/api/v1/reference/sources/import": {
+      "post": {
+        "description": "Preview or atomically add source definitions (4 MiB maximum). Existing sources are never overwritten. Invalid or conflicting rows block the whole import.",
+        "operationId": "reference-import_sources",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid session required"
+          },
+          "403": {
+            "description": "Atlas source maintainer role required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "summary": "Import Sources",
+        "tags": [
+          "reference"
         ]
       }
     }

@@ -44,11 +44,22 @@ func (s Store) CreateCompatible(ctx context.Context, actor string, source Legacy
 	if err := q.LockDatasetNames(ctx); err != nil {
 		return CreatedSource{}, err
 	}
+	created, err := createCompatible(ctx, q, actor, entry, providers[0])
+	if err != nil {
+		return CreatedSource{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return CreatedSource{}, err
+	}
+	return created, nil
+}
+
+func createCompatible(ctx context.Context, q *registrydb.Queries, actor string, entry legacyEntry, providerID int64) (CreatedSource, error) {
 	datasetID, err := registerDataset(ctx, q, entry)
 	if err != nil {
 		return CreatedSource{}, err
 	}
-	id, err := q.CreateSource(ctx, registrydb.CreateSourceParams{DatasetID: datasetID, ProviderID: providers[0]})
+	id, err := q.CreateSource(ctx, registrydb.CreateSourceParams{DatasetID: datasetID, ProviderID: providerID})
 	if err != nil {
 		return CreatedSource{}, err
 	}
@@ -57,12 +68,9 @@ func (s Store) CreateCompatible(ctx context.Context, actor string, source Legacy
 		return CreatedSource{}, err
 	}
 	revision, err := insertRevision(ctx, q, id, current.RequestPolicy, Revision{
-		Actor: actor, State: source.State, Enabled: source.Enabled, Config: entry.config,
+		Actor: actor, State: entry.source.State, Enabled: entry.source.Enabled, Config: entry.config,
 	})
 	if err != nil {
-		return CreatedSource{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return CreatedSource{}, err
 	}
 	return CreatedSource{APIID: current.ApiSourceID, Revision: revision}, nil

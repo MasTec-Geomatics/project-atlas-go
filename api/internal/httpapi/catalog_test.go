@@ -572,4 +572,28 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 			}
 		}
 	})
+	t.Run("only maintainers can preview and confirm source imports", func(t *testing.T) {
+		const path = "/api/v1/reference/sources/import"
+		item := strings.Replace(payload, "/inventory", "/bulk", 1)
+		preview := `{"apply":false,"sources":[` + item + `]}`
+		apply := strings.Replace(preview, "false", "true", 1)
+		request(http.MethodPost, path, "", apply, 401)
+		request(http.MethodPost, path, viewer, preview, 403)
+		request(http.MethodPost, path, operator, apply, 403)
+		request(http.MethodPost, path, maintainer, `{"apply":true,"sources":[]}`, 422)
+		check := func(body, status string, applied bool) {
+			t.Helper()
+			response := request(http.MethodPost, path, maintainer, body, 200)
+			var result SourceImportResult
+			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || result.Applied != applied || len(result.Results) != 1 || result.Results[0] != status {
+				t.Fatalf("unexpected import result %s: %v", response.Body, err)
+			}
+		}
+		check(strings.Replace(apply, "is_enabled\":false", "is_enabled\":null", 1), "invalid", false)
+		check(strings.Replace(apply, "is_enabled", "is_enabld", 1), "invalid", false)
+		check(preview, "new", false)
+		check(apply, "new", true)
+		check(apply, "unchanged", true)
+		check(strings.Replace(apply, "false", "true", 1), "conflict", false)
+	})
 }

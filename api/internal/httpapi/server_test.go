@@ -84,6 +84,13 @@ func TestPublishedContractOperationIDs(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &actual); err != nil {
 		t.Fatal(err)
 	}
+	// Bulk import extends the Python contract. Check it separately before comparing legacy routes.
+	const importPath = "/api/v1/reference/sources/import"
+	methods := actual.Paths[importPath]
+	if len(methods) != 1 || methods["post"].OperationID != "reference-import_sources" || methods["post"].Responses["200"].Content["application/json"] == nil {
+		t.Fatal("missing bulk import operation")
+	}
+	delete(actual.Paths, importPath)
 	if len(actual.Paths) != len(baseline.Paths) {
 		t.Fatalf("unexpected route count %d", len(actual.Paths))
 	}

@@ -3,6 +3,7 @@ package registry
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -46,6 +47,7 @@ func TestSourceRevisionRollbackAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := NewStore(pool)
+	t.Run("web source import", func(t *testing.T) { testImportSources(t, ctx, store) })
 	t.Run("publication names", func(t *testing.T) {
 		candidate := LegacySource{ID: 1, Layer: "hydro.wetlands_tx", URL: "https://data.example.org/data", AccessType: "file", Format: "GPKG"}
 		if _, err := store.CreateCompatible(ctx, "admin", candidate); !errors.Is(err, ErrSourceConfiguration) {
@@ -140,5 +142,55 @@ func TestSourceRevisionRollbackAndAudit(t *testing.T) {
 	other.ID++
 	if _, err := store.ImportLegacy(ctx, "admin", []LegacySource{other}); !errors.Is(err, ErrSourceConfiguration) {
 		t.Errorf("ambiguous import: %v", err)
+	}
+}
+
+func testImportSources(t *testing.T, ctx context.Context, store Store) {
+	first := LegacySource{Layer: "hydro.fixture", URL: "https://data.example.org/file", AccessType: "file", Format: "GPKG", Enabled: true}
+	second := first
+	second.SourceLayer = "alternate"
+	other := first
+	other.URL = "https://unregistered.example.org/data"
+	check := func(apply bool, sources []LegacySource, want ...string) {
+		t.Helper()
+		got, err := store.ImportSources(ctx, "web-admin", sources, apply)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("apply=%t got %v, %v, want %v", apply, got, err, want)
+		}
+	}
+	check(false, []LegacySource{first, second, first}, "new", "new", "unchanged")
+	check(true, []LegacySource{first, other}, "new", "invalid")
+	other = first
+	other.Layer += "_tx"
+	check(true, []LegacySource{first, other}, "new", "conflict")
+	other = first
+	other.Heavy = true
+	check(true, []LegacySource{first, other}, "new", "conflict")
+	var count int
+	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM atlas_etl.datasets WHERE publication_table='fixture'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("preview or rejected batch created a dataset: %d, %v", count, err)
+	}
+	type result struct {
+		rows []string
+		err  error
+	}
+	results := make(chan result, 2)
+	for range 2 {
+		go func() {
+			rows, err := store.ImportSources(ctx, "web-admin", []LegacySource{first, second}, true)
+			results <- result{rows, err}
+		}()
+	}
+	a, b := <-results, <-results
+	if slices.Equal(a.rows, []string{"unchanged", "unchanged"}) {
+		a, b = b, a
+	}
+	if a.err != nil || b.err != nil || !slices.Equal(a.rows, []string{"new", "new"}) || !slices.Equal(b.rows, []string{"unchanged", "unchanged"}) {
+		t.Fatalf("concurrent imports: %+v, %+v", a, b)
+	}
+	first.ClipToState = true // The web export includes the effective federal clipping policy.
+	check(true, []LegacySource{first, other}, "unchanged", "conflict")
+	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM atlas_etl.source_revisions WHERE revision_author='web-admin'").Scan(&count); err != nil || count != 2 {
+		t.Fatalf("expected two audited revisions, got %d, %v", count, err)
 	}
 }
