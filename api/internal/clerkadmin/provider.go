@@ -36,7 +36,7 @@ func New(issuer, key string) lifecycle.Provider {
 	if issuer == "" || key == "" {
 		return nil
 	}
-	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errUnavailable }}
 	return newProvider(issuer, &clerk.ClientConfig{BackendConfig: clerk.BackendConfig{Key: &key, HTTPClient: client}})
 }
 
@@ -123,7 +123,8 @@ func (p *provider) revokeSessions(ctx context.Context, subject, status string) e
 	// The set shrinks on each revoke. Only an empty final read confirms it.
 	for {
 		list, err := p.sessions.List(ctx, &session.ListParams{UserID: &subject, Status: &status})
-		if err != nil || list == nil {
+		// The SDK accepts redirects and empty bodies as successful responses.
+		if err != nil || list == nil || list.Response == nil || list.Response.StatusCode != http.StatusOK || list.Sessions == nil {
 			return errUnavailable
 		}
 		if len(list.Sessions) == 0 {

@@ -108,3 +108,26 @@ func TestClerkEnrollment(t *testing.T) {
 		t.Error("canceled lookup")
 	}
 }
+
+func TestRevokeRequiresSessionList(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+	}{
+		{http.StatusFound, `{"data":[],"total_count":0}`},
+		{http.StatusNoContent, ""},
+		{http.StatusOK, "{}"},
+		{http.StatusOK, `{"data":null,"total_count":0}`},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = fmt.Fprint(w, tc.body)
+		}))
+		p := newProvider("issuer", &clerk.ClientConfig{BackendConfig: clerk.BackendConfig{URL: &server.URL, Key: clerk.String("fixture"), HTTPClient: server.Client()}})
+		err := p.Revoke(t.Context(), "issuer", "user_match")
+		server.Close()
+		if err == nil {
+			t.Errorf("confirmed revocation on %d %q", tc.status, tc.body)
+		}
+	}
+}
