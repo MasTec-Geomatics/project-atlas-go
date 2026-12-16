@@ -591,6 +591,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		}
 		check(strings.Replace(apply, "is_enabled\":false", "is_enabled\":null", 1), "invalid", false)
 		check(strings.Replace(apply, "is_enabled", "is_enabld", 1), "invalid", false)
+		check(strings.Replace(apply, `"is_enabled"`, `"keep":{"CODE":["x\u0000"]},"keep":{"OTHER":["y"]},"is_enabled"`, 1), "invalid", false)
 		check(preview, "new", false)
 		check(apply, "new", true)
 		check(apply, "unchanged", true)
