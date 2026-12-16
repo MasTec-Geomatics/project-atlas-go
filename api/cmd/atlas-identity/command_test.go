@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -68,6 +69,30 @@ func TestIdentityCommand(t *testing.T) {
 	t.Setenv("CLERK_ISSUER", issuer)
 	t.Setenv("ATLAS_API_AUDIENCE", "fixture-api")
 	t.Setenv("ATLAS_WEB_ORIGIN", origin)
+	t.Run("cancel idle input", func(t *testing.T) {
+		reader, writer := io.Pipe()
+		defer func() { _ = reader.Close() }()
+		defer func() { _ = writer.Close() }()
+		wait, stop := context.WithCancel(ctx)
+		defer stop()
+		done := make(chan error, 1)
+		go func() {
+			_, err := run(wait, reader)
+			done <- err
+		}()
+		if _, err := writer.Write([]byte("{")); err != nil {
+			t.Fatal(err)
+		}
+		stop()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled input: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("still waiting for EOF after cancellation")
+		}
+	})
 	v, err := identity.ConfiguredVerifier()
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +120,7 @@ func TestIdentityCommand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return run(ctx, bytes.NewReader(raw))
+		return run(ctx, io.NopCloser(bytes.NewReader(raw)))
 	}
 	if _, err := invoke(issue("unknown")); !errors.Is(err, provision.ErrDenied) {
 		t.Fatalf("replaced existing administrator: %v", err)

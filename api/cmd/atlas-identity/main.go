@@ -40,7 +40,7 @@ func main() {
 	slog.Info("identity_provisioned", "employee_id", id)
 }
 
-func run(ctx context.Context, r io.Reader) (int64, error) {
+func run(ctx context.Context, r io.ReadCloser) (int64, error) {
 	v, err := identity.ConfiguredVerifier()
 	if err != nil || v == nil {
 		return 0, errors.New("configure Clerk session verification")
@@ -53,12 +53,12 @@ func run(ctx context.Context, r io.Reader) (int64, error) {
 	if err != nil || config.ConnConfig.Database != "atlas" {
 		return 0, errors.New("provisioning requires an atlas connection")
 	}
-	in, err := readInput(r)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	in, err := awaitInput(ctx, r)
 	if err != nil {
 		return 0, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
 	db, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		return 0, errors.New("initialize provisioning connection")
@@ -68,6 +68,27 @@ func run(ctx context.Context, r io.Reader) (int64, error) {
 	in.Request.Approver = proof(ctx, v, in.ApproverToken, now)
 	// The service records a refusal for absent, stale or unverifiable proofs.
 	return provision.Apply(ctx, db, in.Request, proof(ctx, v, in.Token, now))
+}
+
+func awaitInput(ctx context.Context, r io.ReadCloser) (input, error) {
+	type result struct {
+		in  input
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		in, err := readInput(r)
+		done <- result{in, err}
+	}()
+	select {
+	case <-ctx.Done():
+		// An inherited blocking descriptor can stall Close until the producer
+		// writes. Let the one-shot command exit even in that case.
+		go func() { _ = r.Close() }()
+		return input{}, ctx.Err()
+	case res := <-done:
+		return res.in, res.err
+	}
 }
 
 func readInput(r io.Reader) (input, error) {
