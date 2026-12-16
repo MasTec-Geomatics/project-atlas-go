@@ -33,11 +33,12 @@ gate rehearsed under IAM-8-M05 in the [acceptance plan](iam-acceptance.md).
 
 1. Follow the [migration safeguards](iam-roadmap.md#migration-and-rollback).
    Take a protected backup and inventory legacy grants before applying
-   `atlas` migrations through 00008 with the existing migration command.
+   `atlas` migrations through 00009 with the existing migration command.
    Migrations 00003 and 00004 add
    empty employee, link, seal and audit tables, prevent truncating grants and group transaction audit rows by correlation ID. They never backfill users.
    Migrations 00005–00008 add the policy graph, replay protection, original
-   seed templates and denial recording. Before [activation](iam-transition.md)
+   seed templates and denial recording. Migration 00009 snapshots eligible
+   Phase 3 links before provisioning. Before [activation](iam-transition.md)
    the new API denies even linked legacy administrators.
 2. Configure the tenant's normal [Clerk session token](https://clerk.com/docs/guides/sessions/session-tokens)
    with exactly one `aud` matching `ATLAS_API_AUDIENCE`. Set `CLERK_ISSUER`

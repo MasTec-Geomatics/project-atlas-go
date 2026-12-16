@@ -54,6 +54,10 @@ Table atlas_auth.recovery_seal {
   singleton boolean [pk, default: true]
 }
 
+Table atlas_auth.phase3_links {
+  identity_id bigint [pk, ref: > atlas_auth.external_identities.id]
+}
+
 Table atlas_auth.policy_activation {
   singleton boolean [pk, default: true]
 }
@@ -417,6 +421,7 @@ TableGroup users_and_roles {
   atlas_auth.permissions
   atlas_auth.user_roles
   atlas_auth.role_permissions
+  atlas_auth.phase3_links
   atlas_auth.policy_activation
   atlas_auth.recovery_seal
   atlas_auth.policy_receipts

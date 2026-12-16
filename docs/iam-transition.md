@@ -13,8 +13,12 @@ or consent from matching contact details.
 
 Freeze legacy writers and drain old requests and streams before the final
 copy. Preserve the complete evidence and apply the forward migrations through
-00008. Migration 00007 requires both policy edge tables to be idle for
-writes. If the lock is unavailable, drain writers and retry the forward
+00009 before running any provisioning command. Keep identity and grant
+writers stopped through the snapshot. Migration 00009 records the IDs of
+unretired links to active employees with a usable cutoff. If provisioning
+has already changed this state, rebuild the candidate from the protected
+Phase 3 copy before taking the snapshot. Migration 00007 requires both
+policy edge tables to be idle for writes. If the lock is unavailable, drain writers and retry the forward
 migration. Keep old ingress disabled and the new pair private. The new API
 requires graph activation and never falls back to legacy roles. Activation
 freezes legacy grants in PostgreSQL. It does **not** approve a traffic switch.
@@ -28,7 +32,7 @@ on `atlas_auth` objects unless qualified otherwise.
 | --- | --- |
 | `users`, `external_identities`, `bootstrap`, `policy_activation`, `user_roles` | SELECT, INSERT |
 | `external_identities` | UPDATE on `retired_at` only |
-| `reference_roles`, `permissions`, `roles`, `role_permissions`, `effective_permissions`, `seed_permissions`, `seed_assignments`, `recovery_seal` | SELECT |
+| `reference_roles`, `phase3_links`, `permissions`, `roles`, `role_permissions`, `effective_permissions`, `seed_permissions`, `seed_assignments`, `recovery_seal` | SELECT |
 | `full_admin(bigint)` | EXECUTE |
 | `audit.iam_events` | INSERT |
 
@@ -69,10 +73,11 @@ with the policy and legacy writers before checking current authority.
    Any separate elevation requires explicit policy administration. Leave
    disputed, duplicate or unverifiable mappings denied pending owner review.
    A linked pair shares the employee's entire current permission union.
-5. **Provider migration.** Use `migrate` with the permanent ID, previous
-   issuer and subject and the verified new pair. Assignments remain with
-   the employee. The old link is retired and the session cutoff advances
-   atomically. Authenticate again after the change.
+5. **Provider migration.** Use `migrate` with `user_id`, `previous_issuer`,
+   `previous_subject` and the verified destination `issuer` and `subject`.
+   The destination must have no existing link, even a retired one.
+   Assignments remain with the employee. The old link is retired and the
+   session cutoff advances atomically. Authenticate again after the change.
 
 Only bootstrap and adoption use the target proof alone. Every other action
 requires `approver_id` and `approver_token` for a different active linked
@@ -96,9 +101,10 @@ Employee ID zero marks an unmapped pair. Compare counts against the union of
 distinct legacy and linked pairs. Review every employee with multiple pairs
 as well as every inactive, retired, new or unmapped pair.
 
-The report projects legacy rights onto the Phase 3 operations available to
-each pair. It compares each projection with the employee's effective graph
-permissions for that sign-in separately. Combining old rights across pairs
+The report lists frozen grants in `legacy_roles` separately. Only pairs
+eligible in the Phase 3 snapshot contribute previous permissions. A newly
+linked or reactivated viewer gaining `view_reference` shows an expansion.
+Compare each pair separately. Combining old rights across pairs
 could conceal an expansion. Review both `missing` and `expanded`, including
 new administrative and database management powers. Treat `requires_review`
 as an exception queue. Record an owner decision and evidence for every

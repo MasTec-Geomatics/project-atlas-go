@@ -1,7 +1,7 @@
 # Application permissions
 
 Phase 4 implements [ADR 0028](adr/0028-centralized-identity-and-access-management.md)
-for the current reference API. Apply the forward migrations through 00008
+for the current reference API. Apply the forward migrations through 00009
 and follow the [reviewed transition](iam-transition.md) before allowing
 traffic. Phase 3 binaries still consult legacy grants. Keep them unreachable
 after switching, including on standby slots.
@@ -90,8 +90,9 @@ Give the API CONNECT to atlas and USAGE on `atlas_auth` and `audit`.
 Grant SELECT on the lookup columns of `users` and `external_identities`,
 the `effective_permissions` view and `policy_activation`. Grant EXECUTE
 on `audit.deny_permission(bigint,text,text)`. The function can write only
-denials, using a linked employee ID or an unauthenticated actor, registered
-permission or unknown marker, fixed reason code and correlation ID. It
+denials. It accepts any existing employee ID, including an employee without
+an identity link. Zero records an unauthenticated actor. It records a
+registered permission or unknown marker, fixed reason code and correlation ID. It
 cannot record successful grants. The runtime needs no legacy or audit table
 access. Local Compose credential separation remains due under IAM-6-Q07.
 

@@ -16,6 +16,8 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/provision/provisiondb"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
@@ -31,11 +33,12 @@ func TestApprovalReference(t *testing.T) {
 }
 
 func TestIdentityProvisioning(t *testing.T) {
-	t.Run("fresh recovery", func(t *testing.T) { testProvisioning(t, true) })
-	testProvisioning(t, false)
+	t.Run("fresh recovery", func(t *testing.T) { testProvisioning(t, Bootstrap) })
+	t.Run("existing sealed bootstrap", func(t *testing.T) { testProvisioning(t, Adopt) })
+	testProvisioning(t, Link)
 }
 
-func testProvisioning(t *testing.T, fresh bool) {
+func testProvisioning(t *testing.T, scenario string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	container, err := postgres.Run(ctx, "postgis/postgis:18-3.6", postgres.WithDatabase("atlas"), postgres.BasicWaitStrategies())
@@ -53,14 +56,17 @@ func testProvisioning(t *testing.T, fresh bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := migrations.Up(ctx, migrations.Atlas, dsn); err != nil {
-		t.Fatal(err)
-	}
 	db, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if scenario == Adopt {
+		prepareAdoption(t, db)
+	}
+	if err := migrations.Up(ctx, migrations.Atlas, dsn); err != nil {
+		t.Fatal(err)
+	}
 
 	// Run provisioning as the documented host role, never as the fixture owner.
 	_, err = db.Exec(ctx, `
@@ -68,7 +74,7 @@ CREATE ROLE operator_fixture;
 GRANT USAGE ON SCHEMA atlas_auth, audit TO operator_fixture;
 GRANT SELECT, INSERT ON atlas_auth.users, atlas_auth.external_identities,
     atlas_auth.bootstrap TO operator_fixture;
-GRANT SELECT ON atlas_auth.reference_roles, atlas_auth.recovery_seal TO operator_fixture;
+GRANT SELECT ON atlas_auth.reference_roles, atlas_auth.phase3_links, atlas_auth.recovery_seal TO operator_fixture;
 GRANT SELECT ON atlas_auth.permissions, atlas_auth.roles, atlas_auth.role_permissions,
     atlas_auth.effective_permissions, atlas_auth.seed_permissions, atlas_auth.seed_assignments TO operator_fixture;
 GRANT SELECT, INSERT ON atlas_auth.user_roles, atlas_auth.policy_activation TO operator_fixture;
@@ -119,7 +125,7 @@ GRANT INSERT ON audit.iam_events TO operator_fixture;`)
 		return id
 	}
 
-	if fresh {
+	if scenario == Bootstrap {
 		boot := Request{Action: Bootstrap, Issuer: issuer, Subject: "first", Approval: "IAM-3", Name: "Fixture", Email: "fixture@example.org"}
 		admin := apply(boot)
 		t.Run("custom administrator closes recovery", func(t *testing.T) {
@@ -167,9 +173,10 @@ GRANT INSERT ON audit.iam_events TO operator_fixture;`)
             AND (SELECT count(*) FROM audit.iam_events WHERE action='recovery_admin' AND outcome='denied')=6`, admin)
 		return
 	}
-	t.Run("existing sealed bootstrap", func(t *testing.T) {
-		checkAdoption(t, db, proof)
-	})
+	if scenario == Adopt {
+		checkAdoption(t, db, operator, proof("legacy-admin"))
+		return
+	}
 
 	// IAM-3-B04. No partial employee, link, grant or seal on refusal.
 	boot := Request{Action: Bootstrap, Issuer: issuer, Subject: "first", Approval: "IAM-3", Name: "Fixture", Email: "fixture@example.org"}
@@ -504,50 +511,113 @@ func (b boundaryTrace) TraceQueryStart(ctx context.Context, conn *pgx.Conn, q pg
 
 func (boundaryTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
-// A Phase 3 seal permits a single reviewed adoption of a current legacy
-// administrator. Exercise that path in a transaction isolated from fresh setup.
-func checkAdoption(t *testing.T, db *pgxpool.Pool, proof func(string) identity.Subject) {
+// Commit the Phase 3 data before applying the policy migrations.
+func prepareAdoption(t *testing.T, db *pgxpool.Pool) {
 	t.Helper()
 	ctx := t.Context()
-	tx, err := db.Begin(ctx)
+	sqlDB := stdlib.OpenDBFromPool(db)
+	defer func() { _ = sqlDB.Close() }()
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, os.DirFS("../migrations/atlas"), goose.WithTableName("atlas_goose_version"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	var id int64
-	if err := tx.QueryRow(ctx, "INSERT INTO atlas_auth.users(name,email,status) VALUES('Sealed','a@example.org','active') RETURNING id").Scan(&id); err != nil {
+	if _, err := provider.UpTo(ctx, 4); err != nil {
 		t.Fatal(err)
 	}
-	who := proof("legacy-admin")
-	for _, query := range []string{
-		"INSERT INTO atlas_auth.bootstrap(user_id) VALUES($1)",
-		"INSERT INTO atlas_auth.external_identities(user_id,issuer,subject) VALUES ($1,'https://fixture.example.org','legacy-admin')",
-	} {
-		if _, err := tx.Exec(ctx, query, id); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := db.Exec(ctx, `
+		INSERT INTO atlas_auth.users(name,email,status) VALUES
+		  ('legacy-admin','a@example.org','active'), ('linked','b@example.org','active'),
+		  ('unlinked','c@example.org','active'), ('inactive','d@example.org','inactive'),
+		  ('lost','e@example.org','active');
+		INSERT INTO atlas_auth.bootstrap(user_id) SELECT id FROM atlas_auth.users WHERE name='legacy-admin';
+		INSERT INTO atlas_auth.external_identities(user_id,issuer,subject)
+		  SELECT id,'https://fixture.example.org',name FROM atlas_auth.users WHERE name <> 'unlinked';
+		INSERT INTO atlas_auth.reference_roles(issuer,subject,role,granted_by)
+		  SELECT 'https://fixture.example.org',name,'viewer','legacy' FROM atlas_auth.users WHERE name <> 'legacy-admin'`); err != nil {
+		t.Fatal(err)
 	}
-	q := provisiondb.New(tx)
+}
+
+func checkAdoption(t *testing.T, db, operator *pgxpool.Pool, who identity.Subject) {
+	t.Helper()
+	ctx := t.Context()
+	var id int64
+	var sealed time.Time
+	if err := db.QueryRow(ctx, "SELECT user_id, sealed_at FROM atlas_auth.bootstrap").Scan(&id, &sealed); err != nil {
+		t.Fatal(err)
+	}
 	req := Request{Action: Adopt, Approval: "IAM-4", UserID: id, Subject: who.Subject, Issuer: who.Issuer}
-	if _, err := (&operation{Request: req}).apply(ctx, q, who); !errors.Is(err, ErrDenied) {
+	if _, err := Apply(ctx, operator, req, who); !errors.Is(err, ErrDenied) {
 		t.Fatalf("adoption without admin grant: %v", err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO atlas_auth.reference_roles(issuer,subject,role,granted_by)
+	if _, err := db.Exec(ctx, `INSERT INTO atlas_auth.reference_roles(issuer,subject,role,granted_by)
        VALUES ($1,$2,'admin','legacy')`, who.Issuer, who.Subject); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, "SET LOCAL ROLE operator_fixture"); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := (&operation{Request: req}).apply(ctx, q, who); err != nil || got != id {
+	if got, err := Apply(ctx, operator, req, who); err != nil || got != id {
 		t.Fatalf("adopt %d: %v", got, err)
 	}
-	if _, err := (&operation{Request: req}).apply(ctx, q, who); !errors.Is(err, ErrDenied) {
+	if _, err := Apply(ctx, operator, req, who); !errors.Is(err, ErrDenied) {
 		t.Fatalf("repeat adoption: %v", err)
 	}
 	var ok bool
-	if err := tx.QueryRow(ctx, "SELECT atlas_auth.full_admin($1) AND EXISTS(SELECT FROM atlas_auth.policy_activation)", id).Scan(&ok); err != nil || !ok {
-		t.Fatalf("activation: %v", err)
+	if err := db.QueryRow(ctx, `SELECT atlas_auth.full_admin($1) AND EXISTS(TABLE atlas_auth.policy_activation)
+		AND EXISTS(SELECT FROM atlas_auth.bootstrap WHERE user_id=$1 AND sealed_at=$2)
+		AND (SELECT count(*) FROM audit.iam_events WHERE action='adopt' AND outcome='success' AND target_id=$1::bigint::text)=1`,
+		id, sealed).Scan(&ok); err != nil || !ok {
+		t.Fatalf("committed adoption: %v", err)
+	}
+
+	// All three viewers now have identical access. Only one could use it before.
+	if _, err := db.Exec(ctx, `
+		INSERT INTO atlas_auth.external_identities(user_id,issuer,subject)
+		  SELECT id,'https://fixture.example.org',name FROM atlas_auth.users WHERE name='unlinked';
+		UPDATE atlas_auth.users SET status='active' WHERE name='inactive';
+		INSERT INTO atlas_auth.roles(name) VALUES ('viewer only');
+		INSERT INTO atlas_auth.role_permissions SELECT id,'view_reference' FROM atlas_auth.roles WHERE name='viewer only';
+		INSERT INTO atlas_auth.user_roles SELECT u.id,r.id FROM atlas_auth.users u, atlas_auth.roles r
+		  WHERE u.name IN ('linked','unlinked','inactive') AND r.name='viewer only'`); err != nil {
+		t.Fatal(err)
+	}
+	query, err := os.ReadFile("compare.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := operator.Query(ctx, string(query))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	seen := 0
+	for rows.Next() {
+		var employee int64
+		var ref, state string
+		var missing, expanded, legacy []string
+		var review bool
+		if err := rows.Scan(&employee, &ref, &state, &missing, &expanded, &review, &legacy); err != nil {
+			t.Fatal(err)
+		}
+		if employee == id {
+			continue
+		}
+		seen++
+		var name string
+		if err := db.QueryRow(ctx, "SELECT name FROM atlas_auth.users WHERE id=$1", employee).Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		var lost, gained []string
+		switch name {
+		case "lost":
+			lost = []string{"view_reference"}
+		case "inactive", "unlinked":
+			gained = []string{"view_reference"}
+		}
+		if !slices.Equal(legacy, []string{"viewer"}) || !slices.Equal(missing, lost) || !slices.Equal(expanded, gained) || review != (name != "linked") {
+			t.Errorf("%s viewer: missing %v expanded %v review %v", name, missing, expanded, review)
+		}
+	}
+	if rows.Err() != nil || seen != 4 {
+		t.Fatalf("viewer comparisons: %d, %v", seen, rows.Err())
 	}
 }
 
@@ -570,9 +640,9 @@ func checkComparison(t *testing.T, db *pgxpool.Pool, admin, maintainer, viewer, 
 	for rows.Next() {
 		var id int64
 		var pair, state string
-		var missing, expanded []string
+		var missing, expanded, legacy []string
 		var blocked bool
-		if err := rows.Scan(&id, &pair, &state, &missing, &expanded, &blocked); err != nil {
+		if err := rows.Scan(&id, &pair, &state, &missing, &expanded, &blocked, &legacy); err != nil {
 			t.Fatal(err)
 		}
 		if len(pair) != 64 || !blocked {
@@ -585,7 +655,7 @@ func checkComparison(t *testing.T, db *pgxpool.Pool, admin, maintainer, viewer, 
 				t.Fatalf("unexpected migrated pair %q (%s)", pair, state)
 			}
 			delete(pairs, pair)
-			if state == "retired" && (len(expanded) > 0 || !slices.Contains(missing, "manage_registry")) || state == "new" && (len(missing) > 0 || !slices.Contains(expanded, "manage_registry")) {
+			if state == "retired" && (len(expanded) > 0 || len(missing) != 0 || !slices.Contains(legacy, "admin")) || state == "new" && (len(missing) > 0 || !slices.Contains(expanded, "manage_registry")) {
 				t.Fatalf("migration delta %s %v %v", state, missing, expanded)
 			}
 		case admin:
@@ -597,11 +667,11 @@ func checkComparison(t *testing.T, db *pgxpool.Pool, admin, maintainer, viewer, 
 				t.Errorf("maintainer delta %v %v", missing, expanded)
 			}
 		case viewer:
-			if !slices.Contains(missing, "view_reference") || !slices.Contains(expanded, "view_profile") {
+			if len(missing) != 0 || !slices.Contains(legacy, "viewer") || !slices.Contains(expanded, "view_profile") {
 				t.Errorf("viewer delta %v %v", missing, expanded)
 			}
 		case operator:
-			if !slices.Contains(missing, "submit_loads") || len(expanded) != 0 {
+			if len(missing) != 0 || !slices.Contains(legacy, "operator") || len(expanded) != 0 {
 				t.Errorf("operator delta %v %v", missing, expanded)
 			}
 		case inactive:
