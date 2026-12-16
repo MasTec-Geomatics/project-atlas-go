@@ -95,7 +95,7 @@ func (r Change) apply(ctx context.Context, q *policydb.Queries, actor identity.S
 		return Result{}, err
 	}
 	if !time.Now().Before(actor.ExpiresAt) || !identity.SessionCurrent(actor.AuthenticatedAt, authority.AuthenticationCutoff) {
-		return Result{}, ErrDenied
+		return Result{}, identity.ErrUnauthenticated
 	}
 	if !r.valid() {
 		return Result{}, ErrInvalid
@@ -273,6 +273,8 @@ func (r Change) failure(ctx context.Context, db *pgxpool.Pool, actor identity.Su
 	var pg *pgconn.PgError
 	errors.As(cause, &pg)
 	switch {
+	case errors.Is(cause, identity.ErrUnauthenticated):
+		d.Outcome, d.Reason = "denied", "invalid_session"
 	case errors.Is(cause, ErrInvalid):
 		d.Outcome, d.Reason = "denied", "invalid_request"
 	case errors.Is(cause, ErrConflict), pg != nil && pg.Code == "23505":

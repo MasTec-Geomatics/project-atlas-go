@@ -18,6 +18,10 @@ Use the [OpenAPI contract](../contracts/openapi.json) under `/api/v1/iam`.
 All calls require a bearer credential. Missing, expired or stale credentials
 return 401. Denied access returns 403. Unavailable verification, policy or
 audit infrastructure returns 503. Do not cache responses.
+The API rejects malformed JSON, unknown actions and invalid request
+parameters with 400 before creating a command audit event. The command
+service records invalid field combinations as denied attempts. Events
+without a known employee ID use the target `unresolved`.
 
 | Read | Permission | Result |
 | --- | --- | --- |

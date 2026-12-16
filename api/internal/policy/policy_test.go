@@ -112,9 +112,9 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	change(wrong, create, ErrDenied)
 	expired := admin
 	expired.ExpiresAt = time.Now()
-	change(expired, create, ErrDenied)
+	change(expired, create, identity.ErrUnauthenticated)
 	exec("UPDATE atlas_auth.users SET authentication_cutoff=clock_timestamp() WHERE id=1")
-	change(admin, create, ErrDenied)
+	change(admin, create, identity.ErrUnauthenticated)
 	admin.AuthenticatedAt = time.Now()
 	create.Name = "different"
 	change(admin, create, ErrConflict)
@@ -244,16 +244,16 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 
 	// IAM-4-R02. Wait for a known blocked writer before committing revocation.
 	exec(`INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES (4,3)`)
-	countDenied := func() int {
+	countDenied := func(reason string) int {
 		t.Helper()
 		var count int
-		if err := owner.QueryRow(ctx, "SELECT count(*) FROM audit.iam_events WHERE outcome='denied' AND actor_id=1 AND action='create_role' AND reason_code='policy_denied'").Scan(&count); err != nil {
+		if err := owner.QueryRow(ctx, "SELECT count(*) FROM audit.iam_events WHERE outcome='denied' AND actor_id=1 AND action='create_role' AND reason_code=$1", reason).Scan(&count); err != nil {
 			t.Fatal(err)
 		}
 		return count
 	}
-	blockWriter := func(revocation string) {
-		before := countDenied()
+	blockWriter := func(revocation string, want error, reason string) {
+		before := countDenied(reason)
 		t.Helper()
 		holder, err := owner.Begin(ctx)
 		if err != nil {
@@ -280,22 +280,22 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 		if err := holder.Commit(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if err := <-done; !errors.Is(err, ErrDenied) {
+		if err := <-done; !errors.Is(err, want) {
 			t.Fatalf("revoked writer: %v", err)
 		}
 		assert(`SELECT NOT EXISTS(SELECT FROM atlas_auth.roles WHERE name='different')`)
-		if countDenied() != before+1 {
+		if countDenied(reason) != before+1 {
 			t.Fatal("missing independent audit for blocked writer")
 		}
 	}
-	blockWriter("UPDATE atlas_auth.users SET authentication_cutoff=clock_timestamp() WHERE id=1")
+	blockWriter("UPDATE atlas_auth.users SET authentication_cutoff=clock_timestamp() WHERE id=1", identity.ErrUnauthenticated, "invalid_session")
 	admin.AuthenticatedAt = time.Now()
-	blockWriter("DELETE FROM atlas_auth.user_roles WHERE user_id=1 AND role_id=3")
+	blockWriter("DELETE FROM atlas_auth.user_roles WHERE user_id=1 AND role_id=3", ErrDenied, "policy_denied")
 	// Even reading a successful receipt requires current delegation authority.
 	change(admin, grant, ErrDenied)
 	assert(`SELECT count(*)>=2 FROM audit.iam_events WHERE outcome='denied' AND actor_id=1 AND action='create_role' AND reason_code IS NOT NULL`)
 	exec("INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES (1,3)")
-	blockWriter("UPDATE atlas_auth.users SET authentication_cutoff='infinity' WHERE id=1")
+	blockWriter("UPDATE atlas_auth.users SET authentication_cutoff='infinity' WHERE id=1", identity.ErrUnauthenticated, "invalid_session")
 }
 
 // IAM-5-D04. An employee, role and version do not identify a particular grant.

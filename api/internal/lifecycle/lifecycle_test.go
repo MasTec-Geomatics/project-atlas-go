@@ -147,6 +147,10 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	assert(`SELECT (SELECT count(*) FROM atlas_auth.users WHERE status='pending')=1 AND (SELECT count(*) FROM audit.iam_events WHERE action='create_employee' AND outcome='success')=1`)
 	create.Name = "Other"
 	change(a, create, ErrConflict)
+	if err := ProofFailure(ctx, db, identity.ErrUnauthenticated); !errors.Is(err, identity.ErrUnauthenticated) {
+		t.Fatal(err)
+	}
+	assert(`SELECT EXISTS(SELECT FROM audit.iam_events WHERE action='prove' AND reason_code='invalid_session' AND target_id='unresolved')`)
 	edit := Change{Key: "edit", Action: "edit_employee", UserID: id, Version: pending.Version, Name: "Edited", Email: "new-canary@example.com"}
 	edited := change(a, edit, nil)
 	edit.Key = "stale"

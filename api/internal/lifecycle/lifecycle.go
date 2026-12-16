@@ -317,7 +317,10 @@ func snapshot(row lifecycledb.EmployeeRow, state string) ([]byte, error) {
 func (op *operation) decision() lifecycledb.RecordDecisionParams {
 	d := lifecycledb.RecordDecisionParams{
 		Actor: op.actor.EmployeeID, Issuer: op.actor.Issuer, Subject: op.actor.Subject,
-		Target: strconv.FormatInt(op.UserID, 10), Action: "lifecycle_change", RequestedBy: op.requestedBy,
+		Target: "unresolved", Action: "lifecycle_change", RequestedBy: op.requestedBy,
+	}
+	if op.UserID > 0 {
+		d.Target = strconv.FormatInt(op.UserID, 10)
 	}
 	switch op.Action {
 	case "create_employee", "edit_employee", "invite", "link", "recover", "unlink", "prove", "confirm", "reactivate", "deactivate":
