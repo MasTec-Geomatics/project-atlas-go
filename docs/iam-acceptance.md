@@ -148,7 +148,8 @@ Live tenant delivery and session termination remain release checks.
 | --- | --- |
 | G01, X01–X02 | [Contract checks](../tests/acceptance/iam.sh), [route policy](../tests/acceptance/rbac.sh), [HTTP failures](../api/internal/httpapi/iam_test.go) and [Orval requests](../web/src/api/iam.test.ts) |
 | D01–D04, E01, L01–L03 | [Generated client through the real router](../api/internal/httpapi/iam_lifecycle_test.go), [policy transactions](../api/internal/policy/policy_test.go) and [read projections](../api/internal/iamread/read_test.go) |
-| I01–I03, V01–V05, S01–S03, U01–U02 and Phase 4 R05–R07 | [Employee lifecycle and cutoff tests](../api/internal/lifecycle/lifecycle_test.go), [Clerk loopback tests](../api/internal/clerkadmin/provider_test.go) and the read and router fixtures above |
+| I01–I03, V01–V05, S01–S03, U01–U02 and Phase 4 R05–R06 | [Employee lifecycle and cutoff tests](../api/internal/lifecycle/lifecycle_test.go), [Clerk loopback tests](../api/internal/clerkadmin/provider_test.go) and the read and router fixtures above |
+| Phase 4 R07 (partial) | The lifecycle fixture checks stale, refreshed and fresh authentication on the retained identity. Authentication with the replacement after recovery and a full unlink and relink remain unverified. |
 
 | ID | Action | Pass evidence |
 | --- | --- | --- |
@@ -219,6 +220,7 @@ separate roles and pools.
 | IAM-6-R03 | Timeout after the cluster change applied. | Retry reads the receipt and catalog before acting. Applied generation and receipt match. |
 | IAM-6-R04 | Drift introduced out of band (extra group or grant). | Reconciliation reports actual, desired and unknown state separately. A positively identified managed login is contained despite drift. |
 | IAM-6-R05 | Restore an older snapshot of both databases. | Revocations replay first. Stale setup requests are invalidated. Bindings are revalidated. No privilege returns from the snapshot. |
+| IAM-6-R06 | Correct an employee's address after invitation dispatch starts. Reconcile delivery to the superseded recipient, including a timeout. | Check provider state, invalidate the external invitation where supported and audit the outcome. Surface unresolved delivery without resending or reviving the expired Atlas challenge. |
 | IAM-6-Q05 | QGIS regression, using a QGIS-equivalent client. | An approved login using verify-full TLS reads the reference layers and styles. Existing and future object grants, restricted views and loader ownership are unchanged. verify-full is enforced by the client, so a client configured for verify-full refuses a server with a wrong host name or an untrusted certificate. The server cannot force that mode. |
 | IAM-6-Q06 | The queue delivers a duplicate of a legitimate job, with the same operation ID, once or several times. | The cluster change and its receipt are applied once. Later deliveries find the recorded outcome and change nothing. |
 | IAM-6-Q07 | Inspect effective local Compose credentials and exercise the API and ETL worker logins separately against PostgreSQL. Attempt direct changes to employee links, bootstrap seal and IAM audit history, including through role assumption. | Distinct least-privilege logins retain required application and ETL access. Neither service receives initialization, migration, host provisioning or IAM executor credentials. PostgreSQL denies unauthorized writes, audit tampering and escalation. |
@@ -236,6 +238,7 @@ network boundary with the generated types, never hand-written types.
 | IAM-7-S02 | The API returns 403 on an action the UI allowed. | UI trusts the server, shows a denial and does not retain the result. |
 | IAM-7-F01 | The API returns 503, a network failure, or a stale-version conflict. | The error is shown with retry. A stale edit is surfaced for reload without silently overwriting. |
 | IAM-7-F02 | Double click or retry on a mutating action. | One request per operation key. Pending external effects and ambiguous invitations are visible. |
+| IAM-7-F03 | Send repeated caller headers through generated clients, including two Accept tuples on IAM commands. | Preserve all values according to HTTP header semantics and keep the explicit idempotency key authoritative. |
 | IAM-7-U01 | Last administrator removal and self-elevation attempts. | Controls are blocked or the server refusal is shown. |
 | IAM-7-W01 | Onboard via UI, with the test adapter: create employee, invite, assign roles, request database access, then offboard. | Every step completes with no SQL. Final screen shows offboarding as incomplete until verified. |
 | IAM-7-R01 | Database Access, setup and reset screens, including the employee entering a chosen secret. | If the employee's secret is submitted, it goes once, to the authorized same-origin credential operation over the protected channel. That submission is necessary and is not a leak. After submission the canary is absent from the DOM, web storage, URL, history, query cache, console and every other request. No administrator screen ever displays or stores a password, setup authorization or invitation URL. |
