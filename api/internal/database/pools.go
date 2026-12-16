@@ -4,16 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Pools struct {
 	Atlas     *pgxpool.Pool
+	IAM       *pgxpool.Pool
 	Reference *pgxpool.Pool
 }
 
-func Open(ctx context.Context, atlasURL, referenceURL string) (Pools, error) {
+func Open(ctx context.Context, atlasURL, referenceURL, iamUser, iamPassword string) (Pools, error) {
 	atlas, err := openPool(ctx, atlasURL, "atlas")
 	if err != nil {
 		return Pools{}, err
@@ -23,7 +25,32 @@ func Open(ctx context.Context, atlasURL, referenceURL string) (Pools, error) {
 		atlas.Close()
 		return Pools{}, err
 	}
-	return Pools{Atlas: atlas, Reference: reference}, nil
+	iam, err := openIAM(ctx, atlas, reference, iamUser, iamPassword)
+	if err != nil {
+		reference.Close()
+		atlas.Close()
+		return Pools{}, err
+	}
+	return Pools{Atlas: atlas, IAM: iam, Reference: reference}, nil
+}
+
+// Use the same Atlas endpoint and TLS settings without inheriting a runtime login.
+func openIAM(ctx context.Context, atlas, reference *pgxpool.Pool, user, password string) (*pgxpool.Pool, error) {
+	if strings.TrimSpace(user) == "" || password == "" {
+		return nil, errors.New("ATLAS_IAM_USER and ATLAS_IAM_PASSWORD are required")
+	}
+	config := atlas.Config()
+	for _, login := range []*pgxpool.Config{config, reference.Config()} {
+		if user == login.ConnConfig.User || password == login.ConnConfig.Password {
+			return nil, errors.New("IAM requires separate database credentials")
+		}
+	}
+	config.ConnConfig.User, config.ConnConfig.Password = user, password
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		return nil, errors.New("initialize IAM database pool")
+	}
+	return pool, nil
 }
 
 func openPool(ctx context.Context, dsn, name string) (*pgxpool.Pool, error) {
@@ -45,6 +72,9 @@ func (p Pools) Ready(ctx context.Context) error {
 	if err := p.Atlas.Ping(ctx); err != nil {
 		return errors.New("atlas database unavailable")
 	}
+	if err := p.IAM.Ping(ctx); err != nil {
+		return errors.New("IAM database unavailable")
+	}
 	if err := p.Reference.Ping(ctx); err != nil {
 		return errors.New("reference database unavailable")
 	}
@@ -53,5 +83,6 @@ func (p Pools) Ready(ctx context.Context) error {
 
 func (p Pools) Close() {
 	p.Reference.Close()
+	p.IAM.Close()
 	p.Atlas.Close()
 }

@@ -48,7 +48,8 @@ func run() (result error) {
 		return err
 	}
 
-	pools, err := database.Open(ctx, os.Getenv("ATLAS_DATABASE_URL"), os.Getenv("REFERENCE_DATABASE_URL"))
+	pools, err := database.Open(ctx, os.Getenv("ATLAS_DATABASE_URL"), os.Getenv("REFERENCE_DATABASE_URL"),
+		os.Getenv("ATLAS_IAM_USER"), os.Getenv("ATLAS_IAM_PASSWORD"))
 	if err != nil {
 		return err
 	}
@@ -69,7 +70,7 @@ func run() (result error) {
 	store := registry.NewStore(pools.Reference)
 	catalog := httpapi.CatalogAccess{
 		IAM: &httpapi.IAMAccess{
-			DB: pools.Atlas, Verifier: verifier,
+			DB: pools.IAM, Verifier: verifier,
 			Provider: clerkadmin.New(os.Getenv("CLERK_ISSUER"), os.Getenv("CLERK_SECRET_KEY")),
 		},
 		Checks:  checks,

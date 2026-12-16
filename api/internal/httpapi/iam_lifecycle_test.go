@@ -2,17 +2,23 @@ package httpapi
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/database"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/lifecycle"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
@@ -43,6 +49,52 @@ func asIAM(subject string) RequestEditorFn {
 	return func(_ context.Context, r *http.Request) error {
 		r.Header.Set("Authorization", "Bearer canary-"+subject)
 		return nil
+	}
+}
+
+// Connect as actual logins. SET ROLE from a privileged session would not
+// exercise the API's credential selection or the session user's memberships.
+func iamRuntimePools(t *testing.T, owner *pgxpool.Pool, dsn string) database.Pools {
+	t.Helper()
+	ctx := t.Context()
+	apiPassword, iamPassword := rand.Text(), rand.Text()
+	if _, err := owner.Exec(ctx, `CREATE ROLE atlas_api LOGIN PASSWORD $1;
+		CREATE ROLE atlas_iam LOGIN PASSWORD $2`, pgx.QueryExecModeSimpleProtocol, apiPassword, iamPassword); err != nil {
+		t.Fatal("create isolated logins")
+	}
+	grants, err := os.ReadFile("../../../deploy/local/atlas-grants.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, string(grants)); err != nil {
+		t.Fatal(err)
+	}
+	address, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal("invalid container address")
+	}
+	address.User = url.UserPassword("atlas_api", apiPassword)
+	// Only Atlas is under test. Use the same disposable database for the
+	// reference pool's connectivity check.
+	pools, err := database.Open(ctx, address.String(), address.String(), "atlas_iam", iamPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pools.Close)
+	if err := pools.Ready(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return pools
+}
+
+func requireIAMPrivilegeDenials(t *testing.T, pool *pgxpool.Pool, statements ...string) {
+	t.Helper()
+	for _, statement := range statements {
+		_, err := pool.Exec(t.Context(), statement)
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != "42501" {
+			t.Fatalf("expected insufficient privilege for %q, got %v", statement, err)
+		}
 	}
 }
 
@@ -89,9 +141,30 @@ func TestIAMAdministration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pools := iamRuntimePools(t, db, dsn)
+	requireIAMPrivilegeDenials(t, pools.Atlas,
+		"INSERT INTO atlas_auth.users(name,email) VALUES('unauthorized','fixture@example.org')",
+		"UPDATE atlas_auth.users SET status='inactive' WHERE id=4",
+		"UPDATE atlas_auth.external_identities SET retired_at=clock_timestamp() WHERE user_id=4",
+		"INSERT INTO atlas_auth.external_identities(user_id,issuer,subject) VALUES(4,'fixture','alternate')",
+		"INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES(4,3)",
+		"UPDATE atlas_auth.user_roles SET role_id=3 WHERE false",
+		"DELETE FROM atlas_auth.user_roles WHERE false",
+		"INSERT INTO audit.iam_events(actor_id,actor_kind,target_type,target_id,action,outcome) VALUES(1,'employee','role','3','assign_role','success')",
+		"SELECT email FROM atlas_auth.users",
+		"SELECT id FROM audit.iam_events",
+		"SET ROLE atlas_iam",
+	)
+	requireIAMPrivilegeDenials(t, pools.IAM,
+		"UPDATE atlas_auth.external_effects SET state='confirmed' WHERE kind='database_suspension'",
+		"SELECT safe_changes FROM audit.iam_events",
+		"UPDATE audit.iam_events SET outcome='success' WHERE false",
+		"DELETE FROM audit.iam_events WHERE false",
+		"INSERT INTO atlas_auth.bootstrap(user_id) VALUES(4)",
+	)
 	f := iamFixture{time.Now()}
-	auth := identity.NewAuthorizer(f, db)
-	server := httptest.NewServer(New("test", nil, CatalogAccess{Authorizer: auth, IAM: &IAMAccess{DB: db, Verifier: f, Provider: f}}))
+	auth := identity.NewAuthorizer(f, pools.Atlas)
+	server := httptest.NewServer(New("test", nil, CatalogAccess{Authorizer: auth, IAM: &IAMAccess{DB: pools.IAM, Verifier: f, Provider: f}}))
 	defer server.Close()
 	client, err := NewClientWithResponses(server.URL, WithRequestEditorFn(asIAM("admin")))
 	if err != nil {
