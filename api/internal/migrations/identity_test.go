@@ -143,6 +143,7 @@ func checkIdentityConstraints(t *testing.T, ctx context.Context, conn *pgx.Conn)
 		"UPDATE audit.iam_events SET reason_code = 'altered'",
 		"DELETE FROM audit.iam_events",
 		"TRUNCATE audit.iam_events",
+		"TRUNCATE atlas_auth.reference_roles",
 	} {
 		if _, err := conn.Exec(ctx, stmt); err == nil {
 			t.Errorf("unsafe change succeeded: %s", stmt)

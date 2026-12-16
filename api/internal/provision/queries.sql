@@ -1,3 +1,6 @@
+-- name: StartCorrelation :exec
+SELECT set_config('atlas.iam_correlation', gen_random_uuid()::text, true);
+
 -- name: LockProvisioning :exec
 -- Serialize reviewed changes with legacy SQL grants, including an empty bootstrap.
 LOCK TABLE atlas_auth.bootstrap, atlas_auth.users, atlas_auth.external_identities,

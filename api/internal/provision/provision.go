@@ -65,10 +65,14 @@ func Apply(ctx context.Context, db *pgxpool.Pool, req Request, verified identity
 		// A denied attempt must survive the rollback of any partially staged mapping.
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if rollbackErr := tx.Rollback(cleanup); rollbackErr != nil {
-			return 0, failure("rollback", rollbackErr)
+		// Cancellation may close the transaction connection. Still attempt the
+		// independent audit on the pool after releasing it.
+		rollbackErr := tx.Rollback(cleanup)
+		rejection := req.reject(cleanup, provisiondb.New(db), err)
+		if rollbackErr != nil {
+			return 0, errors.Join(failure("rollback", rollbackErr), rejection)
 		}
-		return 0, req.reject(cleanup, provisiondb.New(db), err)
+		return 0, rejection
 	}
 	if err := tx.Commit(ctx); err != nil {
 		// The commit result could be indeterminate. Never blindly retry a grant.
@@ -109,6 +113,9 @@ func (r Request) apply(ctx context.Context, q *provisiondb.Queries, verified ide
 		return 0, ErrDenied
 	}
 	if err := q.LockProvisioning(ctx); err != nil {
+		return 0, err
+	}
+	if err := q.StartCorrelation(ctx); err != nil {
 		return 0, err
 	}
 	sealed, err := q.BootstrapSealed(ctx)

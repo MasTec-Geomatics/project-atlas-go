@@ -105,6 +105,38 @@ GRANT INSERT ON audit.iam_events TO operator_fixture;`)
 
 	// IAM-3-B04. No partial employee, link, grant or seal on refusal.
 	boot := Request{Action: Bootstrap, Issuer: issuer, Subject: "first", Approval: "IAM-3", Name: "Fixture", Email: "fixture@example.org"}
+	t.Run("canceled lock wait records failure", func(t *testing.T) {
+		holder, err := db.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = holder.Rollback(ctx) }()
+		if _, err := holder.Exec(ctx, "LOCK TABLE atlas_auth.bootstrap IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+			t.Fatal(err)
+		}
+		blocked, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		result := make(chan error, 1)
+		go func() { _, err := Apply(blocked, operator, boot, proof("first")); result <- err }()
+		for {
+			var waiting bool
+			if err := holder.QueryRow(blocked, `SELECT EXISTS(SELECT FROM pg_locks WHERE relation='atlas_auth.bootstrap'::regclass AND NOT granted)`).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+		if err := <-result; err == nil {
+			t.Fatal("interrupted bootstrap succeeded")
+		}
+		var count int
+		if err := db.QueryRow(ctx, "SELECT count(*) FROM audit.iam_events WHERE action='bootstrap' AND outcome='failed'").Scan(&count); err != nil || count != 1 {
+			t.Errorf("interruption audit count %d: %v", count, err)
+		}
+	})
 	deny(boot, identity.Subject{})
 	deny(boot, proof("not-first"))
 	missing := boot
@@ -151,6 +183,7 @@ GRANT INSERT ON audit.iam_events TO operator_fixture;`)
         AND (SELECT count(*) FROM audit.iam_events WHERE action='bootstrap' AND outcome='success')=1
         AND (SELECT count(*) FROM audit.iam_events WHERE action='bootstrap' AND outcome='denied')=6`, a.id, a.subject)
 
+	assertState(`SELECT count(*)=5 AND count(DISTINCT correlation_id)=1 FROM audit.iam_events WHERE outcome='success'`)
 	unsafe := boot
 	unsafe.Approval = "https://invite/secret"
 	deny(unsafe, proof(a.subject))

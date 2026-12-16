@@ -15,8 +15,8 @@ subject string alone cannot establish employee identity.
 
 1. Follow the [migration safeguards](iam-roadmap.md#migration-and-rollback).
    Take a protected backup and inventory legacy grants before applying
-   `atlas` migration 00003 with the existing migration command. It adds
-   empty employee, link, seal and audit tables. It never backfills users.
+   `atlas` migrations 00003 and 00004 with the existing migration command. They add
+   empty employee, link, seal and audit tables, prevent truncating grants and group transaction audit rows by correlation ID. They never backfill users.
    An unlinked legacy administrator will receive 403.
 2. Configure the tenant's normal [Clerk session token](https://clerk.com/docs/guides/sessions/session-tokens)
    with exactly one `aud` matching `ATLAS_API_AUDIENCE`. Set `CLERK_ISSUER`
@@ -37,6 +37,8 @@ subject string alone cannot establish employee identity.
    and read access to the necessary columns of `users`, `external_identities`
    and `reference_roles`. Keep all identity writes, audit access and
    provisioning credentials out of the ordinary API and ETL worker.
+
+Synchronize the API, operator and issuer clocks. The verifier applies no clock leeway to expiry or future validity claims.
 
 The API requires a direct RS256 session JWT, valid time claims, expiry,
 subject, session ID and matching authorized party. A missing audience fails

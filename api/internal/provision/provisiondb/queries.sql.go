@@ -244,3 +244,12 @@ func (q *Queries) SealBootstrap(ctx context.Context, userID int64) error {
 	_, err := q.db.Exec(ctx, sealBootstrap, userID)
 	return err
 }
+
+const startCorrelation = `-- name: StartCorrelation :exec
+SELECT set_config('atlas.iam_correlation', gen_random_uuid()::text, true)
+`
+
+func (q *Queries) StartCorrelation(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, startCorrelation)
+	return err
+}
