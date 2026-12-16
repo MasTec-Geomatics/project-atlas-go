@@ -201,10 +201,26 @@ def body: .op.requestBody | deref | .content["application/json"].schema?;
 def bodynodes: [body | nodes([])];
 def success: [.op.responses | to_entries[] | select(.key | test("^2[0-9][0-9]$"))
     | .value | deref | .content["application/json"].schema? | select(. != null)];
-def revoke_enum: [bodynodes[] | actions[] | select(((.enum // []) | index($revoke) != null) or .const == $revoke)] | length > 0;
+# The command object itself: the body and the schemas it merges or selects
+# through refs, allOf, oneOf and anyOf. Never a property or item subschema, so
+# a condition on an optional property cannot stand in for the command's own.
+def cmdnodes($seen):
+    if type != "object" then empty
+    elif has("$ref") then
+        (.["$ref"]) as $r
+        | if ($seen | index($r)) then empty else (deref | cmdnodes($seen + [$r])) end
+    else ., (((.allOf, .oneOf, .anyOf) | arrays | .[]) | cmdnodes($seen))
+    end;
+def cmdscope: [body | cmdnodes([])];
+def revoke_enum: [cmdscope[] | actions[] | select(((.enum // []) | index($revoke) != null) or .const == $revoke)] | length > 0;
 def legacy_revoke: [bodynodes[] | actions[] | select(((.enum // []) | index("revoke") != null) or .const == "revoke")] | length > 0;
-def variants: [bodynodes[] | select(pinned($revoke))];
-def conditionals: [bodynodes[] | select(has("if") and (.if | pinned($revoke)))];
+def variants: [cmdscope[] | select(pinned($revoke))];
+def conditionals: [cmdscope[] | select(has("if") and (.if | pinned($revoke)))];
+# An array node, and the closed, explicitly shaped record its items must be.
+def isarray: istype("array") or has("items");
+def closed_record: [.items | flat([]) | select(.additionalProperties == false)] | length > 0;
+def shaped_record: [.items | flat([]) | select(istype("object") and ((.properties // {}) | length > 0))] | length > 0;
+def unconstrained: . as $n | ["type", "const", "enum", "allOf", "oneOf", "anyOf", "properties"] | all(.[]; . as $k | $n | has($k) | not);
 def variant_ok: requires("assignment_id") and defines("assignment_id");
 def conditional_ok: [.then | flat([]) | .required? // [] | .[]] | index("assignment_id") != null;
 # The proof command's own top-level fields, merged through allOf.
@@ -301,6 +317,17 @@ def topfields: [body | flat([]) | .properties? // {} | keys[]] | unique;
     ($audit[] | success[] | nodes([])
      | select(istype("object") and (has("properties") | not) and (has("allOf") | not))
      | "GET /api/v1/iam/audit: free-form objects are not an allowlist"),
+    ($audit[] | select([success[] | nodes([]) | select(isarray)] | length == 0)
+     | "\(.id): response must contain an array of audit records"),
+    ($audit[] | success[] | nodes([]) | select(isarray) | select(closed_record | not)
+     | "GET /api/v1/iam/audit: array items must be closed records with additionalProperties false"),
+    ($audit[] | success[] | nodes([]) | select(isarray) | select(shaped_record | not)
+     | "GET /api/v1/iam/audit: array items must be an object schema with explicit properties, not {} or a bare type"),
+    ($audit[] | success[] | nodes([]) | select(unconstrained)
+     | "GET /api/v1/iam/audit: unconstrained schema ({}) is not allowed in the response"),
+    ($audit[] | success[] | nodes([]) | .properties? | objects | to_entries[]
+     | select(.value | type != "object")
+     | "GET /api/v1/iam/audit: property \(.key) must be an explicit schema object"),
     ($iam[] | . as $o | success[] | nodes([]) | (.properties? // {}) | keys[]
      | select(test($unsafe; "i"))
      | "\($o.id): response property \(.) may carry secret or raw provider data")
