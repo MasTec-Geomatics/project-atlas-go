@@ -3,11 +3,14 @@ package provision
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
@@ -277,4 +280,91 @@ GRANT INSERT ON audit.iam_events TO operator_fixture;`)
 	deny(link, proof("recovery"))
 	assertState("SELECT count(*)=3 FROM atlas_auth.users")
 	assertState(`SELECT NOT EXISTS (SELECT FROM audit.iam_events WHERE safe_changes::text LIKE '%fixture@example.org%')`)
+
+	for _, boundary := range []string{"rollback-timeout", "commit-canceled", "commit-unknown"} {
+		t.Run(boundary, func(t *testing.T) {
+			op, stop := context.WithCancel(ctx)
+			defer stop()
+			config := cfg.Copy()
+			config.ConnConfig.Tracer = boundaryTrace{boundary, stop}
+			pool, err := pgxpool.NewWithConfig(ctx, config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pool.Close()
+			req := Request{Action: Link, Issuer: issuer, Subject: "viewer", UserID: viewer, Approval: boundary, ApproverID: recovery, Approver: proof("recovery")}
+			target := proof(req.Subject)
+			if boundary == "rollback-timeout" {
+				target = identity.Subject{}
+			}
+			id, err := Apply(op, pool, req, target)
+			if id != 0 || err == nil {
+				t.Fatalf("expected interruption, got %d %v", id, err)
+			}
+			var denied, failed, succeeded int
+			if err := db.QueryRow(ctx, `SELECT count(*) FILTER (WHERE outcome='denied'),
+                count(*) FILTER (WHERE outcome='failed'), count(*) FILTER (WHERE outcome='success')
+                FROM audit.iam_events WHERE safe_changes->>'approval'=$1`, boundary).Scan(&denied, &failed, &succeeded); err != nil {
+				t.Fatal(err)
+			}
+			switch boundary {
+			case "rollback-timeout":
+				if !errors.Is(err, ErrDenied) || !strings.Contains(err.Error(), "rollback") || denied != 1 {
+					t.Errorf("denials %d, rollback error: %v", denied, err)
+				}
+			case "commit-canceled":
+				if failed != 1 || succeeded != 0 {
+					t.Errorf("failed %d, succeeded %d: %v", failed, succeeded, err)
+				}
+			case "commit-unknown":
+				if !strings.Contains(err.Error(), "reconcile before retry") || failed != 0 || denied != 0 {
+					t.Errorf("uncertain outcome recorded %d failures, %d denials: %v", failed, denied, err)
+				}
+			}
+		})
+	}
+}
+
+// Interrupt a real transaction after the final proof check or during cleanup.
+type boundaryTrace struct {
+	mode   string
+	cancel context.CancelFunc
+}
+
+func (b boundaryTrace) TraceQueryStart(ctx context.Context, conn *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
+	switch {
+	case q.SQL == "rollback" && b.mode == "rollback-timeout":
+		<-ctx.Done()
+	case q.SQL == "commit" && b.mode == "commit-canceled":
+		b.cancel()
+	case q.SQL == "commit" && b.mode == "commit-unknown":
+		// Allow the write but prevent the client from reading the response.
+		if err := conn.PgConn().Conn().SetReadDeadline(time.Now().Add(-time.Second)); err != nil {
+			panic(err)
+		}
+	}
+	return ctx
+}
+
+func (boundaryTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func TestCommitRejected(t *testing.T) {
+	for _, tc := range []struct {
+		err      error
+		rejected bool
+	}{
+		{pgx.ErrTxCommitRollback, true},
+		{&pgconn.PgError{Severity: "ERROR", Code: "23505"}, true},
+		{&pgconn.PgError{Severity: "ERROR", Code: "40001"}, true},
+		{&pgconn.PgError{Severity: "ERROR", Code: "40P01"}, true},
+		{&pgconn.PgError{Severity: "ERROR", Code: "40003"}, false},
+		{&pgconn.PgError{Severity: "ERROR", Code: "08007"}, false},
+		{&pgconn.PgError{Severity: "FATAL", Code: "40001"}, false},
+		{context.Canceled, false},
+		{context.DeadlineExceeded, false},
+	} {
+		if commitRejected(tc.err) != tc.rejected {
+			t.Errorf("unexpected commit classification for %v", tc.err)
+		}
+	}
 }

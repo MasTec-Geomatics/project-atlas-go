@@ -15,6 +15,7 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/provision/provisiondb"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -77,30 +78,44 @@ func Apply(ctx context.Context, db *pgxpool.Pool, req Request, verified identity
 		err = ErrDenied
 	}
 	if err != nil {
-		// A denied attempt must survive the rollback of any partially staged mapping.
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		// Cancellation may close the transaction connection. Still attempt the
-		// independent audit on the pool after releasing it.
 		rollbackErr := tx.Rollback(cleanup)
-		rejection := req.reject(cleanup, provisiondb.New(db), err)
+		cancel()
+		rejection := req.reject(ctx, db, "apply", err)
 		if rollbackErr != nil {
 			return 0, errors.Join(failure("rollback", rollbackErr), rejection)
 		}
 		return 0, rejection
 	}
 	if err := tx.Commit(ctx); err != nil {
-		// The commit result could be indeterminate. Never blindly retry a grant.
+		if commitRejected(err) {
+			return 0, req.reject(ctx, db, "commit", err)
+		}
+		// A lost reply may leave a committed grant and success audit.
 		return 0, failure("commit; reconcile before retry", err)
 	}
 	return id, nil
+}
+
+// Only classify a known unsent COMMIT, explicit rollback or definitive
+// server rejection as failed. A timeout alone says nothing about delivery.
+func commitRejected(err error) bool {
+	if pgconn.SafeToRetry(err) || errors.Is(err, pgx.ErrTxCommitRollback) {
+		return true
+	}
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Severity == "ERROR" &&
+		(strings.HasPrefix(pg.Code, "23") || pg.Code == "40001" || pg.Code == "40P01")
 }
 
 func failure(step string, err error) error {
 	return fmt.Errorf("provisioning %s: %s", step, database.FailureKind(err))
 }
 
-func (r Request) reject(ctx context.Context, q *provisiondb.Queries, cause error) error {
+func (r Request) reject(ctx context.Context, db *pgxpool.Pool, step string, cause error) error {
+	// Rollback may have exhausted its deadline or closed the connection.
+	audit, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	decision := provisiondb.RecordDecisionParams{Action: "provision", Outcome: "denied", Reason: "invalid_request", Target: "unresolved"}
 	if r.Action == Bootstrap || r.Action == Link || r.Action == Migrate {
 		decision.Action = r.Action
@@ -113,9 +128,9 @@ func (r Request) reject(ctx context.Context, q *provisiondb.Queries, cause error
 	}
 	if !errors.Is(cause, ErrDenied) {
 		decision.Outcome, decision.Reason = "failed", "database_error"
-		cause = failure("apply", cause)
+		cause = failure(step, cause)
 	}
-	if err := q.RecordDecision(ctx, decision); err != nil {
+	if err := provisiondb.New(db).RecordDecision(audit, decision); err != nil {
 		return failure("record refusal", err)
 	}
 	return cause
