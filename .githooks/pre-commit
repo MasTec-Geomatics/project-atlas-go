@@ -16,7 +16,7 @@ if [[ "$branch" == "main" ]]; then
     exit 0
 fi
 
-pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)/[a-z0-9]+(-[a-z0-9]+)*$'
+pattern='^(feat|fix|hotfix|docs|style|refactor|perf|test|build|ci|chore|revert)/[a-z0-9]+(-[a-z0-9]+)*$'
 
 if ! [[ "$branch" =~ $pattern ]]; then
     echo "ERROR: Invalid branch name: $branch"
@@ -27,6 +27,7 @@ if ! [[ "$branch" =~ $pattern ]]; then
     echo "Examples:"
     echo "  feat/provider-adapter"
     echo "  fix/database-connection"
+    echo "  hotfix/production-startup"
     echo "  chore/update-dependencies"
     exit 1
 fi

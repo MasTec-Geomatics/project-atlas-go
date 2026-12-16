@@ -1,6 +1,6 @@
 # Contributing to Project Atlas
 
-The Go implementation is at the documentation stage. Use the [README](README.md) for product context, [architecture](docs/architecture.md) for component boundaries, and the [ADR index](docs/adr/README.md) for decisions. The independent Python repository provides behavioral reference material, including its implementation and tests.
+Use the [README](README.md) for product context, [architecture](docs/architecture.md) for component boundaries, and the [ADR index](docs/adr/README.md) for decisions. The independent Python repository provides behavioral reference material, including its implementation and tests.
 
 ## Workspace and prerequisites
 
@@ -20,7 +20,9 @@ Use Go Modules in `api/` and Bun in `web/`. Use uv or Cargo when an approved com
 
 ## Branches and pull requests
 
-1. Start from the current target branch and use a focused branch such as `feat/task-claiming`, `fix/reference-cancellation` or `docs/architecture`.
+Use trunk-based development. `main` is the stable integration branch. Merge through protected pull requests and delete short-lived branches after merging. Environments do not have branches. A merge runs CI and never deploys to production. [Release tags](docs/releases.md) require separate, explicit owner authorization.
+
+1. Branch from current `main`. Use `feat/*` for features, `fix/*` for bugs, `chore/*` for maintenance and infrastructure, or `hotfix/*` for urgent production corrections. Use lowercase kebab-case, for example `hotfix/production-startup`. Hotfixes follow the same review and release gates.
 2. Keep changes scoped to the feature or issue. Use Conventional Commits, such as `feat(tasks): support atomic claims`.
 3. Open a pull request using the [template](.github/pull_request_template.md). Link the issue when one exists, explain the rationale, and include actual test results, known limitations and rollout considerations.
 4. Resolve review feedback and applicable checks before merging through the protected-branch workflow. Keep secrets, personal IDE settings and unrelated changes out of the pull request.
