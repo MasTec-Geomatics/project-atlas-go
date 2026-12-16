@@ -14,6 +14,11 @@ type AtlasAuthBootstrap struct {
 	SealedAt  pgtype.Timestamptz
 }
 
+type AtlasAuthEffectivePermission struct {
+	UserID     int64
+	Permission string
+}
+
 type AtlasAuthExternalIdentity struct {
 	ID        int64
 	UserID    int64
@@ -21,6 +26,32 @@ type AtlasAuthExternalIdentity struct {
 	Subject   string
 	LinkedAt  pgtype.Timestamptz
 	RetiredAt pgtype.Timestamptz
+}
+
+type AtlasAuthPermission struct {
+	Name           string
+	Administrative bool
+}
+
+type AtlasAuthPhase3Link struct {
+	IdentityID int64
+}
+
+type AtlasAuthPolicyActivation struct {
+	Singleton bool
+}
+
+type AtlasAuthPolicyReceipt struct {
+	ActorID     int64
+	KeyHash     []byte
+	RequestHash []byte
+	RoleID      int64
+	Version     int64
+	OperationID pgtype.UUID
+}
+
+type AtlasAuthRecoverySeal struct {
+	Singleton bool
 }
 
 type AtlasAuthReferenceRole struct {
@@ -31,6 +62,29 @@ type AtlasAuthReferenceRole struct {
 	GrantedBy string
 }
 
+type AtlasAuthRole struct {
+	ID        int64
+	Name      string
+	Version   int64
+	VersionTx pgtype.Uint64
+	RetiredAt pgtype.Timestamptz
+}
+
+type AtlasAuthRolePermission struct {
+	RoleID     int64
+	Permission string
+}
+
+type AtlasAuthSeedAssignment struct {
+	UserID int64
+	RoleID int64
+}
+
+type AtlasAuthSeedPermission struct {
+	RoleID     int64
+	Permission string
+}
+
 type AtlasAuthUser struct {
 	ID                   int64
 	Name                 string
@@ -39,6 +93,11 @@ type AtlasAuthUser struct {
 	AuthenticationCutoff pgtype.Timestamptz
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
+}
+
+type AtlasAuthUserRole struct {
+	UserID int64
+	RoleID int64
 }
 
 type AuditIamEvent struct {

@@ -12,7 +12,7 @@ import (
 )
 
 func (s server) ReferenceCheckSource(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.authorize(w, r, identity.MaintainSources)
+	actor, ok := s.authorize(w, r, identity.InspectSources)
 	if !ok {
 		return
 	}
@@ -38,12 +38,15 @@ func (s server) ReferenceCheckSource(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
+	if !s.reauthorize(w, r, actor, identity.InspectSources) {
+		return
+	}
 	id, err := checks.SubmitInspection(ctx, actor.Actor(), draft)
 	if err != nil {
 		sourceError(w, err, 0)
 		return
 	}
-	if !streamInspection(ctx, checks, id, streamSender(w, time.Minute)) {
+	if !s.streamInspection(ctx, w, r, id, actor) {
 		// Draft checks have no consumer after disconnect, unlike durable update batches.
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer stop()
@@ -53,7 +56,10 @@ func (s server) ReferenceCheckSource(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func streamInspection(ctx context.Context, checks *monitor.Checks, id int64, send func(any) bool) bool {
+func (s server) streamInspection(ctx context.Context, w http.ResponseWriter, r *http.Request, id int64, actor identity.Subject) bool {
+	// An inspection deadline still allows a final authorized timeout event.
+	send := s.streamSender(w, r, actor, identity.InspectSources, time.Minute)
+	checks := s.catalog.Checks
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	var previous []monitor.InspectionEvent

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
@@ -122,4 +122,51 @@ it("uses the Clerk session by default and keeps SDK errors inside the adapter", 
     cause: { message: "Session token unavailable" },
   });
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it.each([401, 403])("drops protected data and aborts session requests on %i", async (status) => {
+  const user = userEvent.setup();
+  const signals: AbortSignal[] = [];
+  vi.stubGlobal("fetch", async (_url: string, options: RequestInit) => {
+    if (options.signal) signals.push(options.signal);
+    return Response.json({}, { status });
+  });
+  render(
+    <AdminSession provider={FixtureProvider}>
+      <ProtectedContent />
+    </AdminSession>,
+  );
+  await user.click(screen.getByText("Sign in"));
+  await user.click(screen.getByText("Empty cache"));
+  expect(screen.getByText("first session")).toBeVisible();
+  await act(async () => {
+    await expect(referenceListLayers()).rejects.toMatchObject({ status });
+  });
+  expect(await screen.findByText("Reference access denied")).toBeVisible();
+  expect(screen.queryByText("first session")).not.toBeInTheDocument();
+  expect(signals[0]?.aborted).toBe(true);
+  await user.click(screen.getByText("Retry access"));
+  expect(await screen.findByText("Empty cache")).toBeVisible();
+});
+
+it("ignores late denials from a previous session", async () => {
+  const user = userEvent.setup();
+  let deny!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    deny = resolve;
+  });
+  const fetch = vi.fn(() => pending);
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <AdminSession provider={FixtureProvider}>
+      <ProtectedContent />
+    </AdminSession>,
+  );
+  await user.click(screen.getByText("Sign in"));
+  const request = referenceListLayers();
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  await user.click(screen.getByText("Switch account"));
+  deny(Response.json({}, { status: 403 }));
+  await expect(request).rejects.toMatchObject({ status: 403 });
+  expect(screen.getByText("Empty cache")).toBeVisible();
 });

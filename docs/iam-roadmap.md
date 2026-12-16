@@ -2,7 +2,7 @@
 
 The owner approved [ADR 0028](adr/0028-centralized-identity-and-access-management.md)
 by merging [PR #37](https://github.com/MasTec-Geomatics/project-atlas-go/pull/37)
-on 2026-12-16. Phase 3 implements the [identity foundation](identity-foundation.md). Environment migration and cutover remain pending. Use the
+on 2026-12-16. Phase 3 implements the [identity foundation](identity-foundation.md). Phase 4 implements [application RBAC](application-rbac.md) and the [host transition](iam-transition.md). Environment migration and cutover remain pending. Use the
 [independent acceptance contracts](iam-acceptance.md) to start each phase
 with its tests.
 
@@ -30,7 +30,7 @@ with its tests.
    Prefer confirmed existing administrators. With none, require an explicitly
    designated employee. Atomically create or resolve the active employee,
    link and initial administrator grant, audit the decision and seal bootstrap.
-   Phase 3 uses the legacy admin assignment until Phase 4 seeds the graph.
+   Phase 4 assigns Admin directly on a new installation. On an existing Phase 3 installation, adopt a verified legacy administrator under the existing seal.
    Replays cannot add or replace admins. No first-sign-in grant or public
    bootstrap endpoint. Test actual sign-in and a second recovery administrator
    before switching. A lockout requires audited owner-controlled recovery
@@ -49,7 +49,7 @@ with its tests.
 | No verified mapping | Preserve evidence with access denied pending resolution |
 
 5. **Switch safely.** Keep one authoritative writer and policy at a time.
-   During Phase 3 use legacy grants only behind active identity checks.
+   Only the pre-transition Phase 3 API consults legacy grants.
    Stage the Phase 4 pair privately, compare decisions without combining them,
    drain old requests and streams, freeze mutations and disable old ingress
    before enabling centralized policy. Restrict old slots from direct access.

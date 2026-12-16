@@ -29,7 +29,7 @@ The collector configuration follows Grafana's [Alloy OTLP pipeline](https://graf
 
 Use `doppler run --project YOUR_PROJECT --config dev -- docker compose --env-file deploy/local/doppler.env.example -f deploy/local/compose.yaml run --build --rm migrate atlas` and then the same command with `reference`. Each database maintains its own Goose version history. The reference target also migrates River in `atlas_jobs`. The executable checks the connected database name before writing and applies only forward migrations. It is separate from the HTTP startup path.
 
-To exercise fresh-volume startup after building the migration image, run `deploy/local/test-startup.sh`. It delays initialization in a disposable Compose project, runs both migrations, checks the resulting tables over TCP and removes only that project’s volumes. Local migrations and the API use the same fixture account. A separate API role needs `CONNECT` to both databases. In `atlas`, grant `USAGE` on `atlas_auth` and `SELECT` on the required columns of `atlas_auth.users`, `atlas_auth.external_identities` and `atlas_auth.reference_roles` for authorization.
+To exercise fresh-volume startup after building the migration image, run `deploy/local/test-startup.sh`. It delays initialization in a disposable Compose project, runs both migrations, checks the resulting tables over TCP and removes only that project’s volumes. Local migrations and the API use the same fixture account. A separate API role needs `CONNECT` to both databases. In `atlas`, apply the [API authorization and denial audit grants](../../docs/application-rbac.md#database-access).
 
 In `reference`, grant `USAGE` on `atlas_etl` and `SELECT` on its `datasets`, `sources` and `source_revisions` tables for catalog reads. Add only the privileges needed for enabled operations. Unqualified names below belong to `atlas_etl`.
 
@@ -69,7 +69,7 @@ Run both migrations. Configure the development tenant to include exactly the con
 
 Open `http://localhost:18000/admin/reference/sources` and sign in. For localhost, use the configured ingress port in both the origin and browser URL. For example, set `ATLAS_WEB_PORT=18001` and `ATLAS_WEB_ORIGIN=http://localhost:18001` in Doppler before starting the stack, then open `http://localhost:18001/admin/reference/sources`. The API compares the signed session's authorized party against that single origin. HTTP is allowed only in development for localhost, 127.0.0.1 or [::1]. All other origins and the Clerk issuer require HTTPS.
 
-Atlas enforces its own permissions. Viewers may read the catalog until the [IAM transition](../../docs/iam-roadmap.md) removes that role. The legacy role lookup applies only during Phase 3. Ingestion and registry changes require higher roles. Production role assignments and key rotation need operator procedures.
+Atlas enforces its own permissions. Even catalog reads require `view_reference` from the [activated graph](../../docs/application-rbac.md). Use the [transition procedure](../../docs/iam-transition.md) for an existing Phase 3 seal. The current Compose services share database initialization credentials. Use disposable fixtures only until Phase 6 isolates runtime logins (IAM-6-Q07).
 
 The local Compose worker starts after the reference migration service completes. It uses a named artifact volume and configurable concurrency. The API and worker can be built and released separately. The default local stack serves the home page and keeps protected routes closed until sign-in is configured.
 

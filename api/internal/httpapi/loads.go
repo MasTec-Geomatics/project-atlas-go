@@ -78,7 +78,7 @@ func int8Value(value pgtype.Int8) *int64 {
 }
 
 func (s server) ReferenceStartLoads(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.authorize(w, r, identity.OperateLoads)
+	actor, ok := s.authorize(w, r, identity.SubmitLoads)
 	if !ok {
 		return
 	}
@@ -99,9 +99,16 @@ func (s server) ReferenceStartLoads(w http.ResponseWriter, r *http.Request) {
 		loadProblems(w, invalid)
 		return
 	}
+	// Validation itself reveals catalog coverage and active loads.
+	if !s.reauthorize(w, r, actor, identity.SubmitLoads) {
+		return
+	}
 	batch, accepted, problems, err := validateBatch(r.Context(), loads.Queries, requested)
 	if err != nil {
 		loadUnavailable(w)
+		return
+	}
+	if !s.reauthorize(w, r, actor, identity.SubmitLoads) {
 		return
 	}
 	if len(problems) != 0 {
@@ -296,7 +303,7 @@ func validateLoadSource(source execution.RevisionSnapshot) error {
 }
 
 func (s server) ReferenceCancelRunningLoad(w http.ResponseWriter, r *http.Request, id int64) {
-	if _, ok := s.authorize(w, r, identity.OperateLoads); !ok {
+	if _, ok := s.authorize(w, r, identity.CancelLoads); !ok {
 		return
 	}
 	if s.catalog.Loads.Queue == nil {

@@ -65,11 +65,16 @@ function parseBody(text: string): unknown {
 
 type TokenProvider = () => Promise<string | null>;
 
-let activeSession: { getToken: TokenProvider; controller: AbortController } | undefined;
+let activeSession:
+  | { getToken: TokenProvider; controller: AbortController; onDenied?: () => void }
+  | undefined;
 
-export function setSessionTokenProvider(getToken: TokenProvider): () => void {
+export function setSessionTokenProvider(
+  getToken: TokenProvider,
+  onDenied?: () => void,
+): () => void {
   activeSession?.controller.abort();
-  const session = { getToken, controller: new AbortController() };
+  const session = { getToken, onDenied, controller: new AbortController() };
   activeSession = session;
   return () => {
     if (activeSession === session) activeSession = undefined;
@@ -100,7 +105,15 @@ export async function atlasFetch(url: string, options: RequestInit): Promise<Res
   }
 
   // Use the checked destination even if the document base changed during token lookup.
-  return fetch(target.href, { ...options, signal, headers, redirect: "error" });
+  const response = await fetch(target.href, { ...options, signal, headers, redirect: "error" });
+  if (
+    session &&
+    session === activeSession &&
+    (response.status === 401 || response.status === 403)
+  ) {
+    session.onDenied?.();
+  }
+  return response;
 }
 
 /**
@@ -109,7 +122,7 @@ export async function atlasFetch(url: string, options: RequestInit): Promise<Res
  * Returns Orval’s response shape, including the unconsumed stream for NDJSON. Throws an
  * `ApiError` when the response is not 2xx or no response arrives, so TanStack
  * Query puts the query or mutation into its error state. A cancelled request's
- * abort error is rethrown unchanged, so TanStack Query handles it as a cancel.
+ * abort error is rethrown unless a session denial has already arrived.
  */
 export const customFetch = async <T>(url: string, options: RequestInit): Promise<T> => {
   const method = (options.method ?? "GET").toUpperCase();
@@ -141,6 +154,11 @@ export const customFetch = async <T>(url: string, options: RequestInit): Promise
   try {
     text = [204, 205, 304].includes(response.status) ? "" : await response.text();
   } catch (cause) {
+    // Clearing the denied session also aborts this response's pending body.
+    // Preserve the authoritative status already delivered in the headers.
+    if (response.status === 401 || response.status === 403) {
+      throw new ApiError({ method, url, status: response.status, body: null, cause });
+    }
     if (options.signal?.aborted || (cause instanceof DOMException && cause.name === "AbortError"))
       throw cause;
     throw new ApiError({ method, url, status: response.status, body: null, cause });

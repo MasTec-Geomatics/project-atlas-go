@@ -1,6 +1,6 @@
 # IAM acceptance contracts
 
-**Phase 3 has local fixture evidence.** Phases 4–8 and full cross-cutting evidence remain pending. This file defines independent acceptance contracts for phases 3–8 of
+**Phases 3 and 4 have local fixture evidence.** Phases 5–8 and full cross-cutting evidence remain pending. This file defines independent acceptance contracts for phases 3–8 of
 the [IAM roadmap](iam-roadmap.md) and [ADR 0028](adr/0028-centralized-identity-and-access-management.md).
 The project owner approved the design in [PR #37](https://github.com/MasTec-Geomatics/project-atlas-go/pull/37) on 2026-12-16.
 
@@ -88,6 +88,17 @@ legacy role table populated.
 
 ## 3. Phase 4: application RBAC
 
+The [implementation notes](application-rbac.md) describe the permission
+matrix, lock order, cutover boundary and outstanding environment checks.
+
+| Cases | Executable evidence |
+| --- | --- |
+| P01–P07, R04 | [Live role decisions](../api/internal/identity/permissions_test.go), [contract matrix](../tests/acceptance/rbac.sh) and [real router](../api/internal/httpapi/rbac_test.go) |
+| R01–R03, I01 | [Revocation during requests and streams](../api/internal/httpapi/rbac_test.go), [queued load](../api/internal/httpapi/catalog_test.go), [browser denial](../web/src/auth/AdminSession.test.tsx) and the existing ingestion and publication integration suite |
+| C01, U02–U03 | [Concurrent mutations and database audit](../api/internal/migrations/rbac_test.go) |
+| C02–C03, R02, U01 | [Policy changes and replay](../api/internal/policy/policy_test.go) and [denial evidence](../api/internal/identity/permissions_test.go) |
+| T01–T06 | [Host provisioning and comparison](../api/internal/provision/provision_test.go) and [legacy isolation](../api/internal/identity/permissions_test.go). Live ingress isolation and owner approval remain release gates. |
+
 Fixture: Standard user, Maintainer, Admin seed roles plus custom roles, five
 employees, legacy rows covering admin, maintainer, viewer, operator and
 unmapped.
@@ -115,7 +126,7 @@ unmapped.
 | IAM-4-T02 | Maintainer. | Maintainer. |
 | IAM-4-T03 | Viewer or operator. | No grants. Standard user only after general approval. Continued reference administration only by a separate explicit grant. |
 | IAM-4-T04 | Unmapped, inactive, duplicate and disputed records. | Preserved, denied, queued for review. |
-| IAM-4-T05 | Compare effective capabilities in both directions per employee. | Expansions and missing legitimate access are listed. Any unexplained expansion fails the comparison, and cutover is blocked until the owner resolves the exceptions. |
+| IAM-4-T05 | Compare effective capabilities in both directions per employee and sign-in pair against the pre-transition snapshot. Include previously linked, newly linked and reactivated viewers. | Expansions and missing legitimate access are listed. Any unexplained expansion fails the comparison, and cutover is blocked until the owner resolves the exceptions. |
 | IAM-4-T06 | Staged pair and old authorizer. | Decisions are compared, never combined. After cutover the old path is unreachable, including after a revocation. Legacy rows are read-only and disconnected. |
 | IAM-4-I01 | Existing ingestion and publication runs with the new policy. | Worker payload and published data are unchanged. Load actor fields remain backward compatible. |
 | IAM-4-U01 | Audit every grant, revoke and denial. | Each has actor, target, safe before and after, result, reason code and correlation ID. A failed attempt is audited after rollback. Canary absent. |
@@ -138,6 +149,7 @@ subset, Standard user.
 | IAM-5-D01 | Delegated administrator grants a permission they lack, or creates an assignment for themselves. | 403, with a denial audit row. |
 | IAM-5-D02 | Admin approves their own privileged link, or resets another administrator's credentials unilaterally. | Refused. |
 | IAM-5-D03 | Database administration permission used to edit a role or identity link. | 403. |
+| IAM-5-D04 | Before exposing revoke operations through the administrative API, read an assignment, revoke it, then reassign the same role to the same employee without changing the role version. Submit the stale revoke, then a current one. | Verify the assignment instance atomically at revocation. Employee, role and role version alone are insufficient. Reject the stale request and preserve the replacement assignment. A currently authorized revoke targeting the replacement succeeds. |
 | IAM-5-I01 | Repeat an identical request with the same idempotency key. | Same outcome, one effect, one operation ID. |
 | IAM-5-I02 | Reuse the key with different parameters. | Conflict. Original is unchanged. |
 | IAM-5-I03 | Two concurrent identical requests. | One effect. Both receive the same outcome. |

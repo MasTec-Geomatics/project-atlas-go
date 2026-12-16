@@ -1,4 +1,4 @@
-import { Group, Loader, Stack } from "@mantine/core";
+import { Alert, Button, Group, Loader, Stack } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ComponentType, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
@@ -47,6 +47,7 @@ export function AdminSession({
 }
 
 function SignedInSession({ children, session }: { children: ReactNode; session: SignedIn }) {
+  const [denied, setDenied] = useState(false);
   const [queryClient] = useState(() => new QueryClient());
   // A provider can refresh its token callback without replacing the session.
   const token = useRef(session.getToken);
@@ -54,19 +55,32 @@ function SignedInSession({ children, session }: { children: ReactNode; session: 
     token.current = session.getToken;
   }, [session.getToken]);
   useLayoutEffect(() => {
-    const clear = setSessionTokenProvider(() => token.current());
+    if (denied) return;
+    const clear = setSessionTokenProvider(
+      () => token.current(),
+      () => setDenied(true),
+    );
     return () => {
       clear();
       queryClient.clear();
     };
-  }, [queryClient]);
+  }, [denied, queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>
       <Group justify="flex-end" p="sm">
         {session.accountMenu}
       </Group>
-      {children}
+      {denied ? (
+        <Alert title="Reference access denied" color="red">
+          <Stack align="start">
+            Sign in again or check your permissions before retrying.
+            <Button onClick={() => setDenied(false)}>Retry access</Button>
+          </Stack>
+        </Alert>
+      ) : (
+        children
+      )}
     </QueryClientProvider>
   );
 }

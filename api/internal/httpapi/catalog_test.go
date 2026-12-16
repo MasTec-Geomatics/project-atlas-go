@@ -138,7 +138,8 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		}
 		return token
 	}
-	auth := identity.NewAuthorizer(verifier, atlas)
+	policy := readerPool(t, atlas)
+	auth := identity.NewAuthorizer(verifier, policy)
 	checks, err := monitor.New(reference)
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +160,10 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		Checks:  checks,
 	}, instrument)
 	viewer := "Bearer " + token("viewer")
-	checkIdentityBoundary(t, atlas, catalogFixture{reader: registrydb.New(reference), handler: handler, viewer: viewer}, issuer)
+	t.Run("permission matrix", func(t *testing.T) {
+		checkReferenceMatrix(t, atlas, auth, "Bearer "+token("matrix"))
+	})
+	checkIdentityBoundary(t, atlas, catalogFixture{policy: policy, reader: registrydb.New(reference), handler: handler, viewer: viewer}, issuer)
 	for _, actor := range []string{"unlinked", "inactive", "retired"} {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/reference/layers", nil).WithContext(ctx)
 		req.Header.Set("Authorization", "Bearer "+token(actor))
@@ -203,7 +207,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 			}
 		}
 	}
-	if _, err := auth.Check(ctx, viewer, identity.OperateLoads); err != identity.ErrForbidden {
+	if _, err := auth.Check(ctx, viewer, identity.SubmitLoads); err != identity.ErrForbidden {
 		t.Fatalf("viewer acquired mutation privileges: %v", err)
 	}
 
@@ -245,7 +249,21 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	if err := json.Unmarshal(rejected.Body.Bytes(), &problems); err != nil || len(problems.Detail) != 1 || !strings.HasPrefix(problems.Detail[0], "Invalid load at position 3.") {
 		t.Fatalf("expected only the invalid entry before conflict checks: %s", rejected.Body)
 	}
+	checkRevokedValidation := func(t *testing.T) {
+		q := revokeDuringValidation{LoadQueries: executiondb.New(reference), revoke: func() { revokeOperator(t, atlas) }}
+		h := New("test", nil, CatalogAccess{Authorizer: auth, Loads: LoadAccess{Queries: q, Queue: queue}})
+		req := httptest.NewRequest(http.MethodPost, loadsPath, strings.NewReader(batch)).WithContext(t.Context())
+		req.Header.Set("Authorization", operator)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		restoreOperator(t, atlas)
+		if w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "boundaries.counties") {
+			t.Errorf("revoked during validation: %d %s", w.Code, w.Body)
+		}
+	}
+	t.Run("revoke during valid load validation", checkRevokedValidation)
 	started := request(http.MethodPost, "/api/v1/reference/loads", operator, batch, 202)
+	t.Run("revoke during busy load validation", checkRevokedValidation)
 	assertActor(t, atlas, reference, "operator", "SELECT requested_by FROM atlas_etl.executions")
 	if body := strings.TrimSpace(started.Body.String()); body != `{"loads":[{"federal_only":false,"layer":"boundaries.counties","state":"TX"}]}` {
 		t.Fatalf("unexpected submitted batch: %s", body)
@@ -275,6 +293,10 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	}
 	payload := `{"layer":"soils.fixture","state":"TX","download_url":"https://data.example.org/inventory","access_type":"file","format":"GPKG","license":"fixture","is_enabled":false}`
 	request(http.MethodPost, "/api/v1/reference/sources", operator, payload, 403)
+	t.Run("denial during request body", func(t *testing.T) {
+		checkWriteRevocation(t, atlas, handler, maintainer, http.MethodPost, loadsPath, `[{"layer":"missing.layer","state":"TX"}]`)
+		checkWriteRevocation(t, atlas, handler, maintainer, http.MethodPost, "/api/v1/reference/sources", payload)
+	})
 	added := request(http.MethodPost, "/api/v1/reference/sources", maintainer, payload, 201)
 	var created SourceRead
 	if err := json.Unmarshal(added.Body.Bytes(), &created); err != nil || created.RevisionId < 1 || created.Id == 301 ||
@@ -323,6 +345,14 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	}
 
 	checkStateCoverage("TX")
+	stalePatch := fmt.Sprintf(`{"revision_id":%d,"license":"fixture","is_enabled":false}`, created.RevisionId)
+	const missingPath = "/api/v1/reference/sources/9999999"
+	for _, path := range []string{sourcePath, missingPath} {
+		t.Run("revoke before PATCH lookup "+path, func(t *testing.T) {
+			checkWriteRevocation(t, atlas, handler, maintainer, http.MethodPatch, path, stalePatch)
+		})
+	}
+	request(http.MethodPatch, missingPath, maintainer, stalePatch, 404)
 	request(http.MethodPatch, sourcePath, maintainer,
 		fmt.Sprintf(`{"revision_id":%d,"license":"fixture","is_enabled":false}`, created.RevisionId), 409)
 	list := request(http.MethodGet, "/api/v1/reference/sources", viewer, "", 200)
@@ -378,8 +408,28 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	if err != nil || queued.Total != 1 || queued.Status != "queued" {
 		t.Fatalf("incorrect pinned total: %+v %v", queued, err)
 	}
+	stream := server{catalog: CatalogAccess{Authorizer: auth, Checks: checks}}
+	t.Run("inspection deadline", func(t *testing.T) {
+		actor, err := auth.Check(t.Context(), maintainer, identity.InspectSources)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expired, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+		defer cancel()
+		req := httptest.NewRequest(http.MethodPost, checkPath, nil).WithContext(t.Context())
+		w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		if stream.streamInspection(expired, w, req, 0, actor) || !strings.Contains(w.Body.String(), "timed out") {
+			t.Fatalf("missing final timeout event: %s", w.Body)
+		}
+	})
+	streamRequest := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
+	streamRequest.Header.Set("Authorization", operator)
+	streamActor, err := auth.Check(ctx, operator, identity.CheckSources)
+	if err != nil {
+		t.Fatal(err)
+	}
 	waiting := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
-	streamChecks(waiting, httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx), checks, batchID, time.Millisecond)
+	stream.streamChecks(waiting, streamRequest, streamActor, batchID, time.Millisecond)
 	if !strings.Contains(waiting.Body.String(), "queued") {
 		t.Fatalf("no queued notice: %s", waiting.Body)
 	}
@@ -387,10 +437,14 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		t.Fatal("queued notification needs its own write deadline")
 	}
 	blocked := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder(), rejectDeadline: true}
-	streamChecks(blocked, httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx), checks, batchID, time.Millisecond)
+	stream.streamChecks(blocked, streamRequest, streamActor, batchID, time.Millisecond)
 	if blocked.Body.Len() != 0 {
 		t.Fatal("attempted an unbounded stream write")
 	}
+	// IAM-4-R03. Revoke after enqueue and before the worker even starts.
+	request(http.MethodPost, loadsPath, operator, `[{"layer":"boundaries.counties","state":"OK"}]`, 202)
+	revokeOperator(t, atlas)
+	request(http.MethodPost, loadsPath, operator, batch, 403)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	permit := func(int64, time.Duration) acquisition.Permit {
 		return func(context.Context) (func(time.Duration) error, error) {
@@ -436,6 +490,9 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	t.Run("service authority survives revocation", func(t *testing.T) {
+		checkQueuedLoad(t, atlas, reference)
+	})
 	catalogCounts := func() [3]int64 {
 		t.Helper()
 		var counts [3]int64
@@ -454,6 +511,9 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("inspection kept running after failed stream write")
 	}
+	t.Run("live stream authorization", func(t *testing.T) {
+		checkStreamRevocation(t, atlas, checks, issuer, draft)
+	})
 	checked := request(http.MethodPost, checkPath, maintainer, draft, 200)
 	if checked.Header().Get("Content-Type") != "application/x-ndjson" || !strings.Contains(checked.Body.String(), `"fields":["name"]`) {
 		t.Fatalf("unexpected draft inspection %s", checked.Body)
