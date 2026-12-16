@@ -1,4 +1,15 @@
-import { Alert, Button, Drawer, Group, Stack, Table, Text, Textarea } from "@mantine/core";
+import {
+  Alert,
+  Anchor,
+  Button,
+  Checkbox,
+  Drawer,
+  Group,
+  Stack,
+  Table,
+  Text,
+  Textarea,
+} from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
@@ -55,6 +66,7 @@ function download(name: string, entries: SourceCreate[]) {
 
 export function SourceTransfer({ rows }: { rows: SourceRead[] }) {
   const [open, setOpen] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
   return (
     <>
       <Button
@@ -72,12 +84,26 @@ export function SourceTransfer({ rows }: { rows: SourceRead[] }) {
       <Button variant="white" onClick={() => setOpen(true)}>
         Import sources
       </Button>
-      {open && <ImportSources close={() => setOpen(false)} />}
+      {open && (
+        <ImportSources
+          uncertain={uncertain}
+          setUncertain={setUncertain}
+          close={() => setOpen(false)}
+        />
+      )}
     </>
   );
 }
 
-function ImportSources({ close }: { close: () => void }) {
+function ImportSources({
+  close,
+  uncertain,
+  setUncertain,
+}: {
+  close: () => void;
+  uncertain: boolean;
+  setUncertain: (value: boolean) => void;
+}) {
   const query = useQueryClient();
   const mutation = useReferenceImportSources();
   const [draft, setDraft] = useState("");
@@ -85,7 +111,9 @@ function ImportSources({ close }: { close: () => void }) {
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<{ sources: SourceCreate[]; results: string[] }>();
   const [success, setSuccess] = useState("");
-  const pending = reading || mutation.isPending;
+  const [reviewed, setReviewed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const pending = reading || refreshing || mutation.isPending;
 
   function edit(value: string) {
     setPreview(undefined);
@@ -134,6 +162,7 @@ function ImportSources({ close }: { close: () => void }) {
   async function submit(sources: SourceCreate[], apply: boolean) {
     setError("");
     setPreview(undefined);
+    setReviewed(false);
     const data = { sources, apply };
     if (new Blob([JSON.stringify(data)]).size > maxBytes) {
       setError("Split the catalog into smaller batches under 4 MiB.");
@@ -145,6 +174,7 @@ function ImportSources({ close }: { close: () => void }) {
         throw new Error();
       const { results, applied } = response.data;
       if (applied) {
+        setUncertain(false);
         void refreshSources(query);
         const added = results.filter((status) => status === "new").length;
         setSuccess(
@@ -155,14 +185,28 @@ function ImportSources({ close }: { close: () => void }) {
           setError(
             "The catalog changed. Nothing saved. Preview again to review the latest results.",
           );
-        else setPreview({ sources, results });
+        else {
+          if (uncertain || results.includes("unchanged")) {
+            setRefreshing(true);
+            try {
+              await refreshSources(query, true);
+            } catch {
+              setError("Could not refresh the catalog. Preview again before confirming.");
+              return;
+            } finally {
+              setRefreshing(false);
+            }
+          }
+          setPreview({ sources, results });
+        }
       }
     } catch (err) {
+      if (apply && !(err instanceof ApiError && err.status === 403)) setUncertain(true);
       setError(
         err instanceof ApiError && err.status === 403
           ? "Source maintainer permission is required."
           : apply
-            ? "Could not confirm the import. Preview again to check for saved rows."
+            ? "Could not confirm the import. Preview again before retrying."
             : "Preview failed. Check the source definitions and try again.",
       );
     }
@@ -229,6 +273,16 @@ function ImportSources({ close }: { close: () => void }) {
             onChange={(event) => edit(event.currentTarget.value)}
           />
           {error && <Alert color="red">{error}</Alert>}
+          {uncertain && (
+            <Alert color="orange">
+              Preview shows the current catalog and cannot prove whether the previous import
+              succeeded. Compare your submission with{" "}
+              <Anchor href="/admin/reference/sources" target="_blank" rel="noopener noreferrer">
+                Reference Sources (opens in a new tab)
+              </Anchor>{" "}
+              before retrying. If unsure, stop and investigate.
+            </Alert>
+          )}
           <Button disabled={!draft || pending} loading={pending} onClick={validate}>
             Preview import
           </Button>
@@ -240,11 +294,20 @@ function ImportSources({ close }: { close: () => void }) {
               </Text>
               {blocked && (
                 <Alert color="orange">
-                  Nothing saved. Correct or remove invalid and conflicting rows, then preview again.
+                  Import blocked. Correct or remove invalid and conflicting rows, then preview
+                  again.
                 </Alert>
+              )}
+              {count > 0 && !blocked && uncertain && (
+                <Checkbox
+                  label="I reviewed the current catalog and verified the new rows are still needed."
+                  checked={reviewed}
+                  onChange={(event) => setReviewed(event.currentTarget.checked)}
+                />
               )}
               {count > 0 && !blocked && (
                 <Button
+                  disabled={uncertain && !reviewed}
                   onClick={() =>
                     void submit(
                       preview.sources.filter((_, i) => preview.results[i] === "new"),

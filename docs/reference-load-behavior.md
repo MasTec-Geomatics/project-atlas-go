@@ -29,8 +29,10 @@ Open **Reference Loaders → Sources** at `/admin/reference/sources`. Source mai
 1. Choose **Import sources**. Use the built-in template, paste a JSON array or upload a JSON file. Replace the sample URL with a credential-free HTTPS URL on a registered provider host. Check the state, enabled and heavy settings. The template starts disabled.
 2. Choose **Preview import**. This checks configuration and provider registration without downloading data or saving sources. Use **Check Link** in the source editor for provider inspection.
 3. Correct the JSON in the drawer or remove problematic rows. Preview again after edits. An invalid row or a conflict blocks the batch. Exact matches are skipped. Definitions with the same layer, state, URL, source layer and file but different settings conflict. Use the existing source editor for deliberate changes. Publication names must also avoid collisions with state views.
-4. Choose **Confirm import**. Atlas rechecks the new entries and saves them together under your signed-in identity. If confirmation is interrupted, preview again to see what was saved.
+4. Choose **Confirm import**. Atlas rechecks the new entries and saves them together under your signed-in identity.
 5. To download and publish data, return to **Reference Loaders**, select the desired layers and states, and choose **Load**.
+
+**If confirmation is interrupted**, preview again and reconcile the submitted definitions with the current catalog before retrying. Clear the state filter to see every source. Check for edits to existing entries, including changed URLs. A preview shows the catalog as it stands now. It cannot establish whether the interrupted request committed. If everything is present, close the drawer. Retry only entries you have verified are missing.
 
 **Export visible** downloads the editable definitions as JSON. Clear the state filter first for the full catalog. With a state selected, the export includes federal sources and that state's sources. IDs, revision history, provider policies and published datasets are excluded. The destination must already have matching registered providers.
 

@@ -185,6 +185,12 @@ it("exports only visible sources without database identifiers", async () => {
   await screen.findByText("wetlands");
   await user.click(screen.getByLabelText("Filter by state", { selector: "input" }));
   await user.click(await screen.findByText("Texas (TX)"));
+  expect(await exportVisible(user)).toEqual(
+    sources.filter(({ state }) => state !== "AK").map(({ id: _id, ...source }) => source),
+  );
+});
+
+async function exportVisible(user: ReturnType<typeof userEvent.setup>) {
   const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   const captured: Blob[] = [];
   class DownloadURL extends URL {
@@ -207,10 +213,64 @@ it("exports only visible sources without database identifiers", async () => {
       reader.onerror = () => reject(reader.error);
     });
     reader.readAsText(captured[0]);
-    expect(JSON.parse(await content)).toEqual(
-      sources.filter(({ state }) => state !== "AK").map(({ id: _id, ...source }) => source),
-    );
+    return JSON.parse(await content) as unknown;
   } finally {
     download.mockRestore();
   }
+}
+
+async function recoverImport(saved: boolean, refreshFails = false) {
+  let attempted = false;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method === "POST") {
+      if (typeof init.body !== "string") throw new Error("Expected JSON request");
+      if (JSON.parse(init.body).apply) {
+        attempted = true;
+        throw new TypeError("Confirmation interrupted");
+      }
+      return Response.json({ results: [attempted && saved ? "unchanged" : "new"], applied: false });
+    }
+    if (url.endsWith("/checks")) return Response.json({ updates: [], mode_history: [] });
+    if (url.endsWith("/sources") && attempted && refreshFails)
+      return new Response(null, { status: 503 });
+    if (url.endsWith("/sources") && attempted && saved)
+      return Response.json([{ ...definition, id: 4 }]);
+    return Response.json([]);
+  });
+  renderRoute("/admin/reference/sources");
+  const user = userEvent.setup();
+  await screen.findByText(/No reference sources are configured/);
+  await user.click(screen.getByRole("button", { name: "Import sources" }));
+  await user.click(await screen.findByLabelText("Source definitions"));
+  await user.paste(JSON.stringify([definition]));
+  const preview = screen.getByRole("button", { name: "Preview import" });
+  await user.click(preview);
+  await user.click(await screen.findByRole("button", { name: "Confirm import" }));
+  await screen.findByText(/Could not confirm the import/);
+  expect(screen.queryByRole("button", { name: "Confirm import" })).toBeNull();
+  await user.click(preview);
+  return user;
+}
+
+it("refreshes the catalog and visible export when a lost confirmation previews as unchanged", async () => {
+  const user = await recoverImport(true);
+  await screen.findByText("unchanged");
+  expect(screen.queryByRole("button", { name: "Confirm import" })).toBeNull();
+  await user.keyboard("{Escape}");
+  expect(screen.getByText(definition.layer)).toBeVisible();
+  expect(await exportVisible(user)).toEqual([definition]);
+});
+
+it("requires reconciliation before retrying an uncertain import", async () => {
+  const user = await recoverImport(false);
+  const confirm = await screen.findByRole("button", { name: "Confirm import" });
+  expect(confirm).toBeDisabled();
+  await user.click(screen.getByRole("checkbox", { name: /reviewed the current catalog/i }));
+  expect(confirm).toBeEnabled();
+});
+
+it("blocks a retry when the recovery preview cannot refresh the catalog", async () => {
+  await recoverImport(false, true);
+  expect(await screen.findByText(/Could not refresh the catalog/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Confirm import" })).toBeNull();
 });
