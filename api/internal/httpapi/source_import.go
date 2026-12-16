@@ -27,7 +27,7 @@ func (s server) ReferenceImportSources(w http.ResponseWriter, r *http.Request) {
 		sourceError(w, registry.ErrSourceConfiguration, 0)
 		return
 	}
-	results, err := store.ImportSources(r.Context(), actor.Subject, sources, apply)
+	results, err := store.ImportSources(r.Context(), actor.Actor(), sources, apply)
 	if err != nil {
 		sourceError(w, err, 0)
 		return

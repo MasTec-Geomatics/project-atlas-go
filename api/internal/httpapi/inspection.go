@@ -38,7 +38,7 @@ func (s server) ReferenceCheckSource(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
-	id, err := checks.SubmitInspection(ctx, actor.Subject, draft)
+	id, err := checks.SubmitInspection(ctx, actor.Actor(), draft)
 	if err != nil {
 		sourceError(w, err, 0)
 		return

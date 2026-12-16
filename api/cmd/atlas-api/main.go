@@ -53,12 +53,9 @@ func run() (result error) {
 	}
 	defer pools.Close()
 
-	var verifier *identity.Clerk
-	if key := os.Getenv("CLERK_JWT_KEY"); key != "" {
-		verifier, err = identity.NewClerk(os.Getenv("CLERK_ISSUER"), os.Getenv("ATLAS_WEB_ORIGIN"), []byte(key))
-		if err != nil {
-			return err
-		}
+	verifier, err := identity.ConfiguredVerifier()
+	if err != nil {
+		return err
 	}
 	queue, err := execution.New(pools.Reference)
 	if err != nil {

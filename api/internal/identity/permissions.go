@@ -2,9 +2,12 @@ package identity
 
 import (
 	"context"
+	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity/identitydb"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -18,11 +21,11 @@ const (
 )
 
 type Authorizer struct {
-	verifier *Clerk
+	verifier Verifier
 	queries  *identitydb.Queries
 }
 
-func NewAuthorizer(verifier *Clerk, atlas *pgxpool.Pool) Authorizer {
+func NewAuthorizer(verifier Verifier, atlas *pgxpool.Pool) Authorizer {
 	return Authorizer{verifier: verifier, queries: identitydb.New(atlas)}
 }
 
@@ -30,6 +33,9 @@ func (a Authorizer) Check(ctx context.Context, authorization string, permission 
 	parts := strings.Fields(authorization)
 	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
 		return Subject{}, ErrUnauthenticated
+	}
+	if a.verifier == nil {
+		return Subject{}, ErrUnavailable
 	}
 	subject, err := a.verifier.Verify(ctx, parts[1])
 	if err != nil {
@@ -47,14 +53,27 @@ func (a Authorizer) Check(ctx context.Context, authorization string, permission 
 	default:
 		return Subject{}, ErrForbidden
 	}
-	allowed, err := a.queries.HasReferenceRole(ctx, identitydb.HasReferenceRoleParams{
+	access, err := a.queries.ReferenceAccess(ctx, identitydb.ReferenceAccessParams{
 		Issuer: subject.Issuer, Subject: subject.Subject, Roles: roles,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Subject{}, ErrForbidden
+	}
 	if err != nil {
 		return Subject{}, ErrUnavailable
 	}
-	if !allowed {
+	if cutoff := access.AuthenticationCutoff; cutoff.Valid && (subject.AuthenticatedAt.IsZero() || subject.AuthenticatedAt.Before(cutoff.Time)) {
+		return Subject{}, ErrUnauthenticated
+	}
+	if access.Status != "active" || !access.Allowed {
 		return Subject{}, ErrForbidden
 	}
+	subject.EmployeeID = access.ID
 	return subject, nil
+}
+
+// Actor preserves the reference database's text fields across provider changes.
+// Historical subject-only strings remain untouched.
+func (s Subject) Actor() string {
+	return "employee:" + strconv.FormatInt(s.EmployeeID, 10)
 }

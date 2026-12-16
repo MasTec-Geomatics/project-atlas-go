@@ -36,7 +36,7 @@ func (s server) ReferenceCreateSource(w http.ResponseWriter, r *http.Request) {
 		sourceError(w, registry.ErrSourceConfiguration, 0)
 		return
 	}
-	created, err := access.Store.CreateCompatible(r.Context(), actor.Subject, legacySource(body))
+	created, err := access.Store.CreateCompatible(r.Context(), actor.Actor(), legacySource(body))
 	if err != nil {
 		sourceError(w, err, 0)
 		return
@@ -104,7 +104,7 @@ func (s server) ReferenceUpdateSource(w http.ResponseWriter, r *http.Request, id
 	if current.State == nil {
 		config.ClipToState = original.ClipToState
 	}
-	revision, err := access.Store.Revise(r.Context(), actor.Subject, row.ID, expected, updated.State, stateEnabled(updated.IsEnabled), config)
+	revision, err := access.Store.Revise(r.Context(), actor.Actor(), row.ID, expected, updated.State, stateEnabled(updated.IsEnabled), config)
 	if err != nil {
 		sourceError(w, err, id)
 		return

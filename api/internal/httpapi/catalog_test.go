@@ -107,7 +107,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	}
 	const issuer = "https://atlas-fixture.clerk.accounts.dev"
 	const origin = "https://atlas.example.org"
-	if _, err := atlas.Exec(ctx, "INSERT INTO atlas_auth.reference_roles (issuer, subject, role, granted_by) VALUES ($1, 'viewer', 'viewer', 'fixture'), ($1, 'operator', 'operator', 'fixture'), ($1, 'maintainer', 'maintainer', 'fixture')", issuer); err != nil {
+	if _, err := atlas.Exec(ctx, "INSERT INTO atlas_auth.reference_roles (issuer, subject, role, granted_by) VALUES ($1, 'cutoff', 'viewer', 'fixture'), ($1, 'unlinked', 'admin', 'fixture'), ($1, 'inactive', 'maintainer', 'fixture'), ($1, 'retired', 'viewer', 'fixture'), ($1, 'viewer', 'viewer', 'fixture'), ($1, 'operator', 'operator', 'fixture'), ($1, 'maintainer', 'maintainer', 'fixture')", issuer); err != nil {
 		t.Fatal(err)
 	}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -118,19 +118,21 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verifier, err := identity.NewClerk(issuer, origin, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: keyBytes}))
+	seedEmployees(t, atlas, issuer)
+	const audience = "atlas-api"
+	verifier, err := identity.NewClerk(issuer, origin, audience, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: keyBytes}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithType("JWT"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	token := func(actor string) string {
 		t.Helper()
 		token, err := jwt.Signed(signer).Claims(jwt.Claims{
-			Issuer: issuer, Subject: actor, Expiry: jwt.NewNumericDate(time.Now().Add(time.Minute)),
-		}).Claims(map[string]any{"azp": origin, "sid": "fixture"}).Serialize()
+			Issuer: issuer, Subject: actor, Audience: jwt.Audience{audience}, Expiry: jwt.NewNumericDate(time.Now().Add(10 * time.Minute)),
+		}).Claims(map[string]any{"azp": origin, "sid": "fixture", "role": "admin"}).Serialize()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,6 +159,16 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		Checks:  checks,
 	}, instrument)
 	viewer := "Bearer " + token("viewer")
+	checkIdentityBoundary(t, atlas, catalogFixture{reader: registrydb.New(reference), handler: handler, viewer: viewer}, issuer)
+	for _, actor := range []string{"unlinked", "inactive", "retired"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/reference/layers", nil).WithContext(ctx)
+		req.Header.Set("Authorization", "Bearer "+token(actor))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("legacy grant alone authorized %s: %d", actor, rec.Code)
+		}
+	}
 	for _, tc := range []struct {
 		path, auth string
 		code       int
@@ -211,6 +223,10 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		}
 		return response
 	}
+	var createdIdentities int
+	if err := atlas.QueryRow(ctx, "SELECT count(*) FROM atlas_auth.external_identities WHERE subject IN ('outside','unlinked')").Scan(&createdIdentities); err != nil || createdIdentities != 0 {
+		t.Fatalf("sign-in created %d links: %v", createdIdentities, err)
+	}
 	request(http.MethodPost, "/api/v1/reference/loads/bad/cancel", viewer, "", 400)
 	request(http.MethodPatch, "/api/v1/reference/sources/bad", viewer, "", 400)
 	operator := "Bearer " + token("operator")
@@ -230,6 +246,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		t.Fatalf("expected only the invalid entry before conflict checks: %s", rejected.Body)
 	}
 	started := request(http.MethodPost, "/api/v1/reference/loads", operator, batch, 202)
+	assertActor(t, atlas, reference, "operator", "SELECT requested_by FROM atlas_etl.executions")
 	if body := strings.TrimSpace(started.Body.String()); body != `{"loads":[{"federal_only":false,"layer":"boundaries.counties","state":"TX"}]}` {
 		t.Fatalf("unexpected submitted batch: %s", body)
 	}
@@ -264,6 +281,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		created.IsEnabled || created.License == nil || *created.License != "fixture" {
 		t.Fatalf("unexpected inserted source: %s %v", added.Body, err)
 	}
+	assertActor(t, atlas, reference, "maintainer", "SELECT revision_author FROM atlas_etl.source_revisions ORDER BY id DESC LIMIT 1")
 	checkStateCoverage := func(want string) {
 		t.Helper()
 		reply := request(http.MethodGet, "/api/v1/reference/layers", viewer, "", 200)
