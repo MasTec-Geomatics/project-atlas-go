@@ -65,11 +65,16 @@ function parseBody(text: string): unknown {
 
 type TokenProvider = () => Promise<string | null>;
 
-let activeSession: { getToken: TokenProvider; controller: AbortController } | undefined;
+let activeSession:
+  | { getToken: TokenProvider; controller: AbortController; onDenied?: () => void }
+  | undefined;
 
-export function setSessionTokenProvider(getToken: TokenProvider): () => void {
+export function setSessionTokenProvider(
+  getToken: TokenProvider,
+  onDenied?: () => void,
+): () => void {
   activeSession?.controller.abort();
-  const session = { getToken, controller: new AbortController() };
+  const session = { getToken, onDenied, controller: new AbortController() };
   activeSession = session;
   return () => {
     if (activeSession === session) activeSession = undefined;
@@ -100,7 +105,15 @@ export async function atlasFetch(url: string, options: RequestInit): Promise<Res
   }
 
   // Use the checked destination even if the document base changed during token lookup.
-  return fetch(target.href, { ...options, signal, headers, redirect: "error" });
+  const response = await fetch(target.href, { ...options, signal, headers, redirect: "error" });
+  if (
+    session &&
+    session === activeSession &&
+    (response.status === 401 || response.status === 403)
+  ) {
+    session.onDenied?.();
+  }
+  return response;
 }
 
 /**
