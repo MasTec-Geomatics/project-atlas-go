@@ -15,15 +15,16 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/provision/provisiondb"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
-	Bootstrap = "bootstrap"
-	Link      = "link"
-	Migrate   = "migrate"
+	Bootstrap     = "bootstrap"
+	Adopt         = "adopt"
+	RecoveryAdmin = "recovery_admin"
+	Link          = "link"
+	Migrate       = "migrate"
 )
 
 var (
@@ -34,6 +35,7 @@ var (
 // Request identifies a reviewed mapping. Approval references the host operator's
 // out-of-band owner authorization. Only the verifier can supply Approver.
 type Request struct {
+	SeedRole        string           `json:"seed_role"`
 	Action          string           `json:"action"`
 	Issuer          string           `json:"issuer"`
 	Subject         string           `json:"subject"`
@@ -56,7 +58,7 @@ func Fresh(s identity.Subject, now time.Time) bool {
 
 func (r Request) freshProofs(verified identity.Subject) bool {
 	now := time.Now()
-	return Fresh(verified, now) && (r.Action == Bootstrap || Fresh(r.Approver, now))
+	return Fresh(verified, now) && (r.Action == Bootstrap || r.Action == Adopt || Fresh(r.Approver, now))
 }
 
 // Apply requires independently verified, fresh proof of the designated identity.
@@ -88,24 +90,13 @@ func Apply(ctx context.Context, db *pgxpool.Pool, req Request, verified identity
 		return 0, rejection
 	}
 	if err := tx.Commit(ctx); err != nil {
-		if commitRejected(err) {
+		if database.CommitRejected(err) {
 			return 0, req.reject(ctx, db, "commit", err)
 		}
 		// A lost reply may leave a committed grant and success audit.
 		return 0, failure("commit; reconcile before retry", err)
 	}
 	return id, nil
-}
-
-// Only classify a known unsent COMMIT, explicit rollback or definitive
-// server rejection as failed. A timeout alone says nothing about delivery.
-func commitRejected(err error) bool {
-	if pgconn.SafeToRetry(err) || errors.Is(err, pgx.ErrTxCommitRollback) {
-		return true
-	}
-	var pg *pgconn.PgError
-	return errors.As(err, &pg) && pg.SeverityUnlocalized == "ERROR" &&
-		(strings.HasPrefix(pg.Code, "23") || pg.Code == "40001" || pg.Code == "40P01")
 }
 
 func failure(step string, err error) error {
@@ -117,7 +108,7 @@ func (r Request) reject(ctx context.Context, db *pgxpool.Pool, step string, caus
 	audit, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	decision := provisiondb.RecordDecisionParams{Action: "provision", Outcome: "denied", Reason: "invalid_request", Target: "unresolved"}
-	if r.Action == Bootstrap || r.Action == Link || r.Action == Migrate {
+	if r.Action == Bootstrap || r.Action == Adopt || r.Action == RecoveryAdmin || r.Action == Link || r.Action == Migrate {
 		decision.Action = r.Action
 	}
 	if r.UserID > 0 {
@@ -151,26 +142,29 @@ func (r Request) apply(ctx context.Context, q *provisiondb.Queries, verified ide
 	if err := q.StartCorrelation(ctx); err != nil {
 		return 0, err
 	}
-	sealed, err := q.BootstrapSealed(ctx)
+	state, err := q.PolicyState(ctx)
 	if err != nil {
 		return 0, err
 	}
-	if r.Action == Bootstrap {
-		if sealed || r.ApproverID != 0 {
-			return 0, ErrDenied
-		}
-	} else {
-		if !sealed || (r.Action != Link && r.Action != Migrate) {
+	grants, err := q.PairGrants(ctx, provisiondb.PairGrantsParams{Issuer: r.Issuer, Subject: r.Subject})
+	if err != nil {
+		return 0, err
+	}
+	if r.Action != Link && r.SeedRole != "" || r.Action != Migrate && (r.PreviousIssuer != "" || r.PreviousSubject != "") {
+		return 0, ErrDenied
+	}
+	switch r.Action {
+	case Bootstrap, Adopt:
+		return r.activate(ctx, q, verified.AuthenticatedAt, state, grants)
+	case Link, Migrate, RecoveryAdmin:
+		if !state.Sealed || !state.Activated {
 			return 0, ErrDenied
 		}
 		if err := r.checkApprover(ctx, q); err != nil {
 			return 0, err
 		}
-	}
-
-	grants, err := q.PairGrants(ctx, provisiondb.PairGrantsParams{Issuer: r.Issuer, Subject: r.Subject})
-	if err != nil {
-		return 0, err
+	default:
+		return 0, ErrDenied
 	}
 	if r.Action == Migrate {
 		if grants.Assigned || r.UserID <= 0 || r.PreviousIssuer == "" || r.PreviousSubject == "" {
@@ -178,19 +172,84 @@ func (r Request) apply(ctx context.Context, q *provisiondb.Queries, verified ide
 		}
 		return r.move(ctx, q, verified.AuthenticatedAt)
 	}
-	if r.PreviousIssuer != "" || r.PreviousSubject != "" ||
-		(r.Action == Link && !grants.Assigned) ||
-		(r.Action == Bootstrap && grants.AnyAdmin && !grants.Admin) {
+	if r.Action == RecoveryAdmin {
+		allowed, err := q.InitialRecovery(ctx)
+		if err != nil {
+			return 0, err
+		}
+		if !allowed.Bool || r.UserID != 0 {
+			return 0, ErrDenied
+		}
+		id, err := r.link(ctx, q, verified.AuthenticatedAt)
+		if err != nil {
+			return 0, err
+		}
+		return id, r.assign(ctx, q, id, 3)
+	}
+	if !grants.Assigned {
 		return 0, ErrDenied
 	}
 	id, err := r.link(ctx, q, verified.AuthenticatedAt)
-	if err != nil || r.Action == Link {
+	if err != nil || r.SeedRole == "" {
 		return id, err
 	}
-	if err := q.EnsureAdministrator(ctx, provisiondb.EnsureAdministratorParams{Issuer: r.Issuer, Subject: r.Subject}); err != nil {
+	// Seed identifiers are migration constants, never role-name checks.
+	switch {
+	case r.SeedRole == "standard":
+		return id, r.assign(ctx, q, id, 1)
+	case r.SeedRole == "maintainer" && grants.Maintainer:
+		return id, r.assign(ctx, q, id, 2)
+	case r.SeedRole == "admin" && grants.Admin:
+		return id, r.assign(ctx, q, id, 3)
+	default:
+		return 0, ErrDenied
+	}
+}
+
+// A sealed installation must adopt an already linked, active administrator.
+// Only fresh bootstrap can create an employee, a link or a seal here.
+func (r Request) activate(ctx context.Context, q *provisiondb.Queries, authenticated time.Time, state provisiondb.PolicyStateRow, grants provisiondb.PairGrantsRow) (int64, error) {
+	if state.Activated || state.Assigned || r.ApproverID != 0 || state.Sealed != (r.Action == Adopt) {
+		return 0, ErrDenied
+	}
+	if r.Action == Adopt {
+		if !grants.Admin || r.UserID <= 0 {
+			return 0, ErrDenied
+		}
+		user, err := q.LinkedUser(ctx, provisiondb.LinkedUserParams{Issuer: r.Issuer, Subject: r.Subject})
+		if err != nil {
+			return 0, lookupError(err)
+		}
+		if user.ID != r.UserID {
+			return 0, ErrDenied
+		}
+	} else if grants.AnyAdmin && !grants.Admin {
+		return 0, ErrDenied
+	}
+	id, err := r.link(ctx, q, authenticated)
+	if err != nil {
 		return 0, err
 	}
-	return id, q.SealBootstrap(ctx, id)
+	if err := r.assign(ctx, q, id, 3); err != nil {
+		return 0, err
+	}
+	if !state.Sealed {
+		if err := q.SealBootstrap(ctx, id); err != nil {
+			return 0, err
+		}
+	}
+	return id, q.ActivatePolicy(ctx)
+}
+
+func (r Request) assign(ctx context.Context, q *provisiondb.Queries, id, roleID int64) error {
+	ok, err := q.CanSeed(ctx, provisiondb.CanSeedParams{UserID: id, RoleID: roleID, ApproverID: r.ApproverID})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrDenied
+	}
+	return q.AssignSeed(ctx, provisiondb.AssignSeedParams{UserID: id, RoleID: roleID})
 }
 
 func (r Request) checkApprover(ctx context.Context, q *provisiondb.Queries) error {
@@ -206,11 +265,11 @@ func (r Request) checkApprover(ctx context.Context, q *provisiondb.Queries) erro
 	if user.ID != r.ApproverID || !user.Active.Bool || !current(a.AuthenticatedAt, user.AuthenticationCutoff) {
 		return ErrDenied
 	}
-	roles, err := q.PairGrants(ctx, provisiondb.PairGrantsParams{Issuer: a.Issuer, Subject: a.Subject})
+	admin, err := q.FullAdministrator(ctx, user.ID)
 	if err != nil {
 		return err
 	}
-	if !roles.Admin {
+	if !admin {
 		return ErrDenied
 	}
 	return nil
@@ -233,7 +292,7 @@ func (r Request) link(ctx context.Context, q *provisiondb.Queries, authenticated
 	pair := provisiondb.LinkedUserParams{Issuer: r.Issuer, Subject: r.Subject}
 	user, err := q.LinkedUser(ctx, pair)
 	if err == nil {
-		if r.Action == Migrate {
+		if r.Action == Migrate || r.Action == RecoveryAdmin {
 			return 0, ErrDenied
 		}
 		matches := r.UserID == user.ID || (r.UserID == 0 && user.Name == r.Name && user.Email == r.Email)
@@ -274,15 +333,6 @@ func (r Request) move(ctx context.Context, q *provisiondb.Queries, authenticated
 	if err != nil {
 		return 0, err
 	}
-	copied, err := q.CopyGrants(ctx, provisiondb.CopyGrantsParams{
-		OldIssuer: r.PreviousIssuer, OldSubject: r.PreviousSubject, NewIssuer: r.Issuer, NewSubject: r.Subject,
-	})
-	if err != nil {
-		return 0, err
-	}
-	if copied == 0 {
-		return 0, ErrDenied
-	}
 	// Check the replacement is resolvable before retiring the old pair.
 	replacement, err := q.LinkedUser(ctx, provisiondb.LinkedUserParams{Issuer: r.Issuer, Subject: r.Subject})
 	if err != nil {
@@ -298,5 +348,6 @@ func (r Request) move(ctx context.Context, q *provisiondb.Queries, authenticated
 	if retired != 1 {
 		return 0, ErrDenied
 	}
-	return id, q.AdvanceCutoff(ctx, id)
+	// The retirement trigger advances the employee cutoff in this transaction.
+	return id, nil
 }
