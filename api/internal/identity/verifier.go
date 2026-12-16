@@ -8,7 +8,7 @@ import (
 
 var (
 	ErrUnauthenticated = errors.New("a valid session is required")
-	ErrForbidden       = errors.New("the session lacks the required Atlas role")
+	ErrForbidden       = errors.New("the session lacks the required Atlas permission")
 	ErrUnavailable     = errors.New("authorization is unavailable")
 )
 

@@ -22,7 +22,7 @@ type SourceAccess struct {
 }
 
 func (s server) ReferenceCreateSource(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.authorize(w, r, identity.MaintainSources)
+	actor, ok := s.authorize(w, r, identity.EditSources)
 	if !ok {
 		return
 	}
@@ -36,6 +36,9 @@ func (s server) ReferenceCreateSource(w http.ResponseWriter, r *http.Request) {
 		sourceError(w, registry.ErrSourceConfiguration, 0)
 		return
 	}
+	if !s.reauthorize(w, r, actor, identity.EditSources) {
+		return
+	}
 	created, err := access.Store.CreateCompatible(r.Context(), actor.Actor(), legacySource(body))
 	if err != nil {
 		sourceError(w, err, 0)
@@ -45,7 +48,7 @@ func (s server) ReferenceCreateSource(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s server) ReferenceUpdateSource(w http.ResponseWriter, r *http.Request, id int64) {
-	actor, ok := s.authorize(w, r, identity.MaintainSources)
+	actor, ok := s.authorize(w, r, identity.EditSources)
 	if !ok {
 		return
 	}
@@ -103,6 +106,9 @@ func (s server) ReferenceUpdateSource(w http.ResponseWriter, r *http.Request, id
 	// so editing metadata cannot invalidate a legacy retrieval fingerprint.
 	if current.State == nil {
 		config.ClipToState = original.ClipToState
+	}
+	if !s.reauthorize(w, r, actor, identity.EditSources) {
+		return
 	}
 	revision, err := access.Store.Revise(r.Context(), actor.Actor(), row.ID, expected, updated.State, stateEnabled(updated.IsEnabled), config)
 	if err != nil {

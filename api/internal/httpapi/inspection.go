@@ -12,7 +12,7 @@ import (
 )
 
 func (s server) ReferenceCheckSource(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.authorize(w, r, identity.MaintainSources)
+	actor, ok := s.authorize(w, r, identity.InspectSources)
 	if !ok {
 		return
 	}
@@ -38,12 +38,15 @@ func (s server) ReferenceCheckSource(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
+	if !s.reauthorize(w, r, actor, identity.InspectSources) {
+		return
+	}
 	id, err := checks.SubmitInspection(ctx, actor.Actor(), draft)
 	if err != nil {
 		sourceError(w, err, 0)
 		return
 	}
-	if !streamInspection(ctx, checks, id, streamSender(w, time.Minute)) {
+	if !streamInspection(ctx, checks, id, s.streamSender(w, r.WithContext(ctx), actor, identity.InspectSources, time.Minute)) {
 		// Draft checks have no consumer after disconnect, unlike durable update batches.
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer stop()

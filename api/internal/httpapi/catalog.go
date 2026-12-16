@@ -130,20 +130,46 @@ func optional(value string) *string {
 
 func (s server) authorize(w http.ResponseWriter, r *http.Request, permission identity.Permission) (identity.Subject, bool) {
 	if s.catalog.Authorizer == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Reference authorization unavailable"})
+		writeAuthorizationError(w, identity.ErrUnavailable)
 		return identity.Subject{}, false
 	}
 	subject, err := s.catalog.Authorizer.Check(r.Context(), r.Header.Get("Authorization"), permission)
+	if err != nil {
+		writeAuthorizationError(w, err)
+		return identity.Subject{}, false
+	}
+	return subject, true
+}
+
+// The reference store commits independently. Repeat the live check after
+// reading the body and validating the command, just before admitting it.
+func (s server) reauthorize(w http.ResponseWriter, r *http.Request, actor identity.Subject, permission identity.Permission) bool {
+	if err := s.verifyActor(r, actor, permission); err != nil {
+		writeAuthorizationError(w, err)
+		return false
+	}
+	return true
+}
+
+func (s server) verifyActor(r *http.Request, actor identity.Subject, permission identity.Permission) error {
+	current, err := s.catalog.Authorizer.Check(r.Context(), r.Header.Get("Authorization"), permission)
+	if err != nil {
+		return err
+	}
+	if current.EmployeeID != actor.EmployeeID || current.Issuer != actor.Issuer || current.Subject != actor.Subject {
+		return identity.ErrForbidden
+	}
+	return nil
+}
+
+func writeAuthorizationError(w http.ResponseWriter, err error) {
 	switch {
-	case err == nil:
-		return subject, true
 	case errors.Is(err, identity.ErrUnauthenticated):
 		w.Header().Set("WWW-Authenticate", "Bearer")
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"detail": err.Error()})
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"detail": identity.ErrUnauthenticated.Error()})
 	case errors.Is(err, identity.ErrForbidden):
-		writeJSON(w, http.StatusForbidden, map[string]string{"detail": err.Error()})
+		writeJSON(w, http.StatusForbidden, map[string]string{"detail": identity.ErrForbidden.Error()})
 	default:
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Reference authorization unavailable"})
 	}
-	return identity.Subject{}, false
 }

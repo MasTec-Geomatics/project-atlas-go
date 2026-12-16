@@ -78,7 +78,7 @@ func int8Value(value pgtype.Int8) *int64 {
 }
 
 func (s server) ReferenceStartLoads(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.authorize(w, r, identity.OperateLoads)
+	actor, ok := s.authorize(w, r, identity.SubmitLoads)
 	if !ok {
 		return
 	}
@@ -106,6 +106,9 @@ func (s server) ReferenceStartLoads(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(problems) != 0 {
 		loadProblems(w, problems)
+		return
+	}
+	if !s.reauthorize(w, r, actor, identity.SubmitLoads) {
 		return
 	}
 	if _, err := loads.Queue.SubmitValidated(r.Context(), actor.Actor(), batch, validateLoadSource); err != nil {
@@ -296,7 +299,7 @@ func validateLoadSource(source execution.RevisionSnapshot) error {
 }
 
 func (s server) ReferenceCancelRunningLoad(w http.ResponseWriter, r *http.Request, id int64) {
-	if _, ok := s.authorize(w, r, identity.OperateLoads); !ok {
+	if _, ok := s.authorize(w, r, identity.CancelLoads); !ok {
 		return
 	}
 	if s.catalog.Loads.Queue == nil {

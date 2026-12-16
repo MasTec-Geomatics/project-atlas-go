@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
-	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor"
 )
 
 func (s server) ReferenceListSourceChecks(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +45,7 @@ func (s server) ReferenceListSourceChecks(w http.ResponseWriter, r *http.Request
 }
 
 func (s server) ReferenceRunSourceChecks(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.authorize(w, r, identity.OperateLoads)
+	actor, ok := s.authorize(w, r, identity.CheckSources)
 	if !ok {
 		return
 	}
@@ -60,13 +59,14 @@ func (s server) ReferenceRunSourceChecks(w http.ResponseWriter, r *http.Request)
 		sourceUnavailable(w)
 		return
 	}
-	streamChecks(w, r, s.catalog.Checks, id, time.Minute)
+	s.streamChecks(w, r, actor, id, time.Minute)
 }
 
 // A stalled stream releases the client without cancelling the durable batch.
-func streamChecks(w http.ResponseWriter, r *http.Request, checks *monitor.Checks, id int64, idle time.Duration) {
+func (s server) streamChecks(w http.ResponseWriter, r *http.Request, actor identity.Subject, id int64, idle time.Duration) {
 	ctx := r.Context()
-	send := streamSender(w, idle)
+	checks := s.catalog.Checks
+	send := s.streamSender(w, r, actor, identity.CheckSources, idle)
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	deadline := time.NewTimer(idle)
@@ -126,19 +126,32 @@ func streamChecks(w http.ResponseWriter, r *http.Request, checks *monitor.Checks
 	}
 }
 
-func streamSender(w http.ResponseWriter, idle time.Duration) func(any) bool {
+func (s server) streamSender(w http.ResponseWriter, r *http.Request, actor identity.Subject, permission identity.Permission, idle time.Duration) func(any) bool {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
 	controller := http.NewResponseController(w)
 	encoder := json.NewEncoder(w)
+	started := false
 	return func(event any) bool {
+		// Every event needs a fresh decision even within a single poll.
+		// After the first flush the HTTP status and NDJSON frame are fixed.
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		err := s.verifyActor(r.WithContext(ctx), actor, permission)
+		cancel()
+		if err != nil {
+			if !started {
+				writeAuthorizationError(w, err)
+			}
+			return false
+		}
 		if err := controller.SetWriteDeadline(time.Now().Add(idle)); err != nil {
 			return false
 		}
 		if encoder.Encode(event) != nil || controller.Flush() != nil {
 			return false
 		}
+		started = true
 		return controller.SetWriteDeadline(time.Time{}) == nil
 	}
 }

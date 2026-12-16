@@ -13,7 +13,7 @@ import (
 )
 
 func (s server) ReferenceImportSources(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.authorize(w, r, identity.MaintainSources)
+	actor, ok := s.authorize(w, r, identity.ImportSources)
 	if !ok {
 		return
 	}
@@ -25,6 +25,9 @@ func (s server) ReferenceImportSources(w http.ResponseWriter, r *http.Request) {
 	sources, apply, err := decodeImport(w, r)
 	if err != nil {
 		sourceError(w, registry.ErrSourceConfiguration, 0)
+		return
+	}
+	if !s.reauthorize(w, r, actor, identity.ImportSources) {
 		return
 	}
 	results, err := store.ImportSources(r.Context(), actor.Actor(), sources, apply)

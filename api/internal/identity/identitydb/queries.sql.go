@@ -11,12 +11,27 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const denyPermission = `-- name: DenyPermission :exec
+SELECT audit.deny_permission($1::bigint, $2::text, $3::text)
+`
+
+type DenyPermissionParams struct {
+	Employee   int64
+	Capability string
+	Reason     string
+}
+
+func (q *Queries) DenyPermission(ctx context.Context, arg DenyPermissionParams) error {
+	_, err := q.db.Exec(ctx, denyPermission, arg.Employee, arg.Capability, arg.Reason)
+	return err
+}
+
 const referenceAccess = `-- name: ReferenceAccess :one
 SELECT u.id, u.authentication_cutoff, u.status,
        EXISTS (
-           SELECT FROM atlas_auth.reference_roles r
-           WHERE r.issuer = i.issuer AND r.subject = i.subject
-             AND r.role = ANY($1::text[])
+           SELECT FROM atlas_auth.effective_permissions p
+           WHERE p.user_id = u.id AND p.permission = $1::text
+             AND EXISTS (SELECT FROM atlas_auth.policy_activation)
        ) AS allowed
 FROM atlas_auth.external_identities i
 JOIN atlas_auth.users u ON u.id = i.user_id
@@ -25,9 +40,9 @@ WHERE i.issuer = $2 AND i.subject = $3
 `
 
 type ReferenceAccessParams struct {
-	Roles   []string
-	Issuer  string
-	Subject string
+	Permission string
+	Issuer     string
+	Subject    string
 }
 
 type ReferenceAccessRow struct {
@@ -37,9 +52,9 @@ type ReferenceAccessRow struct {
 	Allowed              bool
 }
 
-// Keep link, employee and legacy grant decisions on a single snapshot.
+// The activation, binding, employee state and permission use one snapshot.
 func (q *Queries) ReferenceAccess(ctx context.Context, arg ReferenceAccessParams) (ReferenceAccessRow, error) {
-	row := q.db.QueryRow(ctx, referenceAccess, arg.Roles, arg.Issuer, arg.Subject)
+	row := q.db.QueryRow(ctx, referenceAccess, arg.Permission, arg.Issuer, arg.Subject)
 	var i ReferenceAccessRow
 	err := row.Scan(
 		&i.ID,
