@@ -902,14 +902,10 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
+            "$ref": "#/components/schemas/IAMDecimal"
           },
           "version": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
+            "$ref": "#/components/schemas/IAMDecimal"
           },
           "name": {
             "type": "string"
@@ -941,14 +937,10 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
+            "$ref": "#/components/schemas/IAMDecimal"
           },
           "version": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
+            "$ref": "#/components/schemas/IAMDecimal"
           },
           "name": {
             "type": "string"
@@ -992,9 +984,7 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
+            "$ref": "#/components/schemas/IAMDecimal"
           },
           "issuer": {
             "type": "string"
@@ -1027,9 +1017,7 @@
             "type": "string"
           },
           "requested_by": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
+            "$ref": "#/components/schemas/IAMDecimal"
           },
           "expires_at": {
             "type": "string",
@@ -1052,14 +1040,10 @@
             "type": "string"
           },
           "role_id": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
+            "$ref": "#/components/schemas/IAMDecimal"
           },
           "version": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
+            "$ref": "#/components/schemas/IAMDecimal"
           },
           "name": {
             "type": "string"
@@ -1107,13 +1091,12 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
+            "$ref": "#/components/schemas/IAMDecimal"
           },
           "actor_id": {
-            "type": "integer",
-            "format": "int64"
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,18})$",
+            "description": "Decimal actor ID, or \"0\" for a service or unauthenticated actor."
           },
           "occurred_at": {
             "type": "string",
@@ -1174,15 +1157,11 @@
             ]
           },
           "user_id": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1,
+            "$ref": "#/components/schemas/IAMDecimal",
             "x-go-type-skip-optional-pointer": true
           },
           "version": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1,
+            "$ref": "#/components/schemas/IAMDecimal",
             "x-go-type-skip-optional-pointer": true
           },
           "name": {
@@ -1202,9 +1181,7 @@
             "x-go-type-skip-optional-pointer": true
           },
           "link_id": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1,
+            "$ref": "#/components/schemas/IAMDecimal",
             "x-go-type-skip-optional-pointer": true
           },
           "enrollment_id": {
@@ -1344,15 +1321,11 @@
             ]
           },
           "role_id": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1,
+            "$ref": "#/components/schemas/IAMDecimal",
             "x-go-type-skip-optional-pointer": true
           },
           "version": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1,
+            "$ref": "#/components/schemas/IAMDecimal",
             "x-go-type-skip-optional-pointer": true
           },
           "name": {
@@ -1367,9 +1340,7 @@
             "x-go-type-skip-optional-pointer": true
           },
           "user_id": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1,
+            "$ref": "#/components/schemas/IAMDecimal",
             "x-go-type-skip-optional-pointer": true
           },
           "assignment_id": {
@@ -1468,12 +1439,10 @@
         "type": "object",
         "properties": {
           "user_id": {
-            "type": "integer",
-            "format": "int64"
+            "$ref": "#/components/schemas/IAMDecimal"
           },
           "version": {
-            "type": "integer",
-            "format": "int64"
+            "$ref": "#/components/schemas/IAMDecimal"
           },
           "operation_id": {
             "type": "string"
@@ -1499,14 +1468,10 @@
         "type": "object",
         "properties": {
           "role_id": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
+            "$ref": "#/components/schemas/IAMDecimal"
           },
           "version": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
+            "$ref": "#/components/schemas/IAMDecimal"
           },
           "operation_id": {
             "type": "string"
@@ -1530,6 +1495,11 @@
           "detail"
         ],
         "additionalProperties": false
+      },
+      "IAMDecimal": {
+        "type": "string",
+        "pattern": "^[1-9][0-9]{0,18}$",
+        "description": "Positive decimal string through 9223372036854775807. Preserve as text."
       }
     },
     "securitySchemes": {
@@ -2242,9 +2212,7 @@
           {
             "name": "after",
             "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 0
+              "$ref": "#/components/schemas/IAMDecimal"
             },
             "description": "Exclusive ID cursor. Omit for the first page of up to 100 entries.",
             "in": "query"
@@ -2332,9 +2300,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128
+              "maxLength": 128,
+              "x-maxBytes": 128
             },
-            "description": "Reuse this key only for an identical retry of this operation.",
+            "description": "Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.",
             "in": "header"
           }
         ],
@@ -2422,9 +2391,7 @@
           {
             "name": "after",
             "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 0
+              "$ref": "#/components/schemas/IAMDecimal"
             },
             "description": "Exclusive ID cursor. Omit for the first page of up to 100 entries.",
             "in": "query"
@@ -2512,9 +2479,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128
+              "maxLength": 128,
+              "x-maxBytes": 128
             },
-            "description": "Reuse this key only for an identical retry of this operation.",
+            "description": "Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.",
             "in": "header"
           }
         ],
@@ -2602,9 +2570,7 @@
           {
             "name": "before",
             "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 0
+              "$ref": "#/components/schemas/IAMDecimal"
             },
             "description": "Exclusive ID cursor. Omit for the first page of up to 100 entries.",
             "in": "query"
@@ -2752,9 +2718,7 @@
             "name": "id",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 1
+              "$ref": "#/components/schemas/IAMDecimal"
             },
             "in": "path"
           }
@@ -2834,9 +2798,7 @@
             "name": "id",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 1
+              "$ref": "#/components/schemas/IAMDecimal"
             },
             "in": "path"
           }
@@ -2916,9 +2878,7 @@
             "name": "id",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64",
-              "minimum": 1
+              "$ref": "#/components/schemas/IAMDecimal"
             },
             "in": "path"
           }
@@ -3007,9 +2967,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128
+              "maxLength": 128,
+              "x-maxBytes": 128
             },
-            "description": "Reuse this key only for an identical retry of this operation.",
+            "description": "Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.",
             "in": "header"
           }
         ],

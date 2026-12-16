@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -79,7 +80,9 @@ func (iam *IAMAccess) proof(r *http.Request) (identity.Subject, error) {
 func iamResponse(w http.ResponseWriter, payload any, err error) {
 	switch {
 	case err == nil:
-		writeJSON(w, http.StatusOK, payload)
+		// IAM read projections retain int64 in Go. Preserve their precision on the wire.
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.MarshalWrite(w, payload, json.StringifyNumbers(true))
 	case errors.Is(err, policy.ErrInvalid), errors.Is(err, lifecycle.ErrInvalid):
 		invalidIAM(w)
 	case errors.Is(err, policy.ErrConflict), errors.Is(err, lifecycle.ErrConflict):
@@ -113,32 +116,45 @@ func (s server) iamRead(w http.ResponseWriter, r *http.Request, valid bool) *pgx
 	return s.catalog.IAM.DB
 }
 
-func cursor(value *int64) int64 {
-	if value == nil {
-		return 0
+// Zero represents omission internally. Supplied IDs must be canonical and positive.
+func decimal(value string) (int64, bool) {
+	n, err := strconv.ParseInt(value, 10, 64)
+	return n, err == nil && n > 0 && value[0] >= '1' && value[0] <= '9'
+}
+
+func optionalDecimal(value string) (int64, bool) {
+	if value == "" {
+		return 0, true
 	}
-	return *value
+	return decimal(value)
+}
+
+func cursor(value *string) (int64, bool) {
+	if value == nil {
+		return 0, true
+	}
+	return decimal(*value)
 }
 
 func (s server) IAMListEmployees(w http.ResponseWriter, r *http.Request, params IAMListEmployeesParams) {
-	after := cursor(params.After)
-	if db := s.iamRead(w, r, after >= 0); db != nil {
+	after, valid := cursor(params.After)
+	if db := s.iamRead(w, r, valid); db != nil {
 		items, err := iamread.Employees(r.Context(), db, after)
 		iamResponse(w, items, err)
 	}
 }
 
 func (s server) IAMListRoles(w http.ResponseWriter, r *http.Request, params IAMListRolesParams) {
-	after := cursor(params.After)
-	if db := s.iamRead(w, r, after >= 0); db != nil {
+	after, valid := cursor(params.After)
+	if db := s.iamRead(w, r, valid); db != nil {
 		items, err := iamread.Roles(r.Context(), db, after)
 		iamResponse(w, items, err)
 	}
 }
 
 func (s server) IAMListAudit(w http.ResponseWriter, r *http.Request, params IAMListAuditParams) {
-	before := cursor(params.Before)
-	if db := s.iamRead(w, r, before >= 0); db != nil {
+	before, valid := cursor(params.Before)
+	if db := s.iamRead(w, r, valid); db != nil {
 		items, err := iamread.Audit(r.Context(), db, before)
 		iamResponse(w, items, err)
 	}
@@ -151,22 +167,25 @@ func (s server) IAMListPermissions(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s server) IAMListLinks(w http.ResponseWriter, r *http.Request, id int64) {
-	if db := s.iamRead(w, r, id > 0); db != nil {
+func (s server) IAMListLinks(w http.ResponseWriter, r *http.Request, rawID string) {
+	id, valid := decimal(rawID)
+	if db := s.iamRead(w, r, valid); db != nil {
 		items, err := iamread.Links(r.Context(), db, id)
 		iamResponse(w, items, err)
 	}
 }
 
-func (s server) IAMListEnrollments(w http.ResponseWriter, r *http.Request, id int64) {
-	if db := s.iamRead(w, r, id > 0); db != nil {
+func (s server) IAMListEnrollments(w http.ResponseWriter, r *http.Request, rawID string) {
+	id, valid := decimal(rawID)
+	if db := s.iamRead(w, r, valid); db != nil {
 		items, err := iamread.Enrollments(r.Context(), db, id)
 		iamResponse(w, items, err)
 	}
 }
 
-func (s server) IAMGetAccess(w http.ResponseWriter, r *http.Request, id int64) {
-	if db := s.iamRead(w, r, id > 0); db != nil {
+func (s server) IAMGetAccess(w http.ResponseWriter, r *http.Request, rawID string) {
+	id, valid := decimal(rawID)
+	if db := s.iamRead(w, r, valid); db != nil {
 		access, err := iamread.Effective(r.Context(), db, id)
 		iamResponse(w, access, err)
 	}
@@ -193,14 +212,17 @@ func (s server) IAMChangeEmployee(w http.ResponseWriter, r *http.Request, params
 	if !ok {
 		return
 	}
-	if !body.Action.Valid() {
+	userID, userOK := optionalDecimal(body.UserId)
+	version, versionOK := optionalDecimal(body.Version)
+	linkID, linkOK := optionalDecimal(body.LinkId)
+	if !body.Action.Valid() || !userOK || !versionOK || !linkOK {
 		invalidIAM(w)
 		return
 	}
 	s.changeEmployee(w, r, actor, lifecycle.Change{
 		Action: string(body.Action), Key: params.IdempotencyKey,
-		UserID: body.UserId, Version: body.Version, Name: body.Name, Email: body.Email,
-		Issuer: body.Issuer, Subject: body.Subject, LinkID: body.LinkId, EnrollmentID: body.EnrollmentId,
+		UserID: userID, Version: version, Name: body.Name, Email: body.Email,
+		Issuer: body.Issuer, Subject: body.Subject, LinkID: linkID, EnrollmentID: body.EnrollmentId,
 	})
 }
 
@@ -225,7 +247,7 @@ func (s server) changeEmployee(w http.ResponseWriter, r *http.Request, actor ide
 	}
 	result, err := lifecycle.Apply(r.Context(), iam.DB, iam.Provider, actor, change)
 	iamResponse(w, IAMEmployeeResult{
-		UserId: result.UserID, Version: result.Version, EnrollmentId: result.EnrollmentID,
+		UserId: strconv.FormatInt(result.UserID, 10), Version: strconv.FormatInt(result.Version, 10), EnrollmentId: result.EnrollmentID,
 		OperationId: result.OperationID, State: result.State,
 	}, err)
 }
@@ -236,7 +258,10 @@ func (s server) IAMChangeRole(w http.ResponseWriter, r *http.Request, params IAM
 	if !ok {
 		return
 	}
-	if !body.Action.Valid() {
+	userID, userOK := optionalDecimal(body.UserId)
+	version, versionOK := optionalDecimal(body.Version)
+	roleID, roleOK := optionalDecimal(body.RoleId)
+	if !body.Action.Valid() || !userOK || !versionOK || !roleOK {
 		invalidIAM(w)
 		return
 	}
@@ -246,8 +271,8 @@ func (s server) IAMChangeRole(w http.ResponseWriter, r *http.Request, params IAM
 		return
 	}
 	result, err := policy.Apply(r.Context(), iam.DB, actor, policy.Change{
-		Action: string(body.Action), Key: params.IdempotencyKey, RoleID: body.RoleId, Version: body.Version,
-		Name: body.Name, Permissions: body.Permissions, UserID: body.UserId, AssignmentID: body.AssignmentId,
+		Action: string(body.Action), Key: params.IdempotencyKey, RoleID: roleID, Version: version,
+		Name: body.Name, Permissions: body.Permissions, UserID: userID, AssignmentID: body.AssignmentId,
 	})
-	iamResponse(w, IAMRoleResult{RoleId: result.RoleID, Version: result.Version, OperationId: result.OperationID}, err)
+	iamResponse(w, IAMRoleResult{RoleId: strconv.FormatInt(result.RoleID, 10), Version: strconv.FormatInt(result.Version, 10), OperationId: result.OperationID}, err)
 }

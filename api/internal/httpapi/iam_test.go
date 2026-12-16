@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/iamread"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/policy"
 )
@@ -70,6 +71,9 @@ func TestIAMInvalidCommands(t *testing.T) {
 		`{"action":"create_employee"}{}`,
 		`{"action":"prove","enrollment_id":"canary"}`,
 		`null`,
+		`{"action":"deactivate","user_id":9007199254740993,"version":1}`,
+		`{"action":"deactivate","user_id":"9223372036854775808","version":"1"}`,
+		`{"action":"deactivate","user_id":"1","version":"01"}`,
 		`{"action":"create_employee","name":"` + strings.Repeat("x", 128<<10) + `"}`,
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/iam/employees", strings.NewReader(input))
@@ -99,6 +103,12 @@ func TestIAMParametersAndIdempotency(t *testing.T) {
 		{"GET", "employees?after=%zz", nil, 400},
 		{"GET", "roles?after=%zz", nil, 400},
 		{"GET", "audit?before=%zz", nil, 400},
+		{"GET", "audit?before=0", nil, 400},
+		{"GET", "audit?before=", nil, 400},
+		{"GET", "audit?before=01", nil, 400},
+		{"GET", "audit?before=9223372036854775808", nil, 400},
+		{"GET", "audit?before=9223372036854775807", nil, 503},
+		{"GET", "audit", nil, 503},
 		{"GET", "audit?before=3", nil, 503},
 		{"GET", "employees/canary/links", nil, 400},
 		{"GET", "audit?before=canary", nil, 400},
@@ -108,6 +118,8 @@ func TestIAMParametersAndIdempotency(t *testing.T) {
 		{"POST", "roles", []string{"key", "canary"}, 400},
 		{"POST", "roles", []string{" "}, 400},
 		{"POST", "roles", []string{strings.Repeat("a", 129)}, 400},
+		{"POST", "roles", []string{strings.Repeat("é", 64)}, 503},
+		{"POST", "roles", []string{strings.Repeat("é", 65)}, 400},
 		{"POST", "roles", []string{"key"}, 503},
 	} {
 		req := httptest.NewRequest(tc.method, "/api/v1/iam/"+tc.path, strings.NewReader(`{"action":"create_role","name":"example","permissions":[]}`))
@@ -160,6 +172,16 @@ func TestIAMPolicyResponseAfterAdmission(t *testing.T) {
 		iamResponse(w, nil, tc.err)
 		if w.Code != tc.status {
 			t.Errorf("%v returned %d, want %d", tc.err, w.Code, tc.status)
+		}
+	}
+}
+
+func TestIAMExactReadIDs(t *testing.T) {
+	w := httptest.NewRecorder()
+	iamResponse(w, []iamread.Event{{ID: 9007199254740993, ActorID: 9223372036854775807}}, nil)
+	for _, pair := range []string{`"id":"9007199254740993"`, `"actor_id":"9223372036854775807"`} {
+		if !strings.Contains(w.Body.String(), pair) {
+			t.Errorf("missing %s in %s", pair, w.Body)
 		}
 	}
 }

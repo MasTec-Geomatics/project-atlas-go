@@ -497,11 +497,15 @@ export interface SourceImportResult {
   applied: boolean;
 }
 
+/**
+ * Positive decimal string through 9223372036854775807. Preserve as text.
+ * @pattern ^[1-9][0-9]{0,18}$
+ */
+export type IAMDecimal = string;
+
 export interface IAMEmployee {
-  /** @minimum 1 */
-  id: number;
-  /** @minimum 1 */
-  version: number;
+  id: IAMDecimal;
+  version: IAMDecimal;
   name: string;
   email: string;
   status: string;
@@ -509,10 +513,8 @@ export interface IAMEmployee {
 }
 
 export interface IAMRole {
-  /** @minimum 1 */
-  id: number;
-  /** @minimum 1 */
-  version: number;
+  id: IAMDecimal;
+  version: IAMDecimal;
   name: string;
   retired: boolean;
   permissions: string[];
@@ -524,8 +526,7 @@ export interface IAMPermission {
 }
 
 export interface IAMLink {
-  /** @minimum 1 */
-  id: number;
+  id: IAMDecimal;
   issuer: string;
   subject: string;
   retired: boolean;
@@ -535,8 +536,7 @@ export interface IAMEnrollment {
   id: string;
   action: string;
   state: string;
-  /** @minimum 1 */
-  requested_by: number;
+  requested_by: IAMDecimal;
   expires_at: string;
 }
 
@@ -545,10 +545,8 @@ export interface IAMEnrollment {
  */
 export interface IAMAssignment {
   assignment_id: string;
-  /** @minimum 1 */
-  role_id: number;
-  /** @minimum 1 */
-  version: number;
+  role_id: IAMDecimal;
+  version: IAMDecimal;
   name: string;
   permissions: string[];
 }
@@ -562,9 +560,12 @@ export interface IAMAccessRead {
  * Safe audit summary. An actor ID of zero indicates a service or unauthenticated actor.
  */
 export interface IAMEvent {
-  /** @minimum 1 */
-  id: number;
-  actor_id: number;
+  id: IAMDecimal;
+  /**
+   * Decimal actor ID, or "0" for a service or unauthenticated actor.
+   * @pattern ^(0|[1-9][0-9]{0,18})$
+   */
+  actor_id: string;
   occurred_at: string;
   actor_kind: string;
   action: string;
@@ -600,16 +601,13 @@ export type IAMEmployeeChange = unknown &
   unknown &
   unknown & {
     action: IAMEmployeeChangeAction;
-    /** @minimum 1 */
-    user_id?: number;
-    /** @minimum 1 */
-    version?: number;
+    user_id?: IAMDecimal;
+    version?: IAMDecimal;
     name?: string;
     email?: string;
     issuer?: string;
     subject?: string;
-    /** @minimum 1 */
-    link_id?: number;
+    link_id?: IAMDecimal;
     enrollment_id?: string;
   };
 
@@ -630,14 +628,11 @@ export type IAMRoleChange = unknown &
   unknown &
   unknown & {
     action: IAMRoleChangeAction;
-    /** @minimum 1 */
-    role_id?: number;
-    /** @minimum 1 */
-    version?: number;
+    role_id?: IAMDecimal;
+    version?: IAMDecimal;
     name?: string;
     permissions?: string[];
-    /** @minimum 1 */
-    user_id?: number;
+    user_id?: IAMDecimal;
     assignment_id?: string;
   };
 
@@ -649,18 +644,16 @@ export interface IAMEnrollmentProof {
  * The committed decision and any external effect state. An empty enrollment_id means this command did not open an enrollment. Unsupported or ambiguous invitations require review.
  */
 export interface IAMEmployeeResult {
-  user_id: number;
-  version: number;
+  user_id: IAMDecimal;
+  version: IAMDecimal;
   operation_id: string;
   enrollment_id: string;
   state: string;
 }
 
 export interface IAMRoleResult {
-  /** @minimum 1 */
-  role_id: number;
-  /** @minimum 1 */
-  version: number;
+  role_id: IAMDecimal;
+  version: IAMDecimal;
   operation_id: string;
 }
 
@@ -671,16 +664,13 @@ export interface IAMError {
 export type HealthHealthCheck200 = { [key: string]: string };
 
 export type IAMListEmployeesParams = {
-  /**
-   * Exclusive ID cursor. Omit for the first page of up to 100 entries.
-   * @minimum 0
-   */
-  after?: number;
+  /** Exclusive ID cursor. Omit for the first page of up to 100 entries. */
+  after?: IAMDecimal;
 };
 
 export type IAMChangeEmployeeHeaders = {
   /**
-   * Reuse this key only for an identical retry of this operation.
+   * Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.
    * @minLength 1
    * @maxLength 128
    */
@@ -688,16 +678,13 @@ export type IAMChangeEmployeeHeaders = {
 };
 
 export type IAMListRolesParams = {
-  /**
-   * Exclusive ID cursor. Omit for the first page of up to 100 entries.
-   * @minimum 0
-   */
-  after?: number;
+  /** Exclusive ID cursor. Omit for the first page of up to 100 entries. */
+  after?: IAMDecimal;
 };
 
 export type IAMChangeRoleHeaders = {
   /**
-   * Reuse this key only for an identical retry of this operation.
+   * Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.
    * @minLength 1
    * @maxLength 128
    */
@@ -705,16 +692,13 @@ export type IAMChangeRoleHeaders = {
 };
 
 export type IAMListAuditParams = {
-  /**
-   * Exclusive ID cursor. Omit for the first page of up to 100 entries.
-   * @minimum 0
-   */
-  before?: number;
+  /** Exclusive ID cursor. Omit for the first page of up to 100 entries. */
+  before?: IAMDecimal;
 };
 
 export type IAMProveEnrollmentHeaders = {
   /**
-   * Reuse this key only for an identical retry of this operation.
+   * Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.
    * @minLength 1
    * @maxLength 128
    */
@@ -3167,7 +3151,7 @@ export const iAMChangeEmployee = async (
   return customFetch<iAMChangeEmployeeResponseSuccess>(getIAMChangeEmployeeUrl(), {
     ...options,
     method: "POST",
-    headers: getHeaders(headers, options?.headers),
+    headers: getHeaders(options?.headers, headers),
     body: JSON.stringify(iAMEmployeeChange),
   });
 };
@@ -3469,7 +3453,7 @@ export const iAMChangeRole = async (
   return customFetch<iAMChangeRoleResponseSuccess>(getIAMChangeRoleUrl(), {
     ...options,
     method: "POST",
-    headers: getHeaders(headers, options?.headers),
+    headers: getHeaders(options?.headers, headers),
     body: JSON.stringify(iAMRoleChange),
   });
 };
@@ -3899,7 +3883,7 @@ export type iAMGetAccessResponseError = (
   headers: Headers;
 };
 
-export const getIAMGetAccessUrl = (id: number) => {
+export const getIAMGetAccessUrl = (id: IAMDecimal) => {
   return `/api/v1/iam/employees/${id}/access`;
 };
 
@@ -3907,7 +3891,7 @@ export const getIAMGetAccessUrl = (id: number) => {
  * @summary Read effective access and contributing assignments
  */
 export const iAMGetAccess = async (
-  id: number,
+  id: IAMDecimal,
   options?: Parameters<typeof customFetch>[1],
 ): Promise<iAMGetAccessResponseSuccess> => {
   return customFetch<iAMGetAccessResponseSuccess>(getIAMGetAccessUrl(id), {
@@ -3916,7 +3900,7 @@ export const iAMGetAccess = async (
   });
 };
 
-export const getIAMGetAccessQueryKey = (id: number) => {
+export const getIAMGetAccessQueryKey = (id: IAMDecimal) => {
   return [`/api/v1/iam/employees/${id}/access`] as const;
 };
 
@@ -3924,7 +3908,7 @@ export const getIAMGetAccessQueryOptions = <
   TData = Awaited<ReturnType<typeof iAMGetAccess>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetAccess>>, TError, TData>>;
     request?: SecondParameter<typeof customFetch>;
@@ -3955,7 +3939,7 @@ export function useIAMGetAccess<
   TData = Awaited<ReturnType<typeof iAMGetAccess>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetAccess>>, TError, TData>> &
       Pick<
@@ -3975,7 +3959,7 @@ export function useIAMGetAccess<
   TData = Awaited<ReturnType<typeof iAMGetAccess>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetAccess>>, TError, TData>> &
       Pick<
@@ -3995,7 +3979,7 @@ export function useIAMGetAccess<
   TData = Awaited<ReturnType<typeof iAMGetAccess>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetAccess>>, TError, TData>>;
     request?: SecondParameter<typeof customFetch>;
@@ -4007,7 +3991,7 @@ export function useIAMGetAccess<
   TData = Awaited<ReturnType<typeof iAMGetAccess>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetAccess>>, TError, TData>>;
     request?: SecondParameter<typeof customFetch>;
@@ -4060,7 +4044,7 @@ export type iAMListLinksResponseError = (
   headers: Headers;
 };
 
-export const getIAMListLinksUrl = (id: number) => {
+export const getIAMListLinksUrl = (id: IAMDecimal) => {
   return `/api/v1/iam/employees/${id}/links`;
 };
 
@@ -4068,7 +4052,7 @@ export const getIAMListLinksUrl = (id: number) => {
  * @summary List employee identity links
  */
 export const iAMListLinks = async (
-  id: number,
+  id: IAMDecimal,
   options?: Parameters<typeof customFetch>[1],
 ): Promise<iAMListLinksResponseSuccess> => {
   return customFetch<iAMListLinksResponseSuccess>(getIAMListLinksUrl(id), {
@@ -4077,7 +4061,7 @@ export const iAMListLinks = async (
   });
 };
 
-export const getIAMListLinksQueryKey = (id: number) => {
+export const getIAMListLinksQueryKey = (id: IAMDecimal) => {
   return [`/api/v1/iam/employees/${id}/links`] as const;
 };
 
@@ -4085,7 +4069,7 @@ export const getIAMListLinksQueryOptions = <
   TData = Awaited<ReturnType<typeof iAMListLinks>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListLinks>>, TError, TData>>;
     request?: SecondParameter<typeof customFetch>;
@@ -4116,7 +4100,7 @@ export function useIAMListLinks<
   TData = Awaited<ReturnType<typeof iAMListLinks>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListLinks>>, TError, TData>> &
       Pick<
@@ -4136,7 +4120,7 @@ export function useIAMListLinks<
   TData = Awaited<ReturnType<typeof iAMListLinks>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListLinks>>, TError, TData>> &
       Pick<
@@ -4156,7 +4140,7 @@ export function useIAMListLinks<
   TData = Awaited<ReturnType<typeof iAMListLinks>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListLinks>>, TError, TData>>;
     request?: SecondParameter<typeof customFetch>;
@@ -4168,7 +4152,7 @@ export function useIAMListLinks<
   TData = Awaited<ReturnType<typeof iAMListLinks>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListLinks>>, TError, TData>>;
     request?: SecondParameter<typeof customFetch>;
@@ -4221,7 +4205,7 @@ export type iAMListEnrollmentsResponseError = (
   headers: Headers;
 };
 
-export const getIAMListEnrollmentsUrl = (id: number) => {
+export const getIAMListEnrollmentsUrl = (id: IAMDecimal) => {
   return `/api/v1/iam/employees/${id}/enrollments`;
 };
 
@@ -4229,7 +4213,7 @@ export const getIAMListEnrollmentsUrl = (id: number) => {
  * @summary List employee enrollments
  */
 export const iAMListEnrollments = async (
-  id: number,
+  id: IAMDecimal,
   options?: Parameters<typeof customFetch>[1],
 ): Promise<iAMListEnrollmentsResponseSuccess> => {
   return customFetch<iAMListEnrollmentsResponseSuccess>(getIAMListEnrollmentsUrl(id), {
@@ -4238,7 +4222,7 @@ export const iAMListEnrollments = async (
   });
 };
 
-export const getIAMListEnrollmentsQueryKey = (id: number) => {
+export const getIAMListEnrollmentsQueryKey = (id: IAMDecimal) => {
   return [`/api/v1/iam/employees/${id}/enrollments`] as const;
 };
 
@@ -4246,7 +4230,7 @@ export const getIAMListEnrollmentsQueryOptions = <
   TData = Awaited<ReturnType<typeof iAMListEnrollments>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListEnrollments>>, TError, TData>>;
     request?: SecondParameter<typeof customFetch>;
@@ -4279,7 +4263,7 @@ export function useIAMListEnrollments<
   TData = Awaited<ReturnType<typeof iAMListEnrollments>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListEnrollments>>, TError, TData>> &
       Pick<
@@ -4299,7 +4283,7 @@ export function useIAMListEnrollments<
   TData = Awaited<ReturnType<typeof iAMListEnrollments>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof iAMListEnrollments>>, TError, TData>
@@ -4321,7 +4305,7 @@ export function useIAMListEnrollments<
   TData = Awaited<ReturnType<typeof iAMListEnrollments>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListEnrollments>>, TError, TData>>;
     request?: SecondParameter<typeof customFetch>;
@@ -4333,7 +4317,7 @@ export function useIAMListEnrollments<
   TData = Awaited<ReturnType<typeof iAMListEnrollments>>,
   TError = ErrorType<IAMError>,
 >(
-  id: number,
+  id: IAMDecimal,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListEnrollments>>, TError, TData>>;
     request?: SecondParameter<typeof customFetch>;
@@ -4407,7 +4391,7 @@ export const iAMProveEnrollment = async (
   return customFetch<iAMProveEnrollmentResponseSuccess>(getIAMProveEnrollmentUrl(), {
     ...options,
     method: "POST",
-    headers: getHeaders(headers, options?.headers),
+    headers: getHeaders(options?.headers, headers),
     body: JSON.stringify(iAMEnrollmentProof),
   });
 };

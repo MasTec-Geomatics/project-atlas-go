@@ -32,15 +32,23 @@ without a known employee ID use the target `unresolved`.
 | `GET /roles` and `GET /permissions` | `manage_roles` | Editable roles and read-only permission catalog |
 | `GET /audit` | `review_audit` | Allowlisted actor, target, outcome, reason, timestamp and correlation fields |
 
+Keep integer IDs, version preconditions and pagination cursors as decimal
+strings throughout the client. For example, send `"user_id":"9007199254740993"`
+and `"version":"1"`. Values range from 1 through 9223372036854775807 with
+no leading zeros. Audit actor `"0"` denotes a service or unauthenticated
+actor. Assignment, enrollment and operation IDs remain UUID strings.
+
 Employee and role lists use an exclusive `after` ID. Audit lists newest
-first with an exclusive `before` ID. Each page holds up to 100 entries.
+first with an exclusive `before` ID. Omit the cursor for the first page.
+Zero is invalid. Use the last ID unchanged for the next page of up to 100 entries.
 For an unknown employee, the access, link and enrollment reads return empty
 collections. Confirm employee existence through the employee list.
 The access report assumes fresh authentication. It retains assignment IDs
 for revocation even when those assignments confer no permissions.
 
-Use JSON and a unique `Idempotency-Key` header for each POST. Keep the same
-key and body for a retry. Keys are scoped to the actor and command family.
+Use JSON and a unique, nonblank `Idempotency-Key` header of at most 128
+UTF-8 bytes for each POST. The explicit key overrides shared client headers.
+Keep the same key and body for a retry. Keys are scoped to the actor and command family.
 Proof keys use the verified pair. A successful retry returns the original
 operation ID. Changed parameters or a stale version return 409. Reconcile
 an uncertain commit using the receipt and correlated events before making
@@ -60,8 +68,12 @@ employee `version` for every action after creation.
    that exact subject. The returned enrollment ID only identifies the
    challenge. Delivery can be pending, sent, unsupported or ambiguous.
    Retries only look up delivery, even after interruption before dispatch.
-   Reconcile unknown outcomes with the provider. Link a verified existing
-   account or let the challenge expire before starting a new enrollment.
+   Reconcile unknown outcomes with the provider. If the invite reserves the
+   exact issuer and subject, `link` for that pair returns 409 until expiry.
+   After expiry, the next attempt releases the reservation. A contact edit
+   invalidates the challenge even if dispatch has begun. The response and
+   retries report `expired` for that challenge. The receipt and audit trail
+   retain known delivery evidence. Expiry cannot recall a message.
 3. The invited account submits `enrollment_id` to `POST /enrollments/prove`
    using its own verified bearer and a fresh authentication within five
    minutes. This operation admits an unlinked identity solely to prove
@@ -87,7 +99,9 @@ with the independent administrator. Retired pairs cannot be reassigned.
 session cutoff and records pending database suspension and provider
 revocation in the local transaction. Local denial holds while effects
 remain pending. `reactivate` requires fresh authentication and separate
-access decisions. Never infer database suspension from local denial.
+access decisions. While a provider revocation is running, reactivation
+returns 409. Retry after revocation finishes and check the current version.
+Never infer database suspension from local denial.
 Phase 6 owns database execution and reconciliation, including audited retry
 of pending provider revocations. Replaying a deactivation does not revoke
 later sessions. Until reconciliation is available, inspect outstanding

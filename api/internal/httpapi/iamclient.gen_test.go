@@ -115,17 +115,17 @@ type ClientInterface interface {
 	// IAMGetAccess Read effective access and contributing assignments
 	//
 	// Corresponds with GET /api/v1/iam/employees/{id}/access (the `IAMGetAccess` operationId).
-	IAMGetAccess(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*http.Response, error)
+	IAMGetAccess(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// IAMListEnrollments List employee enrollments
 	//
 	// Corresponds with GET /api/v1/iam/employees/{id}/enrollments (the `IAMListEnrollments` operationId).
-	IAMListEnrollments(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*http.Response, error)
+	IAMListEnrollments(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// IAMListLinks List employee identity links
 	//
 	// Corresponds with GET /api/v1/iam/employees/{id}/links (the `IAMListLinks` operationId).
-	IAMListLinks(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*http.Response, error)
+	IAMListLinks(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// IAMProveEnrollmentWithBody Prove the intended account with fresh provider authentication
 	//
@@ -233,7 +233,7 @@ func (c *Client) IAMChangeEmployee(ctx context.Context, params *IAMChangeEmploye
 // IAMGetAccess Read effective access and contributing assignments
 //
 // Corresponds with GET /api/v1/iam/employees/{id}/access (the `IAMGetAccess` operationId).
-func (c *Client) IAMGetAccess(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*http.Response, error) {
+func (c *Client) IAMGetAccess(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewIAMGetAccessRequest(c.Server, id)
 	if err != nil {
 		return nil, err
@@ -248,7 +248,7 @@ func (c *Client) IAMGetAccess(ctx context.Context, id int64, reqEditors ...Reque
 // IAMListEnrollments List employee enrollments
 //
 // Corresponds with GET /api/v1/iam/employees/{id}/enrollments (the `IAMListEnrollments` operationId).
-func (c *Client) IAMListEnrollments(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*http.Response, error) {
+func (c *Client) IAMListEnrollments(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewIAMListEnrollmentsRequest(c.Server, id)
 	if err != nil {
 		return nil, err
@@ -263,7 +263,7 @@ func (c *Client) IAMListEnrollments(ctx context.Context, id int64, reqEditors ..
 // IAMListLinks List employee identity links
 //
 // Corresponds with GET /api/v1/iam/employees/{id}/links (the `IAMListLinks` operationId).
-func (c *Client) IAMListLinks(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*http.Response, error) {
+func (c *Client) IAMListLinks(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewIAMListLinksRequest(c.Server, id)
 	if err != nil {
 		return nil, err
@@ -403,7 +403,7 @@ func NewIAMListAuditRequest(server string, params *IAMListAuditParams) (*http.Re
 
 		if params.Before != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "before", *params.Before, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "before", *params.Before, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -457,7 +457,7 @@ func NewIAMListEmployeesRequest(server string, params *IAMListEmployeesParams) (
 
 		if params.After != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "after", *params.After, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "after", *params.After, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -535,12 +535,12 @@ func NewIAMChangeEmployeeRequestWithBody(server string, params *IAMChangeEmploye
 }
 
 // NewIAMGetAccessRequest constructs an http.Request for the IAMGetAccess method
-func NewIAMGetAccessRequest(server string, id int64) (*http.Request, error) {
+func NewIAMGetAccessRequest(server string, id IAMDecimal) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -569,12 +569,12 @@ func NewIAMGetAccessRequest(server string, id int64) (*http.Request, error) {
 }
 
 // NewIAMListEnrollmentsRequest constructs an http.Request for the IAMListEnrollments method
-func NewIAMListEnrollmentsRequest(server string, id int64) (*http.Request, error) {
+func NewIAMListEnrollmentsRequest(server string, id IAMDecimal) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -603,12 +603,12 @@ func NewIAMListEnrollmentsRequest(server string, id int64) (*http.Request, error
 }
 
 // NewIAMListLinksRequest constructs an http.Request for the IAMListLinks method
-func NewIAMListLinksRequest(server string, id int64) (*http.Request, error) {
+func NewIAMListLinksRequest(server string, id IAMDecimal) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -746,7 +746,7 @@ func NewIAMListRolesRequest(server string, params *IAMListRolesParams) (*http.Re
 
 		if params.After != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "after", *params.After, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "after", *params.After, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -900,21 +900,21 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/v1/iam/employees/{id}/access (the `IAMGetAccess` operationId).
-	IAMGetAccessWithResponse(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*IAMGetAccessResponse, error)
+	IAMGetAccessWithResponse(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*IAMGetAccessResponse, error)
 
 	// IAMListEnrollmentsWithResponse List employee enrollments
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/v1/iam/employees/{id}/enrollments (the `IAMListEnrollments` operationId).
-	IAMListEnrollmentsWithResponse(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*IAMListEnrollmentsResponse, error)
+	IAMListEnrollmentsWithResponse(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*IAMListEnrollmentsResponse, error)
 
 	// IAMListLinksWithResponse List employee identity links
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/v1/iam/employees/{id}/links (the `IAMListLinks` operationId).
-	IAMListLinksWithResponse(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*IAMListLinksResponse, error)
+	IAMListLinksWithResponse(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*IAMListLinksResponse, error)
 
 	// IAMProveEnrollmentWithBodyWithResponse Prove the intended account with fresh provider authentication
 	//
@@ -1727,7 +1727,7 @@ func (c *ClientWithResponses) IAMChangeEmployeeWithResponse(ctx context.Context,
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /api/v1/iam/employees/{id}/access (the `IAMGetAccess` operationId).
-func (c *ClientWithResponses) IAMGetAccessWithResponse(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*IAMGetAccessResponse, error) {
+func (c *ClientWithResponses) IAMGetAccessWithResponse(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*IAMGetAccessResponse, error) {
 	rsp, err := c.IAMGetAccess(ctx, id, reqEditors...)
 	if err != nil {
 		return nil, err
@@ -1740,7 +1740,7 @@ func (c *ClientWithResponses) IAMGetAccessWithResponse(ctx context.Context, id i
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /api/v1/iam/employees/{id}/enrollments (the `IAMListEnrollments` operationId).
-func (c *ClientWithResponses) IAMListEnrollmentsWithResponse(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*IAMListEnrollmentsResponse, error) {
+func (c *ClientWithResponses) IAMListEnrollmentsWithResponse(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*IAMListEnrollmentsResponse, error) {
 	rsp, err := c.IAMListEnrollments(ctx, id, reqEditors...)
 	if err != nil {
 		return nil, err
@@ -1753,7 +1753,7 @@ func (c *ClientWithResponses) IAMListEnrollmentsWithResponse(ctx context.Context
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /api/v1/iam/employees/{id}/links (the `IAMListLinks` operationId).
-func (c *ClientWithResponses) IAMListLinksWithResponse(ctx context.Context, id int64, reqEditors ...RequestEditorFn) (*IAMListLinksResponse, error) {
+func (c *ClientWithResponses) IAMListLinksWithResponse(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*IAMListLinksResponse, error) {
 	rsp, err := c.IAMListLinks(ctx, id, reqEditors...)
 	if err != nil {
 		return nil, err

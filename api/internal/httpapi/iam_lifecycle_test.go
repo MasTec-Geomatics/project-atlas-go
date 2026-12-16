@@ -82,7 +82,10 @@ func TestIAMAdministration(t *testing.T) {
  SELECT id, CASE name WHEN 'delegate' THEN 'manage_roles' ELSE 'manage_database' END FROM atlas_auth.roles WHERE name IN ('delegate','database');
  INSERT INTO atlas_auth.user_roles(user_id,role_id) SELECT u.id,r.id FROM atlas_auth.users u JOIN atlas_auth.roles r USING(name);
  INSERT INTO atlas_auth.bootstrap(user_id) VALUES(1);
- INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
+ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;
+ SELECT setval(pg_get_serial_sequence('atlas_auth.users','id'),9007199254740993,false);
+ SELECT setval(pg_get_serial_sequence('atlas_auth.roles','id'),9007199254740993,false);
+ SELECT setval(pg_get_serial_sequence('audit.iam_events','id'),9007199254740993,false);`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,15 +139,18 @@ func TestIAMAdministration(t *testing.T) {
 		}
 	}
 	employee("missing-email", IAMEmployeeChange{Action: CreateEmployee, Name: "Incomplete"}, 400)
-	role("missing-instance", IAMRoleChange{Action: RevokeRole, UserId: 4, RoleId: 1, Version: 1}, 400)
+	role("missing-instance", IAMRoleChange{Action: RevokeRole, UserId: "4", RoleId: "1", Version: "1"}, 400)
 	var count int
 	if err := db.QueryRow(ctx, "SELECT count(*) FROM audit.iam_events WHERE actor_id=1 AND reason_code='invalid_request' AND outcome='denied'").Scan(&count); err != nil || count != 2 {
 		t.Fatalf("invalid command audit count %d: %v", count, err)
 	}
+	const malformed = "a1b2c3d4_1234_4567_8abc_123456789abc"
+	prove(malformed, "new", 400)
+	employee("bad-confirm", IAMEmployeeChange{Action: Confirm, UserId: "3", Version: "1", EnrollmentId: malformed}, 400)
 	create := IAMEmployeeChange{Action: CreateEmployee, Name: "Employee", Email: "new@example.org"}
 	employee("not-admin", create, 403, asIAM("basic"))
 	pending := employee("create", create, 200)
-	if pending.State != "pending" || employee("create", create, 200) != pending {
+	if pending.UserId != "9007199254740993" || pending.State != "pending" || employee("create", create, 200) != pending {
 		t.Fatal("non-idempotent create")
 	}
 	create.Name = "Different"
@@ -174,7 +180,7 @@ func TestIAMAdministration(t *testing.T) {
 	role("stale", edit, 409)
 	grant := IAMRoleChange{Action: AssignRole, RoleId: custom.RoleId, Version: edited.Version, UserId: id}
 	role("grant", grant, 403, asIAM("delegate"))
-	role("self-assign", IAMRoleChange{Action: AssignRole, RoleId: 1, Version: 1, UserId: 5}, 403, asIAM("delegate"))
+	role("self-assign", IAMRoleChange{Action: AssignRole, RoleId: "1", Version: "1", UserId: "5"}, 403, asIAM("delegate"))
 	role("db-edit", edit, 403, asIAM("database"))
 	employee("db-link", IAMEmployeeChange{Action: Link, UserId: id, Version: active.Version, Issuer: "fixture", Subject: "other"}, 403, asIAM("database"))
 	var denials int
@@ -182,7 +188,7 @@ func TestIAMAdministration(t *testing.T) {
 		t.Fatalf("delegation denials %d: %v", denials, err)
 	}
 	role("grant", grant, 200)
-	role("seed", IAMRoleChange{Action: AssignRole, RoleId: 1, Version: 1, UserId: id}, 200)
+	role("seed", IAMRoleChange{Action: AssignRole, RoleId: "1", Version: "1", UserId: id}, 200)
 	check(nil)
 	instance := func() string {
 		t.Helper()
@@ -208,9 +214,9 @@ func TestIAMAdministration(t *testing.T) {
 	revoke.AssignmentId = instance()
 	role("current-revoke", revoke, 200)
 	check(identity.ErrForbidden)
-	link := employee("link", IAMEmployeeChange{Action: Link, UserId: 3, Version: 1, Issuer: "fixture", Subject: "other"}, 200)
+	link := employee("link", IAMEmployeeChange{Action: Link, UserId: "3", Version: "1", Issuer: "fixture", Subject: "other"}, 200)
 	prove(link.EnrollmentId, "other", 200)
-	confirm := IAMEmployeeChange{Action: Confirm, UserId: 3, Version: link.Version, EnrollmentId: link.EnrollmentId}
+	confirm := IAMEmployeeChange{Action: Confirm, UserId: "3", Version: link.Version, EnrollmentId: link.EnrollmentId}
 	employee("self", confirm, 403)
 	employee("independent", confirm, 200, asIAM("second"))
 	disabled := employee("disable", IAMEmployeeChange{Action: Deactivate, UserId: id, Version: active.Version}, 200)
@@ -227,6 +233,11 @@ func TestIAMAdministration(t *testing.T) {
 	audit, err := client.IAMListAuditWithResponse(ctx, nil)
 	if err != nil || audit.JSON200 == nil || len(*audit.JSON200) == 0 || strings.Contains(string(audit.Body), "canary") || strings.Contains(string(audit.Body), "@example.org") {
 		t.Fatal("audit response missing or unsafe")
+	}
+	before := (*audit.JSON200)[0].Id
+	page, err := client.IAMListAuditWithResponse(ctx, &IAMListAuditParams{Before: &before})
+	if err != nil || page.JSON200 == nil || len(*audit.JSON200) < 2 || len(*page.JSON200) == 0 || (*page.JSON200)[0].Id != (*audit.JSON200)[1].Id {
+		t.Fatalf("audit cursor %s skipped or repeated a record: %v", before, err)
 	}
 	denied, err := client.IAMListAuditWithResponse(ctx, nil, asIAM("basic"))
 	if err != nil || denied.StatusCode() != 403 {
