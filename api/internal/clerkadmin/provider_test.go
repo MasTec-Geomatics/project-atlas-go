@@ -19,6 +19,7 @@ func TestClerkEnrollment(t *testing.T) {
 	const metadata = `{"atlas_enrollment":"enroll-1"}`
 	const invitation = `{"id":"inv_123","status":"pending","email_address":"test@example.org","public_metadata":` + metadata + `,"url":"canary"}`
 	sends, revoked := 0, 0
+	pendingRevoked := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture" {
 			t.Error("missing backend authorization")
@@ -45,11 +46,16 @@ func TestClerkEnrollment(t *testing.T) {
 			if r.URL.Query().Get("user_id") != "user_match" {
 				t.Error("unscoped sessions")
 			}
-			if revoked == 0 {
+			if r.URL.Query().Get("status") == "pending" && !pendingRevoked {
+				_, _ = fmt.Fprint(w, `{"data":[{"id":"sess_pending","user_id":"user_match","status":"pending"}],"total_count":1}`)
+			} else if r.URL.Query().Get("status") == "active" && revoked == 0 {
 				_, _ = fmt.Fprint(w, `{"data":[{"id":"sess_one","user_id":"user_match","status":"active"}],"total_count":1}`)
 			} else {
 				_, _ = fmt.Fprint(w, `{"data":[],"total_count":0}`)
 			}
+		case "POST /sessions/sess_pending/revoke":
+			pendingRevoked=true
+			_, _ = fmt.Fprint(w, `{"id":"sess_pending","user_id":"user_match","status":"revoked"}`)
 		case "POST /sessions/sess_one/revoke":
 			revoked++
 			_, _ = fmt.Fprint(w, `{"id":"sess_one","user_id":"user_match","status":"revoked"}`)
@@ -90,7 +96,7 @@ func TestClerkEnrollment(t *testing.T) {
 	if ok, err := p.VerifyInvitation(ctx, "enroll-1", issuer, "user_failure"); ok || err == nil || strings.Contains(err.Error(), "canary") {
 		t.Error("unsafe provider error")
 	}
-	if err := p.Revoke(ctx, issuer, "user_match"); err != nil || revoked != 1 {
+	if err := p.Revoke(ctx, issuer, "user_match"); err != nil || revoked != 1 || !pendingRevoked {
 		t.Fatalf("session: %v", err)
 	}
 	if err := p.Revoke(ctx, "other", "user_match"); err == nil {

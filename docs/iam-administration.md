@@ -4,9 +4,12 @@ Phase 5 implements the application administration boundary of
 [ADR 0028](adr/0028-centralized-identity-and-access-management.md).
 Apply atlas migrations through 00011 before starting the new API. Preserve
 the [pre-provisioning snapshot and activation order](iam-transition.md).
-Migration 00010 gives each current assignment its own ID. Migration 00011
-adds employee versions, enrollments, receipts and external effects. Keep
-old writers drained. The administrative UI and database executor remain
+Drain readers and writers, including the old API, before applying 00010
+to the isolated candidate. It gives each assignment a unique ID and
+rewrites the assignment table under an exclusive lock. Rehearse the
+duration and disk requirements before rollout. Migration 00011
+adds employee versions, enrollments, receipts and external effects.
+The administrative UI and database executor remain
 [separate phases](iam-roadmap.md).
 
 ## Requests
@@ -52,8 +55,9 @@ employee `version` for every action after creation.
    Clerk signup. An adapter that supports an intended subject must bind
    that exact subject. The returned enrollment ID only identifies the
    challenge. Delivery can be pending, sent, unsupported or ambiguous.
-   An ambiguous retry looks up delivery first. Never issue a fresh send
-   to resolve an unknown outcome.
+   Retries only look up delivery, even after interruption before dispatch.
+   Reconcile unknown outcomes with the provider. Link a verified existing
+   account or let the challenge expire before starting a new enrollment.
 3. The invited account submits `enrollment_id` to `POST /enrollments/prove`
    using its own verified bearer and a fresh authentication within five
    minutes. This operation admits an unlinked identity solely to prove
@@ -108,8 +112,9 @@ with only the enrollment ID in backend-controlled
 [public metadata](https://clerk.com/docs/guides/users/extending). The API
 looks up the verified subject through Clerk and checks that binding.
 Keep metadata free of secrets. The adapter discards invitation URLs.
-It checks active sessions after revocation and leaves incomplete attempts
-pending. Test real delivery, metadata propagation, session revocation,
+It revokes pending sessions before active ones and checks each list
+until empty. Incomplete attempts remain pending.
+Test real delivery, metadata propagation, session revocation,
 rate limits and outage recovery in an authorized isolated tenant before
 release. Local evidence uses test adapters and loopback HTTP fixtures.
 

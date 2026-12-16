@@ -110,9 +110,19 @@ func (p *provider) Revoke(ctx context.Context, issuer, subject string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	// Pending sessions may become active while we revoke them.
+	for _, status := range []string{"pending", "active"} {
+		if err := p.revokeSessions(ctx, subject, status); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *provider) revokeSessions(ctx context.Context, subject, status string) error {
 	// The set shrinks on each revoke. Only an empty final read confirms it.
 	for {
-		list, err := p.sessions.List(ctx, &session.ListParams{UserID: &subject, Status: clerk.String("active")})
+		list, err := p.sessions.List(ctx, &session.ListParams{UserID: &subject, Status: &status})
 		if err != nil || list == nil {
 			return errUnavailable
 		}
