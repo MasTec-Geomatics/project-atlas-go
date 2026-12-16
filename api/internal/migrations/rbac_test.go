@@ -124,7 +124,7 @@ func checkGraphAudit(t *testing.T, ctx context.Context, db *pgx.Conn) {
 		SELECT NOT EXISTS (TABLE atlas_auth.user_roles)
 		   AND (SELECT authentication_cutoff IS NOT NULL FROM atlas_auth.users WHERE id=1)
 		   AND (SELECT bool_and(e::text NOT LIKE '%canary%'
-		            AND correlation_id = '6e9651fc-68a2-4629-87c4-a69139a902bf'
+		            AND correlation_id IS NOT DISTINCT FROM '6e9651fc-68a2-4629-87c4-a69139a902bf'
 		            AND safe_changes ?& ARRAY['before','after'])
 		           AND count(*) FILTER (WHERE action='roles.update') >= 1
 		           AND count(*) FILTER (WHERE action='role_permissions.insert') = 1

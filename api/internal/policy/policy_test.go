@@ -79,7 +79,8 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 		t.Fatal(err)
 	}
 	defer db.Close()
-	admin := identity.Subject{Issuer: "test", Subject: "user1", EmployeeID: 1, AuthenticatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Minute)}
+	deadline, _ := ctx.Deadline()
+	admin := identity.Subject{Issuer: "test", Subject: "user1", EmployeeID: 1, AuthenticatedAt: time.Now(), ExpiresAt: deadline}
 	change := func(actor identity.Subject, req Change, want error) Result {
 		t.Helper()
 		res, err := Apply(ctx, db, actor, req)
@@ -231,6 +232,8 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	blockWriter("UPDATE atlas_auth.users SET authentication_cutoff=clock_timestamp() WHERE id=1")
 	admin.AuthenticatedAt = time.Now()
 	blockWriter("DELETE FROM atlas_auth.user_roles WHERE user_id=1 AND role_id=3")
+	// Even reading a successful receipt requires current delegation authority.
+	change(admin, grant, ErrDenied)
 	assert(`SELECT count(*)>=2 FROM audit.iam_events WHERE outcome='denied' AND actor_id=1 AND action='create_role' AND reason_code IS NOT NULL`)
 	exec("INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES (1,3)")
 	blockWriter("UPDATE atlas_auth.users SET authentication_cutoff='infinity' WHERE id=1")
