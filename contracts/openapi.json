@@ -902,7 +902,7 @@
     "securitySchemes": {
       "ClerkSession": {
         "bearerFormat": "JWT",
-        "description": "Clerk session token with the configured Atlas API audience and browser origin. Access requires an active employee linked by issuer and subject and a matching Atlas reference role.",
+        "description": "Clerk session token with the configured Atlas API audience and browser origin. Access requires an active employee linked by issuer and subject and the operation's current Atlas permission.",
         "scheme": "bearer",
         "type": "http"
       }
@@ -962,7 +962,7 @@
             "description": "Valid session required"
           },
           "403": {
-            "description": "Atlas reference role required"
+            "description": "Requires the view_reference permission"
           },
           "503": {
             "description": "Service unavailable"
@@ -976,7 +976,8 @@
         "summary": "List Layers",
         "tags": [
           "reference"
-        ]
+        ],
+        "x-atlas-permission": "view_reference"
       }
     },
     "/api/v1/reference/loads": {
@@ -1002,7 +1003,7 @@
             "description": "Valid session required"
           },
           "403": {
-            "description": "Atlas reference role required"
+            "description": "Requires the view_reference permission"
           },
           "503": {
             "description": "Service unavailable"
@@ -1016,7 +1017,8 @@
         "summary": "List Loads",
         "tags": [
           "reference"
-        ]
+        ],
+        "x-atlas-permission": "view_reference"
       },
       "post": {
         "description": "Load a list of layer and state pairs. Returns right away; loads run in the background.\n\nPairs that share a link, such as several states from one national file, are loaded\nfrom a single download. Each pair is recorded in ``public.load_runs`` as ``queued``\nbefore this answers, one row per layer and state, and the row then records how the\nload went.\n\nA pair uses the state's own sources, or the layer's federal sources when the state has\nnone. A pair with ``federal_only`` set uses only the federal sources. Either way the\nload replaces all of the state's rows in the layer.\n\nArgs:\n    body: The layer and state pairs to load. Repeated pairs are loaded once.\n    background_tasks: FastAPI's background task list.\n    engine: Engine for the reference database.\n\nReturns:\n    The layer and state pairs being loaded.\n\nRaises:\n    HTTPException: 422 listing every pair that can't be loaded, including a pair that\n        already has a queued or running load, or is asked for both with and without\n        ``federal_only``. Nothing is started when any pair has a problem.",
@@ -1051,7 +1053,7 @@
             "description": "Valid session required"
           },
           "403": {
-            "description": "Atlas reference role required"
+            "description": "Requires the submit_loads permission"
           },
           "422": {
             "content": {
@@ -1075,7 +1077,8 @@
         "summary": "Start Loads",
         "tags": [
           "reference"
-        ]
+        ],
+        "x-atlas-permission": "submit_loads"
       }
     },
     "/api/v1/reference/loads/{run_id}/cancel": {
@@ -1117,7 +1120,7 @@
             "description": "Valid session required"
           },
           "403": {
-            "description": "Atlas reference role required"
+            "description": "Requires the cancel_loads permission"
           },
           "404": {
             "description": "Load does not exist"
@@ -1137,7 +1140,8 @@
         "summary": "Cancel Running Load",
         "tags": [
           "reference"
-        ]
+        ],
+        "x-atlas-permission": "cancel_loads"
       }
     },
     "/api/v1/reference/sources": {
@@ -1163,7 +1167,7 @@
             "description": "Valid session required"
           },
           "403": {
-            "description": "Atlas reference role required"
+            "description": "Requires the view_reference permission"
           },
           "503": {
             "description": "Service unavailable"
@@ -1177,7 +1181,8 @@
         "summary": "List Sources",
         "tags": [
           "reference"
-        ]
+        ],
+        "x-atlas-permission": "view_reference"
       },
       "post": {
         "description": "Add a source. A layer can have several sources for one state, such as one per county.\n\nArgs:\n    body: The new source.\n    engine: Engine for the reference database.\n    request: Request carrying the maintainer credential for a heavy source.\n\nReturns:\n    The saved source.\n\nRaises:\n    HTTPException: 422 for an unknown layer or state code.",
@@ -1207,7 +1212,7 @@
             "description": "Valid session required"
           },
           "403": {
-            "description": "Atlas source maintainer role required"
+            "description": "Requires the edit_sources permission"
           },
           "422": {
             "content": {
@@ -1231,7 +1236,8 @@
         "summary": "Create Source",
         "tags": [
           "reference"
-        ]
+        ],
+        "x-atlas-permission": "edit_sources"
       }
     },
     "/api/v1/reference/sources/checks": {
@@ -1253,7 +1259,7 @@
             "description": "Valid session required"
           },
           "403": {
-            "description": "Atlas reference role required"
+            "description": "Requires the view_reference permission"
           },
           "503": {
             "description": "Service unavailable"
@@ -1267,7 +1273,8 @@
         "summary": "List Source Checks",
         "tags": [
           "reference"
-        ]
+        ],
+        "x-atlas-permission": "view_reference"
       },
       "post": {
         "description": "Check the installed sources for updates. Join an active batch or submit a durable job. Progress streams as NDJSON. A minute without progress ends the stream with a failed event and leaves the batch available to a worker.",
@@ -1287,7 +1294,7 @@
             "description": "Valid session required"
           },
           "403": {
-            "description": "Atlas reference role required"
+            "description": "Requires the check_sources permission"
           },
           "503": {
             "description": "Service unavailable"
@@ -1301,7 +1308,8 @@
         "summary": "Run Source Checks",
         "tags": [
           "reference"
-        ]
+        ],
+        "x-atlas-permission": "check_sources"
       }
     },
     "/api/v1/reference/sources/{source_id}": {
@@ -1355,7 +1363,7 @@
             "description": "Valid session required"
           },
           "403": {
-            "description": "Atlas source maintainer role required"
+            "description": "Requires the edit_sources permission"
           },
           "404": {
             "description": "Source does not exist"
@@ -1385,7 +1393,8 @@
         "summary": "Update Source",
         "tags": [
           "reference"
-        ]
+        ],
+        "x-atlas-permission": "edit_sources"
       }
     },
     "/api/v1/reference/states": {
@@ -1416,7 +1425,7 @@
     },
     "/api/v1/reference/sources/check": {
       "post": {
-        "description": "Inspect a draft source using a registered provider without modifying the catalog or publishing data. Requires an Atlas maintainer or administrator. Progress and the final result stream as NDJSON.",
+        "description": "Inspect a draft source using a registered provider without modifying the catalog or publishing data. Requires inspect_sources. Progress and the final result stream as NDJSON.",
         "operationId": "reference-check_source",
         "requestBody": {
           "content": {
@@ -1443,7 +1452,7 @@
             "description": "Valid session required"
           },
           "403": {
-            "description": "Atlas reference role required"
+            "description": "Requires the inspect_sources permission"
           },
           "422": {
             "content": {
@@ -1467,7 +1476,8 @@
           {
             "ClerkSession": []
           }
-        ]
+        ],
+        "x-atlas-permission": "inspect_sources"
       }
     },
     "/api/v1/reference/sources/import": {
@@ -1499,7 +1509,7 @@
             "description": "Valid session required"
           },
           "403": {
-            "description": "Atlas source maintainer role required"
+            "description": "Requires the import_sources permission"
           },
           "422": {
             "content": {
@@ -1523,7 +1533,8 @@
         "summary": "Import Sources",
         "tags": [
           "reference"
-        ]
+        ],
+        "x-atlas-permission": "import_sources"
       }
     }
   }

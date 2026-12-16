@@ -2470,7 +2470,7 @@ export const getReferenceCheckSourceUrl = () => {
 };
 
 /**
- * Inspect a draft source using a registered provider without modifying the catalog or publishing data. Requires an Atlas maintainer or administrator. Progress and the final result stream as NDJSON.
+ * Inspect a draft source using a registered provider without modifying the catalog or publishing data. Requires inspect_sources. Progress and the final result stream as NDJSON.
  * @summary Check Source
  */
 export const referenceCheckSource = async (
@@ -2530,7 +2530,7 @@ export type ReferenceCheckSourceMutationError = ErrorType<void | SourceValidatio
 export type ReferenceCheckSourceMutationVariables = { data: CheckRequest };
 
 /**
- * Inspect a draft source using a registered provider without modifying the catalog or publishing data. Requires an Atlas maintainer or administrator. Progress and the final result stream as NDJSON.
+ * Inspect a draft source using a registered provider without modifying the catalog or publishing data. Requires inspect_sources. Progress and the final result stream as NDJSON.
  * @summary Check Source
  */
 export const useReferenceCheckSource = <
