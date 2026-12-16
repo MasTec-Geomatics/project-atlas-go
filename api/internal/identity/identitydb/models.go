@@ -8,10 +8,50 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AtlasAuthBootstrap struct {
+	Singleton bool
+	UserID    int64
+	SealedAt  pgtype.Timestamptz
+}
+
+type AtlasAuthExternalIdentity struct {
+	ID        int64
+	UserID    int64
+	Issuer    string
+	Subject   string
+	LinkedAt  pgtype.Timestamptz
+	RetiredAt pgtype.Timestamptz
+}
+
 type AtlasAuthReferenceRole struct {
 	Issuer    string
 	Subject   string
 	Role      string
 	GrantedAt pgtype.Timestamptz
 	GrantedBy string
+}
+
+type AtlasAuthUser struct {
+	ID                   int64
+	Name                 string
+	Email                string
+	Status               string
+	AuthenticationCutoff pgtype.Timestamptz
+	CreatedAt            pgtype.Timestamptz
+	UpdatedAt            pgtype.Timestamptz
+}
+
+type AuditIamEvent struct {
+	ID               int64
+	OccurredAt       pgtype.Timestamptz
+	ActorID          pgtype.Int8
+	ActorKind        string
+	ServicePrincipal pgtype.Text
+	TargetType       string
+	TargetID         string
+	Action           string
+	Outcome          string
+	ReasonCode       pgtype.Text
+	CorrelationID    pgtype.UUID
+	SafeChanges      []byte
 }
