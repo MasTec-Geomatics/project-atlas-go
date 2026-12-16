@@ -902,6 +902,7 @@
     "securitySchemes": {
       "ClerkSession": {
         "bearerFormat": "JWT",
+        "description": "Clerk session token with the configured Atlas API audience and browser origin. Access requires an active employee linked by issuer and subject and a matching Atlas reference role.",
         "scheme": "bearer",
         "type": "http"
       }

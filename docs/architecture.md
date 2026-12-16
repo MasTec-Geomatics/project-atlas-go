@@ -45,7 +45,7 @@ Clerk provides temporary sign-in. Okta integration depends on corporate availabi
 
 ### Approved IAM data model
 
-[ADR 0028](adr/0028-centralized-identity-and-access-management.md) and the [transition plan](iam-roadmap.md) separate current behavior from the approved target. Today the operational migrations store only fixed reference role assignments in `atlas_auth.reference_roles` for IAM. The original `operations.users` and role tables were design sketches. Do not create a second employee store.
+[ADR 0028](adr/0028-centralized-identity-and-access-management.md) and the [transition plan](iam-roadmap.md) separate current behavior from the approved target. The [Phase 3 implementation](identity-foundation.md) stores employees, exact external identity bindings, a permanent bootstrap seal and audit events. It consults legacy reference grants for the same pair after active identity checks. Configurable roles, database intent and worker receipts below are future work. The original `operations.users` and role tables were design sketches. Do not create a second employee store.
 
 | Authority | Relationships and integrity |
 | --- | --- |

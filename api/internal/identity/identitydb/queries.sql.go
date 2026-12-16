@@ -7,24 +7,45 @@ package identitydb
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const hasReferenceRole = `-- name: HasReferenceRole :one
-SELECT EXISTS (
-    SELECT 1 FROM atlas_auth.reference_roles
-    WHERE issuer = $1 AND subject = $2 AND role = ANY($3::text[])
-)
+const referenceAccess = `-- name: ReferenceAccess :one
+SELECT u.id, u.authentication_cutoff, u.status,
+       EXISTS (
+           SELECT FROM atlas_auth.reference_roles r
+           WHERE r.issuer = i.issuer AND r.subject = i.subject
+             AND r.role = ANY($1::text[])
+       ) AS allowed
+FROM atlas_auth.external_identities i
+JOIN atlas_auth.users u ON u.id = i.user_id
+WHERE i.issuer = $2 AND i.subject = $3
+  AND i.retired_at IS NULL
 `
 
-type HasReferenceRoleParams struct {
+type ReferenceAccessParams struct {
+	Roles   []string
 	Issuer  string
 	Subject string
-	Roles   []string
 }
 
-func (q *Queries) HasReferenceRole(ctx context.Context, arg HasReferenceRoleParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasReferenceRole, arg.Issuer, arg.Subject, arg.Roles)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+type ReferenceAccessRow struct {
+	ID                   int64
+	AuthenticationCutoff pgtype.Timestamptz
+	Status               string
+	Allowed              bool
+}
+
+// Keep link, employee and legacy grant decisions on a single snapshot.
+func (q *Queries) ReferenceAccess(ctx context.Context, arg ReferenceAccessParams) (ReferenceAccessRow, error) {
+	row := q.db.QueryRow(ctx, referenceAccess, arg.Roles, arg.Issuer, arg.Subject)
+	var i ReferenceAccessRow
+	err := row.Scan(
+		&i.ID,
+		&i.AuthenticationCutoff,
+		&i.Status,
+		&i.Allowed,
+	)
+	return i, err
 }

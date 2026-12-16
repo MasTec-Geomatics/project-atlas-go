@@ -6,6 +6,8 @@
 
 ## Context
 
+This section records the pre-Phase 3 baseline. See the [identity foundation](../identity-foundation.md) for current behavior.
+
 The [Go authorizer](../../api/internal/identity/permissions.go) depends on a concrete Clerk verifier.
 It translates each action into fixed role names and [queries](../../api/internal/identity/queries.sql)
 the [legacy table](../../api/internal/migrations/atlas/00002_reference_roles.sql)

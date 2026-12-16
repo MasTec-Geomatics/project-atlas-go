@@ -55,7 +55,7 @@ func (s server) ReferenceRunSourceChecks(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ctx := r.Context()
-	id, err := s.catalog.Checks.Submit(ctx, actor.Subject)
+	id, err := s.catalog.Checks.Submit(ctx, actor.Actor())
 	if err != nil {
 		sourceUnavailable(w)
 		return

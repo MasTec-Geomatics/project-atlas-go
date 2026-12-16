@@ -1,6 +1,6 @@
 # Implementation status
 
-**IAM Phase 2 covers independent acceptance contracts.** The owner approved [ADR 0028](adr/0028-centralized-identity-and-access-management.md) on 2026-12-16. The [IAM review sequence](iam-roadmap.md) takes priority over broader development and has separate phase numbers from the parity work below. Clerk and fixed reference roles remain in use. The [offline suite](../tests/acceptance/iam.sh) checks the published API contract. [Runtime cases](iam-acceptance.md) remain pending in phases 3–8.
+**IAM Phase 3 implements the [identity foundation](identity-foundation.md).** The owner merged the [Phase 2 acceptance contracts](https://github.com/MasTec-Geomatics/project-atlas-go/pull/38) on 2026-12-16. The [IAM review sequence](iam-roadmap.md) uses separate phase numbers from parity work. [Fixture evidence](iam-acceptance.md) covers Clerk verification, employee links, bootstrap and browser session isolation. Live tenant configuration and environment migration remain open. Phase 4 owns replacement of legacy reference roles.
 
 The verified Python reference revision is `f9ecbeffbfdd7888c0f72036a7f2966cd1cf532b`. The [Python parity project](https://github.com/orgs/MasTec-Geomatics/projects/4) tracks the issues for this revision. PRs #31 and #32 merged inspection, state filtering, scheduling, cache recovery and publication safeguards. The final cycle covers inspection feedback, interrupted update streams, large loads and provider compatibility. The [parity matrix](parity-matrix.md) tracks supported behavior, evidence and gaps.
 

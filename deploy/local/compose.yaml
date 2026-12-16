@@ -55,6 +55,7 @@ services:
       APP_ENV: ${APP_ENV:?required in Doppler}
       ATLAS_HTTP_ADDR: ${ATLAS_HTTP_ADDR:?required in Doppler}
       CLERK_JWT_KEY: ${CLERK_JWT_KEY:-}
+      ATLAS_API_AUDIENCE: ${ATLAS_API_AUDIENCE:-}
       CLERK_ISSUER: ${CLERK_ISSUER:-}
       ATLAS_WEB_ORIGIN: ${ATLAS_WEB_ORIGIN:?required in Doppler}
       <<: *databases

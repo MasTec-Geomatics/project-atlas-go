@@ -1,54 +1,70 @@
-import { ClerkProvider, SignInButton, UserButton, useAuth } from "@clerk/react";
-import { Alert, Button, Group, Loader, Stack } from "@mantine/core";
+import { Group, Loader, Stack } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { type ReactNode, useLayoutEffect, useState } from "react";
+import { type ComponentType, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { setSessionTokenProvider } from "@/api/fetcher";
+import { ClerkSession } from "@/auth/ClerkSession";
 
-export function AdminSession({ children }: { children: ReactNode }) {
-  const key = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
-  if (!key) {
-    return <Alert title="Reference administration unavailable">Sign-in is not configured.</Alert>;
-  }
-  return (
-    <ClerkProvider publishableKey={key}>
-      <Session>{children}</Session>
-    </ClerkProvider>
-  );
+interface SignedIn {
+  status: "signedIn";
+  sessionId: string;
+  getToken: () => Promise<string | null>;
+  accountMenu: ReactNode;
 }
 
-function Session({ children }: { children: ReactNode }) {
-  const { getToken, isLoaded, isSignedIn, sessionId } = useAuth();
-  if (!isLoaded) return <Loader aria-label="Loading sign-in" />;
-  if (!isSignedIn) {
-    return (
-      <Stack p="xl" align="flex-start">
-        <SignInButton mode="modal">
-          <Button>Sign in to Project Atlas</Button>
-        </SignInButton>
-      </Stack>
-    );
-  }
-  return (
-    <SignedInSession key={sessionId} getToken={getToken}>
-      {children}
-    </SignedInSession>
-  );
+type Session = { status: "loading" } | { status: "signedOut"; signIn: ReactNode } | SignedIn;
+
+export interface SessionProviderProps {
+  children: (session: Session) => ReactNode;
 }
 
-function SignedInSession({
+export function AdminSession({
   children,
-  getToken,
+  provider: Provider = ClerkSession,
 }: {
   children: ReactNode;
-  getToken: () => Promise<string | null>;
+  provider?: ComponentType<SessionProviderProps>;
 }) {
+  return (
+    <Provider>
+      {(session) => {
+        if (session.status === "loading") return <Loader aria-label="Loading sign-in" />;
+        if (session.status === "signedOut") {
+          return (
+            <Stack p="xl" align="flex-start">
+              {session.signIn}
+            </Stack>
+          );
+        }
+        return (
+          <SignedInSession key={session.sessionId} session={session}>
+            {children}
+          </SignedInSession>
+        );
+      }}
+    </Provider>
+  );
+}
+
+function SignedInSession({ children, session }: { children: ReactNode; session: SignedIn }) {
   const [queryClient] = useState(() => new QueryClient());
-  useLayoutEffect(() => setSessionTokenProvider(getToken), [getToken]);
+  // A provider can refresh its token callback without replacing the session.
+  const token = useRef(session.getToken);
+  useLayoutEffect(() => {
+    token.current = session.getToken;
+  }, [session.getToken]);
+  useLayoutEffect(() => {
+    const clear = setSessionTokenProvider(() => token.current());
+    return () => {
+      clear();
+      queryClient.clear();
+    };
+  }, [queryClient]);
+
   return (
     <QueryClientProvider client={queryClient}>
       <Group justify="flex-end" p="sm">
-        <UserButton />
+        {session.accountMenu}
       </Group>
       {children}
     </QueryClientProvider>

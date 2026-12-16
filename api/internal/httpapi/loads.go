@@ -108,7 +108,7 @@ func (s server) ReferenceStartLoads(w http.ResponseWriter, r *http.Request) {
 		loadProblems(w, problems)
 		return
 	}
-	if _, err := loads.Queue.SubmitValidated(r.Context(), actor.Subject, batch, validateLoadSource); err != nil {
+	if _, err := loads.Queue.SubmitValidated(r.Context(), actor.Actor(), batch, validateLoadSource); err != nil {
 		var pair *execution.BatchError
 		if errors.As(err, &pair) {
 			for i, request := range batch {

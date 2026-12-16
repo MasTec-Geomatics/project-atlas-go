@@ -63,28 +63,44 @@ function parseBody(text: string): unknown {
   }
 }
 
-let sessionTokenProvider: (() => Promise<string | null>) | undefined;
+type TokenProvider = () => Promise<string | null>;
 
-export function setSessionTokenProvider(provider: () => Promise<string | null>): () => void {
-  sessionTokenProvider = provider;
+let activeSession: { getToken: TokenProvider; controller: AbortController } | undefined;
+
+export function setSessionTokenProvider(getToken: TokenProvider): () => void {
+  activeSession?.controller.abort();
+  const session = { getToken, controller: new AbortController() };
+  activeSession = session;
   return () => {
-    if (sessionTokenProvider === provider) sessionTokenProvider = undefined;
+    if (activeSession === session) activeSession = undefined;
+    session.controller.abort();
   };
 }
 
 export async function atlasFetch(url: string, options: RequestInit): Promise<Response> {
-  const requestUrl = new URL(url, window.location.origin);
-  const token =
-    requestUrl.origin === window.location.origin && requestUrl.pathname.startsWith("/api/")
-      ? await sessionTokenProvider?.()
-      : null;
-  if (token) {
-    const headers = new Headers(options.headers);
-    headers.set("Authorization", `Bearer ${token}`);
-    return fetch(url, { ...options, headers, redirect: "error" });
-  } else {
+  const target = new URL(url, document.baseURI);
+  const headers = new Headers(options.headers);
+  if (target.origin !== window.location.origin || !target.pathname.startsWith("/api/")) {
+    headers.delete("Authorization");
+    return fetch(url, { ...options, headers, credentials: "omit" });
+  }
+
+  const session = activeSession;
+  let signal = options.signal;
+  if (session) {
+    signal = signal
+      ? AbortSignal.any([signal, session.controller.signal])
+      : session.controller.signal;
+    const token = await session.getToken();
+    signal.throwIfAborted();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    else headers.delete("Authorization");
+  } else if (!headers.has("Authorization")) {
     return fetch(url, options);
   }
+
+  // Use the checked destination even if the document base changed during token lookup.
+  return fetch(target.href, { ...options, signal, headers, redirect: "error" });
 }
 
 /**
