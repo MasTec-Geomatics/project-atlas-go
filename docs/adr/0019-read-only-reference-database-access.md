@@ -33,7 +33,13 @@ Test grants on existing and future objects, including style access. Protect logi
 
 ## Implementation Constraints
 
-Preserve the original admin-portal login lifecycle requirement. Review delegated role administration separately before implementation.
+Pending owner approval of the amendment below, the original portal login lifecycle remains a requirement. Delegated role administration still requires separate review before implementation.
+
+## Proposed amendment
+
+Upon owner approval, [Go ADR 0028](0028-centralized-identity-and-access-management.md) supersedes the unresolved delegated login management requirement above. Individual QGIS access, existing groups and all other controls in this ADR remain in force.
+
+Under the proposed IAM design, an administrator initiates setup or reset. The employee authenticates freshly and uses a one-use authorization to set their own credential before direct login is enabled. This replaces the initial password, first-login rotation and self-service reset flow described in historical Python ADR 0022. [Go ADR 0022](0022-provider-communication-rate-limiting-and-failure-recovery.md) governs provider communication, rate limiting and failure recovery.
 
 ## References
 

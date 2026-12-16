@@ -1,6 +1,6 @@
 # Project Atlas architecture
 
-The Go repository is in the documentation phase. This page describes the target system. The independent Python repository supplies behavioral evidence for the reimplementation. See the [README](../README.md) for product scope, the [ADR index](adr/README.md) for decision status, and the [contribution guide](../CONTRIBUTING.md) for development standards.
+This page describes the target system. See [implementation status](implementation-status.md) for delivered behavior. The independent Python repository supplies behavioral evidence for the reimplementation. See the [README](../README.md) for product scope, the [ADR index](adr/README.md) for decision status, and the [contribution guide](../CONTRIBUTING.md) for development standards.
 
 ## System context and logical architecture
 
@@ -43,6 +43,19 @@ A version-controlled OpenAPI specification drives Go interfaces through oapi-cod
 
 Clerk provides temporary sign-in. Okta integration depends on corporate availability. The API verifies identity and resolves Atlas roles for each protected action. PostgreSQL grants and storage access enforce the corresponding data boundaries, including for authorized direct QGIS use. The reviewed Python routes have no implemented Atlas identity or role enforcement to carry over. [Identity decision](adr/0016-identity-provider-and-application-authorization.md)
 
+### Proposed IAM data model
+
+[ADR 0028](adr/0028-centralized-identity-and-access-management.md) and the [transition plan](iam-roadmap.md) separate current behavior from the proposed target. Today the operational migrations store only fixed reference role assignments in `atlas_auth.reference_roles` for IAM. The original `operations.users` and role tables were design sketches. Do not create a second employee store.
+
+| Authority | Relationships and integrity |
+| --- | --- |
+| `atlas_auth.users` | One permanent employee ID. Tasks, reviews, attribution and assignments use that same key. Zero or more external identities per employee, each issuer and subject pair unique even after retirement. |
+| Application policy | Two many-to-many relations connect employees to roles and roles to code-defined permissions. Composite keys prevent duplication. Remove current edges on revocation, retain audit history and invalidate assignments on retirement. Derive effective access on demand. |
+| Database intent | At most one account per employee and cluster. A current grant references a migration-controlled approved group. No edge from application roles. PostgreSQL catalogs determine actual access. Target-side bindings and operation receipts protect against renamed or recreated logins. |
+| Operations and audit | Durable operations track external work. Append-only IAM events record decisions and outcomes. Keep direct database actor names and historical snapshots independently of current grants. |
+
+The [DBML](atlas-db.dbml) models logical relationships. In forward migrations enforce checked states, nonblank identifiers, valid operation targets and actor kinds, unique keys, indexed foreign keys and restrictive deletion. Keep cluster identities and reference-side audit correlation independent of cross-database joins.
+
 Procore owns corporate project records and collaboration. Atlas owns Geomatics tasks, status, assignments, standards, reviews and release history. A manager may assign a task or make it eligible for self-claim. Claims must be atomic. Sync only authorized corporate metadata using stable source identifiers. Power BI consumes approved data or exposes authorized reports. Autodesk Docs provides authorized access to CAD documents. Clarify API availability, approval, credentials and permitted data flows before enabling any corporate interface. [Enterprise integrations](adr/0014-enterprise-integrations-and-data-ownership.md)
 
 WIP access is restricted in the application, database and underlying storage. An authorized reviewer approves a specific revision, and an authorized publisher transfers that snapshot to its designated Procore destination. Rejection retains the reviewed revision and notes. Publication success is recorded independently of approval, including destination and content identity. [Controlled release](adr/0015-controlled-deliverable-release-and-wip-isolation.md)
@@ -53,7 +66,7 @@ Use PostgreSQL/PostGIS with separate pools, migrations and grants for both datab
 
 | Database | Ownership and access |
 | --- | --- |
-| `atlas` | The `operations`, `gis`, `standards` and `audit` schemas hold Atlas-owned operational records, survey data, coordinate profiles and point codes, and audit history. Database auditing covers application changes and authorized direct edits. |
+| `atlas` | The `atlas_auth`, `operations`, `gis`, `standards` and `audit` schemas hold Atlas-owned operational records, survey data, coordinate profiles and point codes, and audit history. Database auditing covers application changes and authorized direct edits. |
 | `reference` | Subject schemas hold published public and licensed layers. The database also owns staging, source definitions, provenance and load history. QGIS readers use individual PostgreSQL logins with read-only grants and verified TLS. |
 
 Where useful, both databases can share a PostgreSQL instance. Separate connection pools retain each database's own security and migration boundary. Avoid cross-database write invariants and budget shared server connections across components. Preserve the input CRS, datum and units and validate transformations. Reference layers use WGS84 for publication. Survey and measurement workflows retain their required precision and use appropriate CRS or geography operations. [Database design decision](adr/0004-postgresql-and-postgis-data-architecture.md) · [Reference access decision](adr/0019-read-only-reference-database-access.md)
@@ -161,7 +174,7 @@ flowchart LR
 
 ### Database design evidence
 
-The [Atlas DBML](atlas-db.dbml) and [reference DBML](reference-db.dbml) are historical design snapshots from the original checkout at `d3d4764`. The initial Go physical schema is defined by the [Goose migrations](../api/internal/migrations). The accepted logical target, including its entities and relationships, is in [ADR 0017](adr/0017-reference-database-architecture.md). ADR numbers inside those files refer to the original repository. The original migrations are authoritative for migrated schema. Loader-created objects are evidenced separately by the source and tests. Review both before authoring a Go migration baseline.
+The [Atlas DBML](atlas-db.dbml) updates the historical snapshot at `d3d4764` with the proposed Go IAM model and related employee references. The [reference DBML](reference-db.dbml) remains a historical snapshot. The initial Go physical schema is defined by the [Goose migrations](../api/internal/migrations). The accepted logical target, including its entities and relationships, is in [ADR 0017](adr/0017-reference-database-architecture.md). Except for explicit Go references, ADR numbers in those files refer to the original repository. The original migrations are authoritative for migrated schema. Loader-created objects are evidenced separately by the source and tests. Review both before authoring a Go migration baseline.
 
 | Area | Verified difference or limitation |
 | --- | --- |
@@ -231,4 +244,4 @@ Evidence comes from the local Python checkout at `d3d4764`. Reviewed its README,
 - Original test tooling ADR 0016 describes an adjacent test database. The reviewed API and web fixtures start disposable PostgreSQL containers. Go tests should preserve that isolation.
 - The original Podman decision and existing Docker Compose database configuration coexist. Go uses Docker Compose by explicit project direction. Existing deployment topology is evidence of the previous system, and final Go production hosting is open.
 - Original ADR 0017 mentions AWS S3 for elevation rasters and original ADR 0014 mentions Sentry. The Go decisions keep the physical storage provider open and adopt the observability stack in [ADR 0023](adr/0023-observability-structured-logging-and-distributed-tracing.md).
-- Original ADR 0022 calls for delegated database login management in Atlas. The requirement carries forward and the mechanism needs security design. Original ADR 0023's shared QGIS styles are covered by the QGIS and reference access decisions. See the [ADR coverage and follow-up proposals](adr/README.md#original-decision-coverage).
+- Historical Python ADR 0022 calls for delegated database login management in Atlas. [Go ADR 0022](adr/0022-provider-communication-rate-limiting-and-failure-recovery.md) covers provider communication. [Go ADR 0028](adr/0028-centralized-identity-and-access-management.md) proposes the IAM design and supersedes the unresolved delegated login requirement in Go ADR 0019 upon owner approval. Original ADR 0023's shared QGIS styles are covered by the QGIS and reference access decisions. See the [ADR coverage and follow-up proposals](adr/README.md#original-decision-coverage).

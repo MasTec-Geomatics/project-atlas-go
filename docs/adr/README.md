@@ -36,6 +36,7 @@ Dates in ADR headers record when the foundation documentation was written. The d
 | 0025 | [Source lifecycle, health monitoring and scheduling](0025-source-lifecycle-health-monitoring-and-scheduling.md) | Accepted | 2026-12-11 | Manage source lifecycle and authorize scheduled refresh separately from monitoring |
 | 0026 | [Reference administration, security and configuration auditing](0026-reference-administration-security-and-configuration-auditing.md) | Accepted | 2026-12-11 | Enforce RBAC and audit source revisions and administrative actions |
 | 0027 | [Local development and agent isolation](0027-agent-development.md) | Accepted | 2026-12-14 | Amend ADR 0010 for mise and gofumpt and isolate local development roles |
+| 0028 | [Centralized Identity and Access Management](0028-centralized-identity-and-access-management.md) | Proposed | — | Amend 0016, 0019 and 0026 for employee identity, dynamic permissions and delegated PostgreSQL administration |
 
 ADRs 0007, 0017, 0018 and 0020 record their project owner-approved amendments dated 2026-12-11. See the [open-decisions register](../open-decisions.md) for implementation choices still pending.
 
@@ -62,12 +63,11 @@ These numbers refer to the original Project-Atlas checkout at `d3d4764`. The ori
 | 0009 enterprise ownership, 0010 controlled release, 0012 authentication | 0014–0016 preserve ownership, restricted WIP, approval and identity boundaries. |
 | 0016 Python tooling | 0010 adopts component-native tooling, keeps Just, and reserves uv for approved Python components. |
 | 0017 reference database, 0018 loader, 0021 state boundaries | 0017, 0018 and 0020 preserve reference design and ingestion behavior. 0021–0026 define the configuration, acquisition, operational and security extensions. |
-| 0019 reference access, 0022 login management | 0019 preserves database grants and the delegated login lifecycle requirement. See the administration proposal below. |
+| 0019 reference access, Python ADR 0022 login management | Go ADR 0019 preserves individual database grants. Upon owner approval, [Go ADR 0028](0028-centralized-identity-and-access-management.md) supersedes its unresolved delegated login requirement. [Go ADR 0022](0022-provider-communication-rate-limiting-and-failure-recovery.md) covers provider communication. |
 | 0020 API versioning | 0006 preserves versioned URLs and stable operation IDs while moving to a checked-in specification. |
 
 ### Additional ADR proposals
 
 - **HTTP operational conventions.** Carry forward request correlation with `X-Request-ID`, redacted JSON errors and structured logs. Specify the liveness/readiness split and reconcile `/api/ready` with the original versioning rule before adding a route. Follow ADR 0023 for accepted observability requirements. Original ADR 0014.
-- **Delegated reference database login administration.** Preserve Atlas Admin management of individual reader and maintainer accounts and the original initial-password, first-login rotation and self-service reset requirements. Decide how to grant limited role administration, verify passwords safely and audit lifecycle changes before implementing the portal. Original ADR 0022.
 
 The project owner confirmed prior acceptance of Go, Chi, pgx, sqlc, Goose, OpenAPI, oapi-codegen and Orval in the functional parity assignment. Original acceptance dates were not supplied. See [open decisions](../open-decisions.md) for delegated work and production prerequisites.

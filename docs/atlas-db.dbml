@@ -6,46 +6,127 @@ Project atlas {
   database_type: 'PostgreSQL'
   Note: '''
   Geomatics working data. Public GIS layers live in the separate reference database (ADR 0017).
-  Every table is audited: each insert, update, and delete writes a row to audit.record_changes.
+  Audit operational writes in audit.record_changes and IAM decisions in audit.iam_events. Exclude audit sinks and all secret material.
   '''
 }
 
 // ---------------------------------------------------------------
-// operations: users and roles
-// ---------------------------------------------------------------
+// Proposed Go ADR 0028. Remaining domain tables derive from the Python design.
+// Implemented atlas_auth.reference_roles is migration input only.
 
-Table operations.users {
+Table atlas_auth.users {
   id bigint [pk, increment]
-  okta_id text [unique, not null, note: 'Identity provider user ID, for SSO login only. Clerk first, then Okta (ADR 0012)']
   name text [not null]
-  email text [unique, not null]
-  created_at timestamptz [not null, default: `now()`]
-  updated_at timestamptz [not null, default: `now()`]
-
-  Note: 'Roles and permissions come from user_roles, not the identity provider.'
-}
-
-Table operations.roles {
-  id bigint [pk, increment]
-  name text [unique, not null, note: 'e.g. GE, GE Manager, reviewer, publisher, maintainer']
-  description text
+  email text [not null, note: 'Contact only. Never use as a linking key.']
+  status text [not null, note: 'pending, active or inactive']
+  authentication_cutoff timestamptz
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
 }
 
-Table operations.user_roles {
+Table atlas_auth.external_identities {
   id bigint [pk, increment]
-  user_id bigint [not null, ref: > operations.users.id]
-  role_id bigint [not null, ref: > operations.roles.id]
-  granted_by bigint [ref: > operations.users.id]
-  created_at timestamptz [not null, default: `now()`]
-
+  user_id bigint [not null, ref: > atlas_auth.users.id]
+  issuer text [not null]
+  subject text [not null]
+  linked_at timestamptz [not null]
+  retired_at timestamptz
   indexes {
-    (user_id, role_id) [unique]
+    (issuer, subject) [unique]
+    user_id
   }
 }
 
-// ---------------------------------------------------------------
+Table atlas_auth.roles {
+  id bigint [pk, increment]
+  name text [unique, not null]
+  description text
+  retired_at timestamptz
+}
+
+Table atlas_auth.permissions {
+  id bigint [pk, increment]
+  capability text [unique, not null, note: 'Code-defined and migration-seeded']
+  description text [not null]
+}
+
+Table atlas_auth.user_roles {
+  user_id bigint [not null, ref: > atlas_auth.users.id]
+  role_id bigint [not null, ref: > atlas_auth.roles.id]
+  indexes {
+    (user_id, role_id) [pk]
+    role_id
+  }
+}
+
+Table atlas_auth.role_permissions {
+  role_id bigint [not null, ref: > atlas_auth.roles.id]
+  permission_id bigint [not null, ref: > atlas_auth.permissions.id]
+  indexes {
+    (role_id, permission_id) [pk]
+    permission_id
+  }
+}
+
+Table atlas_auth.database_accounts {
+  id bigint [pk, increment]
+  user_id bigint [not null, ref: > atlas_auth.users.id]
+  cluster_key text [not null]
+  login_name text [not null]
+  desired_state text [not null, note: 'setup, enabled, disabled or revoked']
+  generation bigint [not null]
+  indexes {
+    (user_id, cluster_key) [unique]
+    (cluster_key, login_name) [unique]
+  }
+}
+
+Table atlas_auth.approved_database_roles {
+  id bigint [pk, increment]
+  group_name text [unique, not null, note: 'Closed set of reference_reader and reference_maintainer']
+}
+
+Table atlas_auth.database_role_grants {
+  account_id bigint [pk, ref: - atlas_auth.database_accounts.id]
+  database_role_id bigint [not null, ref: > atlas_auth.approved_database_roles.id]
+  Note: 'Desired direct group only. Absence means no grant.'
+}
+
+Table atlas_auth.operations {
+  id bigint [pk, increment]
+  actor_id bigint [not null, ref: > atlas_auth.users.id]
+  target_user_id bigint [ref: > atlas_auth.users.id]
+  account_id bigint [ref: > atlas_auth.database_accounts.id]
+  action text [not null]
+  request_key uuid [not null]
+  safe_request_fingerprint text [not null]
+  generation bigint [not null]
+  state text [not null]
+  created_at timestamptz [not null]
+  indexes {
+    (actor_id, request_key) [unique]
+    (state, created_at)
+  }
+  Note: 'Exactly one target, employee for invitations or account for SQL operations. No credential payload.'
+}
+
+Table audit.iam_events {
+  id bigint [pk, increment]
+  occurred_at timestamptz [not null]
+  actor_id bigint [ref: > atlas_auth.users.id]
+  actor_kind text [not null, note: 'employee, service or unauthenticated denial']
+  service_principal text
+  target_type text [not null]
+  target_id text [not null]
+  action text [not null]
+  outcome text [not null]
+  reason_code text
+  correlation_id uuid [not null]
+  operation_id bigint [ref: > atlas_auth.operations.id]
+  safe_changes jsonb
+  Note: 'Append-only. Only the identifier matching actor_kind is populated. Allowlisted deltas only.'
+}
+
 // operations: projects
 // ---------------------------------------------------------------
 
@@ -88,8 +169,8 @@ Table operations.tasks {
   priority text [not null, note: 'check: OPEN, values not yet listed']
   status text [not null, note: 'check: OPEN, values not yet listed']
   due_date date
-  assigned_to bigint [ref: > operations.users.id, note: 'NULL = in the shared queue']
-  assigned_by bigint [ref: > operations.users.id, note: 'NULL when claimed from the queue']
+  assigned_to bigint [ref: > atlas_auth.users.id, note: 'NULL = in the shared queue']
+  assigned_by bigint [ref: > atlas_auth.users.id, note: 'NULL when claimed from the queue']
   requires_review boolean [not null, default: false]
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
@@ -116,7 +197,7 @@ Table operations.task_events {
   event_type text [not null, note: "check: 'created' | 'assigned' | 'claimed' | 'status_changed'"]
   from_status text
   to_status text
-  user_id bigint [not null, ref: > operations.users.id]
+  user_id bigint [not null, ref: > atlas_auth.users.id]
   created_at timestamptz [not null, default: `now()`]
 
   Note: 'Automatic task history shown in the app. Append-only.'
@@ -125,7 +206,7 @@ Table operations.task_events {
 Table operations.task_updates {
   id bigint [pk, increment]
   task_id bigint [not null, ref: > operations.tasks.id]
-  author_id bigint [not null, ref: > operations.users.id]
+  author_id bigint [not null, ref: > atlas_auth.users.id]
   body text [not null, note: 'What happened, what is next']
   is_blocker boolean [not null, default: false, note: 'Blocked and needs assistance']
   created_at timestamptz [not null, default: `now()`]
@@ -171,7 +252,7 @@ Table operations.deliverable_revisions {
 Table operations.deliverable_reviews {
   id bigint [pk, increment]
   revision_id bigint [not null, ref: > operations.deliverable_revisions.id]
-  reviewer_id bigint [not null, ref: > operations.users.id]
+  reviewer_id bigint [not null, ref: > atlas_auth.users.id]
   decision text [not null, note: "check: 'approved' | 'rejected'"]
   notes text [note: 'Required when rejected: what needs to change']
   reviewed_at timestamptz [not null, default: `now()`]
@@ -286,7 +367,7 @@ Table audit.record_changes {
 
   Note: '''
   Append-only. Nobody gets UPDATE or DELETE on this table.
-  No foreign key to users, so the log survives if a user is removed.
+  No foreign key to users, so the log survives independently of identity migration.
   '''
 }
 
@@ -295,9 +376,16 @@ Table audit.record_changes {
 // ---------------------------------------------------------------
 
 TableGroup users_and_roles {
-  operations.users
-  operations.roles
-  operations.user_roles
+  atlas_auth.users
+  atlas_auth.external_identities
+  atlas_auth.roles
+  atlas_auth.permissions
+  atlas_auth.user_roles
+  atlas_auth.role_permissions
+  atlas_auth.database_accounts
+  atlas_auth.approved_database_roles
+  atlas_auth.database_role_grants
+  atlas_auth.operations
 }
 
 TableGroup projects {
@@ -331,4 +419,5 @@ TableGroup standards {
 
 TableGroup audit {
   audit.record_changes
+  audit.iam_events
 }
