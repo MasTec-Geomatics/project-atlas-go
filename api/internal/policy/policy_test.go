@@ -155,7 +155,7 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 		}
 		return id
 	}
-	change(admin, revoke, ErrDenied)
+	change(admin, revoke, ErrInvalid)
 	revoke.AssignmentID = assignment()
 	removed := change(admin, revoke, nil)
 	assert(`SELECT count(*)=1 FROM audit.iam_events WHERE action='revoke_role' AND outcome='success'

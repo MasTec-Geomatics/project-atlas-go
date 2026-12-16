@@ -32,6 +32,7 @@ const (
 )
 
 var (
+	ErrInvalid  = errors.New("invalid policy request")
 	ErrDenied   = errors.New("policy change denied")
 	ErrConflict = errors.New("policy change conflicts with current state")
 )
@@ -96,7 +97,10 @@ func (r Change) apply(ctx context.Context, q *policydb.Queries, actor identity.S
 	if !time.Now().Before(actor.ExpiresAt) || !identity.SessionCurrent(actor.AuthenticatedAt, authority.AuthenticationCutoff) {
 		return Result{}, ErrDenied
 	}
-	if !r.valid() || (r.Action == Assign && r.UserID == actor.EmployeeID) {
+	if !r.valid() {
+		return Result{}, ErrInvalid
+	}
+	if r.Action == Assign && r.UserID == actor.EmployeeID {
 		return Result{}, ErrDenied
 	}
 	key := sha256.Sum256([]byte(r.Key))
@@ -269,6 +273,8 @@ func (r Change) failure(ctx context.Context, db *pgxpool.Pool, actor identity.Su
 	var pg *pgconn.PgError
 	errors.As(cause, &pg)
 	switch {
+	case errors.Is(cause, ErrInvalid):
+		d.Outcome, d.Reason = "denied", "invalid_request"
 	case errors.Is(cause, ErrConflict), pg != nil && pg.Code == "23505":
 		cause = ErrConflict
 		d.Outcome, d.Reason = "denied", "conflict"

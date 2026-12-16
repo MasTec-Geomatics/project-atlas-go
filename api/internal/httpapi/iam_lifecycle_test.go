@@ -135,6 +135,12 @@ func TestIAMAdministration(t *testing.T) {
 			t.Fatalf("proof %s: %+v %v", subject, r, err)
 		}
 	}
+	employee("missing-email", IAMEmployeeChange{Action: CreateEmployee, Name: "Incomplete"}, 400)
+	role("missing-instance", IAMRoleChange{Action: RevokeRole, UserId: 4, RoleId: 1, Version: 1}, 400)
+	var count int
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM audit.iam_events WHERE actor_id=1 AND reason_code='invalid_request' AND outcome='denied'").Scan(&count); err != nil || count != 2 {
+		t.Fatalf("invalid command audit count %d: %v", count, err)
+	}
 	create := IAMEmployeeChange{Action: CreateEmployee, Name: "Employee", Email: "new@example.org"}
 	employee("not-admin", create, 403, asIAM("basic"))
 	pending := employee("create", create, 200)

@@ -79,6 +79,8 @@ func iamResponse(w http.ResponseWriter, payload any, err error) {
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, payload)
+	case errors.Is(err, policy.ErrInvalid), errors.Is(err, lifecycle.ErrInvalid):
+		invalidIAM(w)
 	case errors.Is(err, policy.ErrConflict), errors.Is(err, lifecycle.ErrConflict):
 		writeJSON(w, http.StatusConflict, IAMError{Detail: "Change conflicts with current state"})
 	case errors.Is(err, policy.ErrDenied), errors.Is(err, lifecycle.ErrDenied):

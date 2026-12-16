@@ -24,6 +24,7 @@ import (
 )
 
 var (
+	ErrInvalid  = errors.New("invalid lifecycle request")
 	ErrDenied   = errors.New("employee change denied")
 	ErrConflict = errors.New("employee change conflicts with current state")
 )
@@ -101,7 +102,7 @@ func (op *operation) prepare(ctx context.Context, q *lifecycledb.Queries, provid
 		return identity.ErrUnauthenticated
 	}
 	if !op.valid() {
-		return ErrDenied
+		return ErrInvalid
 	}
 	scope := []byte(strconv.FormatInt(op.actor.EmployeeID, 10))
 	if op.Action == "prove" {
@@ -348,6 +349,8 @@ func (op *operation) failure(ctx context.Context, q *lifecycledb.Queries, cause 
 		d.Outcome, d.Reason = "denied", "invalid_session"
 	case errors.Is(cause, identity.ErrUnavailable):
 		d.Outcome, d.Reason = "failed", "provider_error"
+	case errors.Is(cause, ErrInvalid):
+		d.Outcome, d.Reason = "denied", "invalid_request"
 	case errors.Is(cause, ErrConflict), pg != nil && pg.Code == "23505":
 		cause = ErrConflict
 		d.Outcome, d.Reason = "denied", "conflict"
