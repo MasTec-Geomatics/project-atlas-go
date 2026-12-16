@@ -170,6 +170,9 @@ for scenario in success unsigned unstaged assume-unchanged skip-worktree adr wor
     git init --quiet --initial-branch=test/workflow-fixture "$work/$scenario"
     cd "$work/$scenario"
     cp -R "$root"/{justfile,.githooks,.github,docs,AGENTS.md} .
+    mkdir -p scripts deploy
+    cp -R "$root/scripts/release" scripts/
+    cp -R "$root/deploy/production" deploy/
     git config user.name Test
     git config user.email test@example.invalid
     if [[ $scenario != folded ]]; then git config core.hooksPath .githooks; fi

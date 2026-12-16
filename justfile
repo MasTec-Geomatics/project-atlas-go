@@ -7,8 +7,8 @@ run := compose + " run --rm --no-deps"
 export AGENTIC_STATE_ROOT := env("XDG_STATE_HOME", home_directory() / ".local/state") / "agentic-dev"
 export CODEX_ACCESS := "ro"
 export CODEX_BASELINE := AGENTIC_STATE_ROOT / `stat -c '%d-%i' .` / "baseline"
-shell_sources := ".githooks/* tests/*.sh tests/acceptance/*.sh"
-protected_mounts := "tests/acceptance tests/workflow.sh justfile .githooks .gitattributes .devcontainer .codex .claude .greptile mise.toml AGENTS.md CLAUDE.md .coderabbit.yaml docs/quality-gates.md docs/adr .github/workflows"
+shell_sources := ".githooks/* scripts/release/*.sh deploy/production/*.sh tests/*.sh tests/acceptance/*.sh"
+protected_mounts := "tests/acceptance tests/workflow.sh justfile .githooks .gitattributes .devcontainer .codex .claude .greptile mise.toml AGENTS.md CLAUDE.md .coderabbit.yaml docs/quality-gates.md docs/adr .github/workflows scripts/release deploy/production"
 protected := protected_mounts + " .gitmodules ':(glob)**/.gitattributes' ':(glob)**/.greptile/**' ':(glob)**/CLAUDE*.md' ':(glob)**/.claude/**' ':(glob)**/.mcp.json'"
 auth_volumes := "agentic-codex agentic-claude agentic-coderabbit"
 export GIT_NO_REPLACE_OBJECTS := "1"
@@ -166,8 +166,8 @@ _snapshot task host=".git":
     @git --git-dir="$2" for-each-ref --format='%(refname) %(objectname)' refs/heads/main refs/remotes/origin/main
     @git ls-tree -r HEAD | sed -n '/^160000 /p' | sha256sum
     @git ls-files --stage | sed -n '/^160000 /p' | sha256sum
-    @git -c core.commitGraph=false ls-tree -rz HEAD -- docs/adr .github/workflows | sha256sum
-    @tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - docs/adr .github/workflows | sha256sum
+    @git -c core.commitGraph=false ls-tree -rz HEAD -- docs/adr .github/workflows scripts/release deploy/production | sha256sum
+    @tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - docs/adr .github/workflows scripts/release deploy/production | sha256sum
 
 _clean-protected:
     @hidden="$(git -c core.fsmonitor=false ls-files -v | sed -n '/^[a-zS] /p')"; [[ -z "$hidden" ]] || { echo "Hidden index entries (assume-unchanged or skip-worktree): $hidden"; exit 1; }
@@ -402,6 +402,9 @@ web-test:
 test: _ready api-unit web-test workflow-test
 
 test-integration: _ready
+    scripts/release/test-tag.sh
+    scripts/release/test-images.sh
+    deploy/production/test.sh
     bash tests/local-compose.sh
     docker info >/dev/null
     ogr2ogr --version

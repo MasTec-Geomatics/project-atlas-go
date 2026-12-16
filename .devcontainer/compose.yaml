@@ -64,6 +64,8 @@ services:
       - ../docs/quality-gates.md:/workspace/docs/quality-gates.md:ro
       - ../docs/adr:/workspace/docs/adr:ro
       - ../.github/workflows:/workspace/.github/workflows:ro
+      - ../scripts/release:/workspace/scripts/release:ro
+      - ../deploy/production:/workspace/deploy/production:ro
       - ../tests/acceptance:/workspace/tests/acceptance:ro
       - ../tests/workflow.sh:/workspace/tests/workflow.sh:ro
       - codex-state:/home/developer/.codex
