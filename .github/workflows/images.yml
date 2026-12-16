@@ -1,74 +1,207 @@
 name: Build Atlas release images
+run-name: Atlas ${{ inputs.version }} (publish = ${{ inputs.publish }})
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Immutable release version
+        description: Signed version on main, e.g. v0.1.0-rc.1
         required: true
         type: string
       publish:
-        description: Publish images to GitHub Container Registry
+        description: Request owner approval to publish to GHCR and GitHub Releases
         default: false
         type: boolean
 
 permissions:
   contents: read
-  packages: write
+
+concurrency:
+  group: atlas-images-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  PUBLISH: ${{ inputs.publish }}
+  RELEASE_OWNER_ID: ${{ vars.RELEASE_OWNER_ID }}
+  RELEASE_ALLOWED_SIGNERS: ${{ vars.RELEASE_ALLOWED_SIGNERS }}
 
 jobs:
-  images:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: api
-            context: .
-            file: api/Dockerfile
-            target: api
-          - name: worker
-            context: .
-            file: api/Dockerfile
-            target: worker
-          - name: migrate
-            context: .
-            file: api/Dockerfile
-            target: migration
-          - name: web
-            context: web
-            file: web/Dockerfile
-            target: ""
+  candidate:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Validate image identity
-        id: image
-        env:
-          VERSION: ${{ inputs.version }}
-          OWNER: ${{ github.repository_owner }}
-          COMPONENT: ${{ matrix.name }}
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          CLERK_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
         run: |
-          if [[ ! "$VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            exit 1
-          fi
-          echo "tag=ghcr.io/${OWNER,,}/project-atlas-go-$COMPONENT:$VERSION" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        if: ${{ inputs.publish }}
+          scripts/release/check-candidate.sh
+          if [[ "$PUBLISH" == true ]]; then [[ "$CLERK_KEY" == pk_live_* ]]; fi
+
+  verify:
+    needs: candidate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          version: 2026.12.8
+      - run: sudo apt-get update && sudo apt-get install -y gdal-bin
+      - run: just build-dev
+      - run: just versions
+      - run: just verify
+
+  images:
+    needs: verify
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - {name: api, context: ., file: api/Dockerfile, target: api}
+          - {name: worker, context: ., file: api/Dockerfile, target: worker}
+          - {name: migrate, context: ., file: api/Dockerfile, target: migration}
+          - {name: web, context: web, file: web/Dockerfile, target: ""}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           target: ${{ matrix.target }}
-          tags: ${{ steps.image.outputs.tag }}
-          push: ${{ inputs.publish }}
+          tags: atlas-${{ matrix.name }}:${{ inputs.version }}
+          load: true
+          labels: |
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           build-args: |
             ATLAS_VERSION=${{ inputs.version }}
             VITE_APP_VERSION=${{ inputs.version }}
             VITE_CLERK_PUBLISHABLE_KEY=${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: atlas-${{ matrix.name }}:${{ inputs.version }}
+          format: spdx-json
+          output-file: ${{ matrix.name }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - if: inputs.publish
+        env:
+          COMPONENT: ${{ matrix.name }}
+        run: docker save -o image.tar "atlas-$COMPONENT:$VERSION"
+      - if: inputs.publish
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ matrix.name }}
+          path: |
+            image.tar
+            ${{ matrix.name }}.spdx.json
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    needs: images
+    environment: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        component: [api, worker, web, migrate]
+    env:
+      COMPONENT: ${{ matrix.component }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-${{ matrix.component }}
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Push and sign the exact build
+        id: image
+        run: |
+          set -euo pipefail
+          name="ghcr.io/${GITHUB_REPOSITORY,,}-$COMPONENT"
+          docker load -i image.tar
+          docker tag "atlas-$COMPONENT:$VERSION" "$name:$VERSION"
+          docker push "$name:$VERSION" | tee push.log
+          digest=$(awk '/digest: sha256:/ {print $3}' push.log)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          ref="$name@$digest"
+          cosign sign --yes "$ref"
+          printf 'name=%s\ndigest=%s\n' "$name" "$digest" >> "$GITHUB_OUTPUT"
+          jq -n --arg key "$COMPONENT" --arg digest "$digest" '{($key): $digest}' > "$COMPONENT.digest.json"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          sbom-path: ${{ matrix.component }}.spdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.component }}
+          path: |
+            *.digest.json
+            *.spdx.json
+          if-no-files-found: error
+
+  release:
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: assets
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Verify all artifacts before creating the immutable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          scripts/release/check-candidate.sh
+          jq -s --arg version "$VERSION" --arg commit "$GITHUB_SHA" \
+            '{version:$version,commit:$commit,images:add}' assets/*.digest.json >release.json
+          scripts/release/verify-images.sh "$VERSION" "$GITHUB_SHA" release.json >images.txt
+          for component in api worker web migrate; do test -s "assets/$component.spdx.json"; done
+          {
+            printf '\nSource commit: %s\n\n' "$GITHUB_SHA"
+            printf '[Verification, builds, signatures, SBOMs and provenance passed](%s/%s/actions/runs/%s)\n\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            sed 's/^/- /' images.txt
+          } >>release-notes.md
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$VERSION" --verify-tag --title "$VERSION" --latest=false \
+            --generate-notes --notes-file release-notes.md "${flags[@]}" release.json assets/*.spdx.json
