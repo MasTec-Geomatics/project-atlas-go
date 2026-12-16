@@ -79,7 +79,7 @@ GRANT INSERT ON audit.iam_events TO operator_fixture;`)
 
 	const issuer = "https://fixture.example.org"
 	proof := func(subject string) identity.Subject {
-		return identity.Subject{Issuer: issuer, Subject: subject, AuthenticatedAt: time.Now()}
+		return identity.Subject{Issuer: issuer, Subject: subject, AuthenticatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Minute)}
 	}
 	assertState := func(query string, args ...any) {
 		t.Helper()
@@ -199,6 +199,19 @@ GRANT INSERT ON audit.iam_events TO operator_fixture;`)
 	link.Action, link.Subject = Link, "viewer"
 	deny(link, proof("viewer"))
 	link.ApproverID, link.Approver = a.id, proof(a.subject)
+	expired := proof("viewer")
+	expired.AuthenticatedAt = time.Now().Add(-5 * time.Minute)
+	deny(link, expired)
+	expiredSession := proof("viewer")
+	expiredSession.ExpiresAt = time.Now()
+	deny(link, expiredSession)
+	staleApproval := link
+	staleApproval.Approver.AuthenticatedAt = expired.AuthenticatedAt
+	deny(staleApproval, proof("viewer"))
+	staleApproval.Approver = proof(a.subject)
+	staleApproval.Approver.ExpiresAt = time.Now()
+	deny(staleApproval, proof("viewer"))
+	assertState("SELECT count(*)=1 FROM atlas_auth.users")
 	viewer := apply(link)
 	if viewer == a.id || apply(link) != viewer {
 		t.Fatal("mapping not stable and distinct")
@@ -230,11 +243,15 @@ GRANT INSERT ON audit.iam_events TO operator_fixture;`)
 	// staged pair and every copied grant, while preserving the refusal audit.
 	wrongOwner := move
 	wrongOwner.PreviousSubject = "viewer"
+	var denied int
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM audit.iam_events WHERE action='migrate' AND outcome='denied'").Scan(&denied); err != nil {
+		t.Fatal(err)
+	}
 	deny(wrongOwner, proof(wrongOwner.Subject))
 	assertState(`SELECT (SELECT count(*) FROM atlas_auth.external_identities WHERE user_id=$1 AND retired_at IS NULL)=1
         AND NOT EXISTS(SELECT FROM atlas_auth.external_identities WHERE subject='replacement')
         AND NOT EXISTS(SELECT FROM atlas_auth.reference_roles WHERE subject='replacement')
-        AND EXISTS(SELECT FROM audit.iam_events WHERE action='migrate' AND outcome='denied')`, a.id)
+        AND (SELECT count(*) FROM audit.iam_events WHERE action='migrate' AND outcome='denied')=$2`, a.id, denied+1)
 	stale := proof(move.Subject)
 	if apply(move) != a.id {
 		t.Fatal("migration changed employee")

@@ -142,7 +142,7 @@ func TestClerkAuthenticationTime(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := Subject{Issuer: fixtureIssuer, Subject: "user_fixture"}
+			want := Subject{Issuer: fixtureIssuer, Subject: "user_fixture", ExpiresAt: time.Unix(claims["exp"].(int64), 0).UTC()}
 			if tc.want != 0 {
 				want.AuthenticatedAt = time.Unix(tc.want, 0).UTC()
 			}

@@ -46,6 +46,18 @@ type Request struct {
 	PreviousSubject string           `json:"previous_subject"`
 }
 
+// Fresh checks the signed session expiry and the separate authentication age.
+// Refreshing a session token must never extend the five-minute proof window.
+func Fresh(s identity.Subject, now time.Time) bool {
+	return !s.AuthenticatedAt.IsZero() && !s.AuthenticatedAt.After(now) &&
+		now.Before(s.AuthenticatedAt.Add(5*time.Minute)) && now.Before(s.ExpiresAt)
+}
+
+func (r Request) freshProofs(verified identity.Subject) bool {
+	now := time.Now()
+	return Fresh(verified, now) && (r.Action == Bootstrap || Fresh(r.Approver, now))
+}
+
 // Apply requires independently verified, fresh proof of the designated identity.
 // It returns the permanent employee ID only after the decision commits.
 func Apply(ctx context.Context, db *pgxpool.Pool, req Request, verified identity.Subject) (int64, error) {
@@ -60,6 +72,9 @@ func Apply(ctx context.Context, db *pgxpool.Pool, req Request, verified identity
 			Action: req.Action, Target: strconv.FormatInt(id, 10), Actor: req.ApproverID,
 			Outcome: "success", Reason: "approved", Approval: req.Approval,
 		})
+	}
+	if err == nil && !req.freshProofs(verified) {
+		err = ErrDenied
 	}
 	if err != nil {
 		// A denied attempt must survive the rollback of any partially staged mapping.
@@ -109,11 +124,14 @@ func (r Request) reject(ctx context.Context, q *provisiondb.Queries, cause error
 func (r Request) apply(ctx context.Context, q *provisiondb.Queries, verified identity.Subject) (int64, error) {
 	if !approvalReference.MatchString(r.Approval) || r.UserID < 0 ||
 		strings.TrimSpace(r.Issuer) == "" || strings.TrimSpace(r.Subject) == "" ||
-		verified.Issuer != r.Issuer || verified.Subject != r.Subject || verified.AuthenticatedAt.IsZero() {
+		verified.Issuer != r.Issuer || verified.Subject != r.Subject {
 		return 0, ErrDenied
 	}
 	if err := q.LockProvisioning(ctx); err != nil {
 		return 0, err
+	}
+	if !r.freshProofs(verified) {
+		return 0, ErrDenied
 	}
 	if err := q.StartCorrelation(ctx); err != nil {
 		return 0, err
@@ -162,7 +180,7 @@ func (r Request) apply(ctx context.Context, q *provisiondb.Queries, verified ide
 
 func (r Request) checkApprover(ctx context.Context, q *provisiondb.Queries) error {
 	a := r.Approver
-	if r.ApproverID <= 0 || r.ApproverID == r.UserID || a.AuthenticatedAt.IsZero() ||
+	if r.ApproverID <= 0 || r.ApproverID == r.UserID ||
 		(a.Issuer == r.Issuer && a.Subject == r.Subject) {
 		return ErrDenied
 	}

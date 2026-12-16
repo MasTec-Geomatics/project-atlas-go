@@ -29,7 +29,7 @@ func (f fixture) Verify(_ context.Context, token string) (identity.Subject, erro
 	if token != "valid" {
 		return identity.Subject{}, errors.New("provider error")
 	}
-	return identity.Subject{Subject: "verified", AuthenticatedAt: f.at}, nil
+	return identity.Subject{Subject: "verified", AuthenticatedAt: f.at, ExpiresAt: time.Now().Add(time.Minute)}, nil
 }
 
 func TestProof(t *testing.T) {

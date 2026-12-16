@@ -24,4 +24,5 @@ type Subject struct {
 	EmployeeID int64
 	// Zero when the adapter has no reliable evidence of authentication time.
 	AuthenticatedAt time.Time
+	ExpiresAt       time.Time
 }

@@ -144,7 +144,7 @@ func (c *Clerk) subject(claims *clerk.SessionClaims, evidence sessionEvidence) (
 		len(claims.Actor) != 0 || (evidence.Status != "" && evidence.Status != "active") {
 		return Subject{}, ErrUnauthenticated
 	}
-	subject := Subject{Issuer: claims.Issuer, Subject: claims.Subject}
+	subject := Subject{Issuer: claims.Issuer, Subject: claims.Subject, ExpiresAt: time.Unix(*claims.Expiry, 0).UTC()}
 	if auth := evidence.AuthTime; auth != nil {
 		if *auth <= 0 || *auth > now.Unix() || (claims.IssuedAt != nil && *auth > *claims.IssuedAt) {
 			return Subject{}, ErrUnauthenticated

@@ -91,7 +91,7 @@ func proof(ctx context.Context, v identity.Verifier, token string, now time.Time
 		return identity.Subject{}
 	}
 	subject, err := v.Verify(ctx, token)
-	if err != nil || subject.AuthenticatedAt.After(now) || subject.AuthenticatedAt.Before(now.Add(-5*time.Minute)) {
+	if err != nil || !provision.Fresh(subject, now) {
 		return identity.Subject{}
 	}
 	return subject

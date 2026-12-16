@@ -78,7 +78,7 @@ Never give it to a browser or application service.
 
 The top-level fields are `request`, `token` (target session JWT) and
 `approver_token` (independent administrator session JWT for link and migrate).
-Both proofs require fresh authentication within five minutes. Use a trusted
+Both sessions must remain unexpired and authenticated within the last five minutes. The command rechecks both after acquiring locks and before commit. Use a trusted
 signed integer `auth_time` in Unix seconds or the conservative lower bound
 from Clerk's first factor verification age `fva[0]` and `iat`. The latter
 subtracts one additional minute for rounding. Refreshing a token alone
