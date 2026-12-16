@@ -254,7 +254,7 @@ def topfields: [body | flat([]) | .properties? // {} | keys[]] | unique;
     # The single-purpose proof command has enrollment_id as its sole field and
     # no action, which would otherwise select an unrelated behavior.
     ($prove[] | select(body != null)
-     | select(topfields != ["enrollment_id"] or (requires("enrollment_id") | not))
+     | select(topfields != ["enrollment_id"] or (body | requires("enrollment_id") | not))
      | "\(.id): enrollment_id must be the sole, required command field (found \(topfields | @json))"),
     ($prove[] | select(body != null)
      | select([bodynodes[] | select(defines("action") or requires("action"))] | length > 0)
