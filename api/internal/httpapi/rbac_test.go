@@ -144,10 +144,10 @@ func (read onRead) Read(p []byte) (int, error) { return read(p) }
 
 // The request body may block long after admission. Revoke between the first
 // policy lookup and the reference write, then retry with a restored grant.
-func checkWriteRevocation(t *testing.T, atlas *pgxpool.Pool, handler http.Handler, token, payload string) {
+func checkWriteRevocation(t *testing.T, atlas *pgxpool.Pool, handler http.Handler, token, method, path, payload string) {
 	t.Helper()
 	body := strings.NewReader(payload)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/reference/sources", onRead(func(p []byte) (int, error) {
+	req := httptest.NewRequest(method, path, onRead(func(p []byte) (int, error) {
 		if body.Len() == len(payload) {
 			if _, err := atlas.Exec(t.Context(), "DELETE FROM atlas_auth.user_roles WHERE user_id=(SELECT id FROM atlas_auth.users WHERE name='maintainer')"); err != nil {
 				t.Fatal(err)
@@ -158,12 +158,12 @@ func checkWriteRevocation(t *testing.T, atlas *pgxpool.Pool, handler http.Handle
 	req.Header.Set("Authorization", token)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
-	if w.Code != 403 {
-		t.Fatalf("revoked write: %d %s", w.Code, w.Body)
-	}
 	if _, err := atlas.Exec(t.Context(), `INSERT INTO atlas_auth.user_roles (user_id,role_id)
 	 SELECT u.id,r.id FROM atlas_auth.users u, atlas_auth.roles r WHERE u.name='maintainer' AND r.name='Maintainer'`); err != nil {
 		t.Fatal(err)
+	}
+	if w.Code != 403 {
+		t.Fatalf("revoked write: %d %s", w.Code, w.Body)
 	}
 }
 

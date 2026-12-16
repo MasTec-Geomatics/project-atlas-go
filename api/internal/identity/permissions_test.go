@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
@@ -72,7 +73,7 @@ func TestRoleAuthorization(t *testing.T) {
 	}
 	defer reader.Close()
 	session := func(name string, at time.Time) Authorizer {
-		return NewAuthorizer(policySession{Subject{Issuer: "issuer", Subject: name, AuthenticatedAt: at}}, reader)
+		return NewAuthorizer(policySession{Subject{Issuer: "issuer", Subject: name, AuthenticatedAt: at, ExpiresAt: time.Now().Add(time.Minute)}}, reader)
 	}
 	check := func(a Authorizer, p Permission, want error) {
 		t.Helper()
@@ -91,6 +92,8 @@ func TestRoleAuthorization(t *testing.T) {
 	check(standard, "view_profile", nil)
 	check(maintainer, ManageRegistry, ErrForbidden)
 	check(admin, ManageRegistry, nil)
+	// The session may expire after the verifier returns but before the lookup finishes.
+	check(NewAuthorizer(policySession{Subject{Issuer: "issuer", Subject: "owner", ExpiresAt: time.Now().Add(-time.Second)}}, reader), ViewReference, ErrUnauthenticated)
 	check(admin, "*", ErrForbidden)
 	check(admin, "future_action", ErrForbidden)
 	exec("INSERT INTO atlas_auth.permissions(name) VALUES ('future_action')")
@@ -152,9 +155,31 @@ func TestRoleAuthorization(t *testing.T) {
 	if _, err := reader.Exec(ctx, "INSERT INTO audit.iam_events(actor_kind,target_type,target_id,action,outcome) VALUES('unauthenticated','role','3','grant','success')"); err == nil {
 		t.Fatal("runtime can forge a successful grant")
 	}
+	exec("UPDATE atlas_auth.users SET authentication_cutoff='infinity' WHERE id=3")
+	check(session("maintainer", time.Now()), ViewReference, ErrUnauthenticated)
 	exec("REVOKE EXECUTE ON FUNCTION audit.deny_permission(bigint,text,text) FROM reader_fixture")
 	check(standard, ViewReference, ErrUnavailable)
 	exec("GRANT EXECUTE ON FUNCTION audit.deny_permission(bigint,text,text) TO reader_fixture")
 	exec("REVOKE SELECT ON atlas_auth.effective_permissions FROM reader_fixture")
 	check(admin, ViewReference, ErrUnavailable)
+}
+
+func TestSessionCurrent(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		authenticated time.Time
+		cutoff        pgtype.Timestamptz
+		want          bool
+	}{
+		{time.Time{}, pgtype.Timestamptz{}, true},
+		{time.Time{}, pgtype.Timestamptz{Valid: true}, false},
+		{now, pgtype.Timestamptz{Time: now, Valid: true}, true},
+		{now, pgtype.Timestamptz{Time: now.Add(time.Second), Valid: true}, false},
+		{now, pgtype.Timestamptz{Valid: true, InfinityModifier: pgtype.Infinity}, false},
+		{now, pgtype.Timestamptz{Valid: true, InfinityModifier: pgtype.NegativeInfinity}, false},
+	} {
+		if SessionCurrent(tc.authenticated, tc.cutoff) != tc.want {
+			t.Errorf("authentication %v cutoff %v want %v", tc.authenticated, tc.cutoff, tc.want)
+		}
+	}
 }

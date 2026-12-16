@@ -9,6 +9,7 @@ import (
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity/identitydb"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -68,7 +69,11 @@ func (a Authorizer) Check(ctx context.Context, authorization string, permission 
 	if err != nil {
 		return a.deny(ctx, 0, permission, "unavailable", ErrUnavailable)
 	}
-	if cutoff := access.AuthenticationCutoff; cutoff.Valid && (subject.AuthenticatedAt.IsZero() || subject.AuthenticatedAt.Before(cutoff.Time)) {
+	// Session validity must cover the lookup, including a connection wait.
+	if !time.Now().Before(subject.ExpiresAt) {
+		return a.deny(ctx, access.ID, permission, "invalid_session", ErrUnauthenticated)
+	}
+	if !SessionCurrent(subject.AuthenticatedAt, access.AuthenticationCutoff) {
 		return a.deny(ctx, access.ID, permission, "session_cutoff", ErrUnauthenticated)
 	}
 	if access.Status != "active" {
@@ -90,6 +95,12 @@ func (a Authorizer) deny(ctx context.Context, employee int64, permission Permiss
 		return Subject{}, ErrUnavailable
 	}
 	return Subject{}, cause
+}
+
+// SessionCurrent requires authentication evidence whenever a cutoff exists.
+// pgx represents PostgreSQL infinities separately from the zero Go time.
+func SessionCurrent(authenticated time.Time, cutoff pgtype.Timestamptz) bool {
+	return !cutoff.Valid || (cutoff.InfinityModifier == pgtype.Finite && !authenticated.IsZero() && !authenticated.Before(cutoff.Time))
 }
 
 // Actor preserves the reference database's text fields across provider changes.

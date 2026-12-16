@@ -62,6 +62,11 @@ func (s server) ReferenceUpdateSource(w http.ResponseWriter, r *http.Request, id
 		sourceError(w, registry.ErrSourceConfiguration, id)
 		return
 	}
+	// A slow body may outlive access. Even missing and stale responses
+	// disclose source state, so check before looking up the revision.
+	if !s.reauthorize(w, r, actor, identity.EditSources) {
+		return
+	}
 	row, err := access.Index.ActiveSource(r.Context(), id)
 	if err != nil {
 		sourceError(w, err, id)

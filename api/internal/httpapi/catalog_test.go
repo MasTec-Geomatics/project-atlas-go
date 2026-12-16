@@ -280,7 +280,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	payload := `{"layer":"soils.fixture","state":"TX","download_url":"https://data.example.org/inventory","access_type":"file","format":"GPKG","license":"fixture","is_enabled":false}`
 	request(http.MethodPost, "/api/v1/reference/sources", operator, payload, 403)
 	t.Run("denial during request body", func(t *testing.T) {
-		checkWriteRevocation(t, atlas, handler, maintainer, payload)
+		checkWriteRevocation(t, atlas, handler, maintainer, http.MethodPost, "/api/v1/reference/sources", payload)
 	})
 	added := request(http.MethodPost, "/api/v1/reference/sources", maintainer, payload, 201)
 	var created SourceRead
@@ -330,6 +330,14 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	}
 
 	checkStateCoverage("TX")
+	stalePatch := fmt.Sprintf(`{"revision_id":%d,"license":"fixture","is_enabled":false}`, created.RevisionId)
+	const missingPath = "/api/v1/reference/sources/9999999"
+	for _, path := range []string{sourcePath, missingPath} {
+		t.Run("revoke before PATCH lookup "+path, func(t *testing.T) {
+			checkWriteRevocation(t, atlas, handler, maintainer, http.MethodPatch, path, stalePatch)
+		})
+	}
+	request(http.MethodPatch, missingPath, maintainer, stalePatch, 404)
 	request(http.MethodPatch, sourcePath, maintainer,
 		fmt.Sprintf(`{"revision_id":%d,"license":"fixture","is_enabled":false}`, created.RevisionId), 409)
 	list := request(http.MethodGet, "/api/v1/reference/sources", viewer, "", 200)

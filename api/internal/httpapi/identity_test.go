@@ -124,7 +124,7 @@ func checkIdentityBoundary(t *testing.T, db *pgxpool.Pool, f catalogFixture, iss
 		handler := New("test", nil, CatalogAccess{Reader: f.reader, Authorizer: identity.NewAuthorizer(v, f.policy)})
 		return request(handler, "Bearer fixture-only", status)
 	}
-	v := testVerifier{subject: identity.Subject{Issuer: issuer, Subject: "viewer"}}
+	v := testVerifier{subject: identity.Subject{Issuer: issuer, Subject: "viewer", ExpiresAt: time.Now().Add(time.Minute)}}
 	if check(v, 200) != original {
 		t.Fatal("catalog response changed with adapter")
 	}
