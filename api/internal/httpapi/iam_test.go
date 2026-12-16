@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/policy"
 )
 
 // Authentication failures must take precedence over request parsing errors.
@@ -142,6 +143,23 @@ func TestIAMEnrollmentCredential(t *testing.T) {
 			}
 		} else if err != identity.ErrUnauthenticated {
 			t.Fatal("accepted invalid proof credential")
+		}
+	}
+}
+
+func TestIAMPolicyResponseAfterAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+	}{
+		{identity.ErrUnauthenticated, http.StatusUnauthorized},
+		{policy.ErrDenied, http.StatusForbidden},
+		{policy.ErrInvalid, http.StatusBadRequest},
+	} {
+		w := httptest.NewRecorder()
+		iamResponse(w, nil, tc.err)
+		if w.Code != tc.status {
+			t.Errorf("%v returned %d, want %d", tc.err, w.Code, tc.status)
 		}
 	}
 }
