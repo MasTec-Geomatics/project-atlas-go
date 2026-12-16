@@ -46,7 +46,7 @@ func (q *Queries) AddIdentity(ctx context.Context, arg AddIdentityParams) error 
 	return err
 }
 
-const assignSeed = `-- name: AssignSeed :exec
+const assignSeed = `-- name: AssignSeed :execrows
 INSERT INTO atlas_auth.user_roles (user_id, role_id) VALUES ($1, $2)
 ON CONFLICT DO NOTHING
 `
@@ -56,9 +56,12 @@ type AssignSeedParams struct {
 	RoleID int64
 }
 
-func (q *Queries) AssignSeed(ctx context.Context, arg AssignSeedParams) error {
-	_, err := q.db.Exec(ctx, assignSeed, arg.UserID, arg.RoleID)
-	return err
+func (q *Queries) AssignSeed(ctx context.Context, arg AssignSeedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, assignSeed, arg.UserID, arg.RoleID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const canSeed = `-- name: CanSeed :one
@@ -125,6 +128,7 @@ func (q *Queries) FullAdministrator(ctx context.Context, userID int64) (bool, er
 
 const initialRecovery = `-- name: InitialRecovery :one
 SELECT NOT EXISTS (SELECT FROM atlas_auth.reference_roles)
+    AND NOT EXISTS (SELECT FROM atlas_auth.recovery_seal)
     AND (SELECT count(*) FROM atlas_auth.users WHERE atlas_auth.full_admin(id)) = 1
     AND (SELECT count(*) FROM atlas_auth.seed_assignments WHERE role_id = 3) = 1
 `
@@ -239,16 +243,22 @@ VALUES (NULLIF($1::bigint,0),
     CASE WHEN $1::bigint = 0 THEN 'service' ELSE 'employee' END,
     CASE WHEN $1::bigint = 0 THEN session_user END,
     'employee', $2::text, $3, $4, $5::text,
-    jsonb_build_object('approval', $6::text))
+    jsonb_build_object('approval', $6::text,
+        'link_created', $7::boolean,
+        'role_id', nullif($8::bigint,0),
+        'assigned', $9::boolean))
 `
 
 type RecordDecisionParams struct {
-	Actor    int64
-	Target   string
-	Action   string
-	Outcome  string
-	Reason   string
-	Approval string
+	Actor       int64
+	Target      string
+	Action      string
+	Outcome     string
+	Reason      string
+	Approval    string
+	LinkCreated bool
+	RoleID      int64
+	Assigned    bool
 }
 
 func (q *Queries) RecordDecision(ctx context.Context, arg RecordDecisionParams) error {
@@ -259,6 +269,9 @@ func (q *Queries) RecordDecision(ctx context.Context, arg RecordDecisionParams) 
 		arg.Outcome,
 		arg.Reason,
 		arg.Approval,
+		arg.LinkCreated,
+		arg.RoleID,
+		arg.Assigned,
 	)
 	return err
 }

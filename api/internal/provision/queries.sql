@@ -14,6 +14,7 @@ SELECT EXISTS (SELECT FROM atlas_auth.bootstrap) AS sealed,
 -- A fresh installation has no legacy pair to review. Revoking its second
 -- administrator must never reopen this one-time path.
 SELECT NOT EXISTS (SELECT FROM atlas_auth.reference_roles)
+    AND NOT EXISTS (SELECT FROM atlas_auth.recovery_seal)
     AND (SELECT count(*) FROM atlas_auth.users WHERE atlas_auth.full_admin(id)) = 1
     AND (SELECT count(*) FROM atlas_auth.seed_assignments WHERE role_id = 3) = 1;
 
@@ -41,7 +42,7 @@ SELECT EXISTS (
       ))
 );
 
--- name: AssignSeed :exec
+-- name: AssignSeed :execrows
 INSERT INTO atlas_auth.user_roles (user_id, role_id) VALUES ($1, $2)
 ON CONFLICT DO NOTHING;
 
@@ -84,4 +85,7 @@ VALUES (NULLIF(sqlc.arg(actor)::bigint,0),
     CASE WHEN sqlc.arg(actor)::bigint = 0 THEN 'service' ELSE 'employee' END,
     CASE WHEN sqlc.arg(actor)::bigint = 0 THEN session_user END,
     'employee', sqlc.arg(target)::text, sqlc.arg(action), sqlc.arg(outcome), sqlc.arg(reason)::text,
-    jsonb_build_object('approval', sqlc.arg(approval)::text));
+    jsonb_build_object('approval', sqlc.arg(approval)::text,
+        'link_created', sqlc.arg(link_created)::boolean,
+        'role_id', nullif(sqlc.arg(role_id)::bigint,0),
+        'assigned', sqlc.arg(assigned)::boolean));

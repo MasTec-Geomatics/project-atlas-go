@@ -26,7 +26,7 @@ on `atlas_auth` objects unless qualified otherwise.
 | --- | --- |
 | `users`, `external_identities`, `bootstrap`, `policy_activation`, `user_roles` | SELECT, INSERT |
 | `external_identities` | UPDATE on `retired_at` only |
-| `reference_roles`, `permissions`, `roles`, `role_permissions`, `effective_permissions`, `seed_permissions`, `seed_assignments` | SELECT |
+| `reference_roles`, `permissions`, `roles`, `role_permissions`, `effective_permissions`, `seed_permissions`, `seed_assignments`, `recovery_seal` | SELECT |
 | `full_admin(bigint)` | EXECUTE |
 | `audit.iam_events` | INSERT |
 
@@ -54,8 +54,9 @@ with the policy and legacy writers before checking current authority.
    with `seed_role` of `admin`. On a fresh installation with no legacy rows
    use `recovery_admin` for the owner-approved new recovery employee, with
    name and email, no `user_id` or `seed_role`. This works only with one
-   full administrator and one historical seed Admin assignment. Revocation
-   never reopens this path. Test both sign-ins before switching. If a
+   full administrator and one historical seed Admin assignment. A second employee with full authority
+   closes this path permanently, including through custom roles. Revocation
+   never reopens it. Test both sign-ins before switching. If a
    legacy installation lacks an eligible recovery administrator, stop for
    owner-controlled recovery.
 4. **Other reviewed legacy pairs.** Use `link` after verifying each pair.
@@ -77,7 +78,9 @@ employee with full administrative authority. The approver must hold all
 permissions delegated by a seed assignment. A seed selector identifies an
 original template by ID. Backfill refuses edited or retired templates and
 checks the permission set against the frozen snapshot. Repeating a live
-grant is idempotent. A historical seed assignment cannot be recreated by
+grant is idempotent. The decision records the seed role ID and whether
+the link and assignment were created. Replaying a link without changing
+either produces an `unchanged` decision. A historical seed assignment cannot be recreated by
 host replay after revocation. Reconcile every uncertain commit against the
 activation, employee, links, assignments, receipts and audit before retrying.
 

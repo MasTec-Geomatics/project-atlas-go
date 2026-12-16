@@ -2,7 +2,9 @@ package provision
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -66,7 +68,7 @@ CREATE ROLE operator_fixture;
 GRANT USAGE ON SCHEMA atlas_auth, audit TO operator_fixture;
 GRANT SELECT, INSERT ON atlas_auth.users, atlas_auth.external_identities,
     atlas_auth.bootstrap TO operator_fixture;
-GRANT SELECT ON atlas_auth.reference_roles TO operator_fixture;
+GRANT SELECT ON atlas_auth.reference_roles, atlas_auth.recovery_seal TO operator_fixture;
 GRANT SELECT ON atlas_auth.permissions, atlas_auth.roles, atlas_auth.role_permissions,
     atlas_auth.effective_permissions, atlas_auth.seed_permissions, atlas_auth.seed_assignments TO operator_fixture;
 GRANT SELECT, INSERT ON atlas_auth.user_roles, atlas_auth.policy_activation TO operator_fixture;
@@ -120,6 +122,28 @@ GRANT INSERT ON audit.iam_events TO operator_fixture;`)
 	if fresh {
 		boot := Request{Action: Bootstrap, Issuer: issuer, Subject: "first", Approval: "IAM-3", Name: "Fixture", Email: "fixture@example.org"}
 		admin := apply(boot)
+		t.Run("custom administrator closes recovery", func(t *testing.T) {
+			tx, err := db.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			_, err = tx.Exec(ctx, `INSERT INTO atlas_auth.roles(name) VALUES('custom administrator');
+			INSERT INTO atlas_auth.role_permissions(role_id,permission) SELECT r.id,p.name FROM atlas_auth.roles r,atlas_auth.permissions p WHERE r.name='custom administrator' AND p.administrative;
+			INSERT INTO atlas_auth.users(name,email,status) VALUES ('custom','custom@example.org','active');
+			INSERT INTO atlas_auth.external_identities(user_id,issuer,subject) SELECT id,'issuer','custom' FROM atlas_auth.users WHERE name='custom';
+			INSERT INTO atlas_auth.user_roles SELECT u.id,r.id FROM atlas_auth.users u,atlas_auth.roles r WHERE u.name='custom' AND r.name='custom administrator';
+			SET CONSTRAINTS ALL IMMEDIATE;
+			DELETE FROM atlas_auth.user_roles WHERE user_id=(SELECT id FROM atlas_auth.users WHERE name='custom');
+			SET LOCAL ROLE operator_fixture`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ok, err := provisiondb.New(tx).InitialRecovery(ctx)
+			if err != nil || !ok.Valid || ok.Bool {
+				t.Fatalf("custom admin revocation reopened initial recovery: %v %v", ok, err)
+			}
+		})
 		second := Request{Action: "recovery_admin", Issuer: issuer, Subject: "second", Approval: "IAM-4", Name: "Recovery", Email: "recovery@example.org", ApproverID: admin}
 		deny(second, proof("second"))
 		second.Approver = proof("first")
@@ -296,6 +320,12 @@ GRANT INSERT ON audit.iam_events TO operator_fixture;`)
 	if apply(link) != recovery {
 		t.Fatal("repeated approval changed employee")
 	}
+	assertState(`SELECT count(*) FILTER (WHERE action='link' AND outcome='success'
+		AND safe_changes->>'role_id'='3' AND safe_changes->>'assigned'='true')=1
+		AND count(*) FILTER (WHERE action='link' AND outcome='unchanged'
+		AND safe_changes->>'role_id'='3' AND safe_changes->>'assigned'='false')=1
+		AND count(*) FILTER (WHERE action='user_roles.insert')=1
+		FROM audit.iam_events WHERE target_id=$1::bigint::text`, recovery)
 	assertState("SELECT atlas_auth.full_admin($1)", recovery)
 	link.SeedRole = ""
 	move := Request{Action: Migrate, Issuer: issuer, Subject: "replacement", PreviousIssuer: issuer, PreviousSubject: a.subject, UserID: a.id, Approval: "IAM-4", ApproverID: a.id, Approver: proof(a.subject)}
@@ -372,7 +402,7 @@ GRANT INSERT ON audit.iam_events TO operator_fixture;`)
 		t.Fatal("legacy roles remained mutable")
 	}
 	t.Run("migration review", func(t *testing.T) {
-		checkComparison(t, operator, recovery, maintainer, viewer, opID, inactive)
+		checkComparison(t, operator, recovery, maintainer, viewer, opID, inactive, a.id, issuer, a.subject)
 	})
 	// A host retry may reuse a live assignment, never reinstate a revoked
 	// one. Direct permission changes cannot turn a seed into an escalation.
@@ -394,6 +424,11 @@ GRANT INSERT ON audit.iam_events TO operator_fixture;`)
 	approved.Subject, approved.UserID = "operator", opID
 	deny(approved, proof("operator"))
 	assertState("SELECT NOT EXISTS(SELECT FROM atlas_auth.user_roles WHERE user_id=$1)", opID)
+	if _, err := db.Exec(ctx, "UPDATE atlas_auth.users SET authentication_cutoff='infinity' WHERE id=$1", opID); err != nil {
+		t.Fatal(err)
+	}
+	approved.SeedRole = ""
+	deny(approved, proof("operator"))
 	// A revoked legacy admin cannot authorize mappings.
 	if _, err := db.Exec(ctx, "DELETE FROM atlas_auth.user_roles WHERE user_id=$1", a.id); err != nil {
 		t.Fatal(err)
@@ -494,7 +529,7 @@ func checkAdoption(t *testing.T, db *pgxpool.Pool, proof func(string) identity.S
 	}
 	q := provisiondb.New(tx)
 	req := Request{Action: Adopt, Approval: "IAM-4", UserID: id, Subject: who.Subject, Issuer: who.Issuer}
-	if _, err := req.apply(ctx, q, who); !errors.Is(err, ErrDenied) {
+	if _, err := (&operation{Request: req}).apply(ctx, q, who); !errors.Is(err, ErrDenied) {
 		t.Fatalf("adoption without admin grant: %v", err)
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO atlas_auth.reference_roles(issuer,subject,role,granted_by)
@@ -504,10 +539,10 @@ func checkAdoption(t *testing.T, db *pgxpool.Pool, proof func(string) identity.S
 	if _, err := tx.Exec(ctx, "SET LOCAL ROLE operator_fixture"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := req.apply(ctx, q, who); err != nil || got != id {
+	if got, err := (&operation{Request: req}).apply(ctx, q, who); err != nil || got != id {
 		t.Fatalf("adopt %d: %v", got, err)
 	}
-	if _, err := req.apply(ctx, q, who); !errors.Is(err, ErrDenied) {
+	if _, err := (&operation{Request: req}).apply(ctx, q, who); !errors.Is(err, ErrDenied) {
 		t.Fatalf("repeat adoption: %v", err)
 	}
 	var ok bool
@@ -516,7 +551,7 @@ func checkAdoption(t *testing.T, db *pgxpool.Pool, proof func(string) identity.S
 	}
 }
 
-func checkComparison(t *testing.T, db *pgxpool.Pool, admin, maintainer, viewer, operator, inactive int64) {
+func checkComparison(t *testing.T, db *pgxpool.Pool, admin, maintainer, viewer, operator, inactive, migrated int64, issuer, oldSubject string) {
 	t.Helper()
 	query, err := os.ReadFile("compare.sql")
 	if err != nil {
@@ -528,6 +563,10 @@ func checkComparison(t *testing.T, db *pgxpool.Pool, admin, maintainer, viewer, 
 	}
 	defer rows.Close()
 	seen := map[int64]bool{}
+	pairRef := func(subject string) string {
+		return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("[%q, %q]", issuer, subject))))
+	}
+	pairs := map[string]string{pairRef(oldSubject): "retired", pairRef("replacement"): "new"}
 	for rows.Next() {
 		var id int64
 		var pair, state string
@@ -541,6 +580,14 @@ func checkComparison(t *testing.T, db *pgxpool.Pool, admin, maintainer, viewer, 
 		}
 		seen[id] = true
 		switch id {
+		case migrated:
+			if expected, ok := pairs[pair]; !ok || expected != state {
+				t.Fatalf("unexpected migrated pair %q (%s)", pair, state)
+			}
+			delete(pairs, pair)
+			if state == "retired" && (len(expanded) > 0 || !slices.Contains(missing, "manage_registry")) || state == "new" && (len(missing) > 0 || !slices.Contains(expanded, "manage_registry")) {
+				t.Fatalf("migration delta %s %v %v", state, missing, expanded)
+			}
 		case admin:
 			if len(missing) != 0 || !slices.Contains(expanded, "manage_employees") {
 				t.Errorf("admin delta %v %v", missing, expanded)
@@ -569,6 +616,9 @@ func checkComparison(t *testing.T, db *pgxpool.Pool, admin, maintainer, viewer, 
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
+	}
+	if len(pairs) != 0 {
+		t.Fatalf("missing migration pairs: %v", pairs)
 	}
 	for _, id := range []int64{0, admin, maintainer, viewer, operator, inactive} {
 		if !seen[id] {

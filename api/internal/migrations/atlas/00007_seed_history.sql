@@ -1,6 +1,7 @@
 -- +goose Up
--- Keep host backfill tied to the original, reviewed templates even when a
--- role is subsequently edited directly and its version does not advance.
+-- Keep host backfill tied to the original, reviewed templates after a
+-- subsequent role edit.
+LOCK TABLE atlas_auth.role_permissions IN SHARE MODE;
 CREATE TABLE atlas_auth.seed_permissions (
     role_id bigint NOT NULL REFERENCES atlas_auth.roles,
     permission text NOT NULL REFERENCES atlas_auth.permissions,
@@ -19,8 +20,6 @@ CREATE TABLE atlas_auth.seed_assignments (
     role_id bigint NOT NULL REFERENCES atlas_auth.roles CHECK (role_id IN (1, 2, 3)),
     PRIMARY KEY (user_id, role_id)
 );
-INSERT INTO atlas_auth.seed_assignments (user_id, role_id)
-SELECT user_id, role_id FROM atlas_auth.user_roles WHERE role_id IN (1, 2, 3);
 CREATE TRIGGER retain_seed_assignments BEFORE UPDATE OR DELETE OR TRUNCATE
     ON atlas_auth.seed_assignments FOR EACH STATEMENT EXECUTE FUNCTION atlas_auth.reject_history_change();
 
@@ -37,3 +36,7 @@ $$;
 REVOKE ALL ON FUNCTION atlas_auth.record_seed_assignment() FROM PUBLIC;
 CREATE TRIGGER record_seed_assignment AFTER INSERT OR UPDATE ON atlas_auth.user_roles
     FOR EACH ROW WHEN (NEW.role_id IN (1, 2, 3)) EXECUTE FUNCTION atlas_auth.record_seed_assignment();
+
+-- The trigger lock fences concurrent assignments before the backfill snapshot.
+INSERT INTO atlas_auth.seed_assignments (user_id, role_id)
+SELECT user_id, role_id FROM atlas_auth.user_roles WHERE role_id IN (1, 2, 3);

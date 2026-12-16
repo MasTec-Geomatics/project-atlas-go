@@ -15,7 +15,6 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/provision/provisiondb"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -61,6 +60,15 @@ func (r Request) freshProofs(verified identity.Subject) bool {
 	return Fresh(verified, now) && (r.Action == Bootstrap || r.Action == Adopt || Fresh(r.Approver, now))
 }
 
+// Track the actual effects separately from the caller's requested grant.
+// A host retry may find both the identity and the assignment already present.
+type operation struct {
+	Request
+	roleID   int64
+	linked   bool
+	assigned bool
+}
+
 // Apply requires independently verified, fresh proof of the designated identity.
 // It returns the permanent employee ID only after the decision commits.
 func Apply(ctx context.Context, db *pgxpool.Pool, req Request, verified identity.Subject) (int64, error) {
@@ -69,12 +77,18 @@ func Apply(ctx context.Context, db *pgxpool.Pool, req Request, verified identity
 		return 0, failure("begin", err)
 	}
 	q := provisiondb.New(tx)
-	id, err := req.apply(ctx, q, verified)
+	op := operation{Request: req}
+	id, err := op.apply(ctx, q, verified)
 	if err == nil {
-		err = q.RecordDecision(ctx, provisiondb.RecordDecisionParams{
+		decision := provisiondb.RecordDecisionParams{
 			Action: req.Action, Target: strconv.FormatInt(id, 10), Actor: req.ApproverID,
 			Outcome: "success", Reason: "approved", Approval: req.Approval,
-		})
+			RoleID: op.roleID, LinkCreated: op.linked, Assigned: op.assigned,
+		}
+		if req.Action == Link && !op.linked && !op.assigned {
+			decision.Outcome, decision.Reason = "unchanged", "already_applied"
+		}
+		err = q.RecordDecision(ctx, decision)
 	}
 	if err == nil && !req.freshProofs(verified) {
 		err = ErrDenied
@@ -127,7 +141,7 @@ func (r Request) reject(ctx context.Context, db *pgxpool.Pool, step string, caus
 	return cause
 }
 
-func (r Request) apply(ctx context.Context, q *provisiondb.Queries, verified identity.Subject) (int64, error) {
+func (r *operation) apply(ctx context.Context, q *provisiondb.Queries, verified identity.Subject) (int64, error) {
 	if !approvalReference.MatchString(r.Approval) || r.UserID < 0 ||
 		strings.TrimSpace(r.Issuer) == "" || strings.TrimSpace(r.Subject) == "" ||
 		verified.Issuer != r.Issuer || verified.Subject != r.Subject {
@@ -208,7 +222,7 @@ func (r Request) apply(ctx context.Context, q *provisiondb.Queries, verified ide
 
 // A sealed installation must adopt an already linked, active administrator.
 // Only fresh bootstrap can create an employee, a link or a seal here.
-func (r Request) activate(ctx context.Context, q *provisiondb.Queries, authenticated time.Time, state provisiondb.PolicyStateRow, grants provisiondb.PairGrantsRow) (int64, error) {
+func (r *operation) activate(ctx context.Context, q *provisiondb.Queries, authenticated time.Time, state provisiondb.PolicyStateRow, grants provisiondb.PairGrantsRow) (int64, error) {
 	if state.Activated || state.Assigned || r.ApproverID != 0 || state.Sealed != (r.Action == Adopt) {
 		return 0, ErrDenied
 	}
@@ -241,7 +255,7 @@ func (r Request) activate(ctx context.Context, q *provisiondb.Queries, authentic
 	return id, q.ActivatePolicy(ctx)
 }
 
-func (r Request) assign(ctx context.Context, q *provisiondb.Queries, id, roleID int64) error {
+func (r *operation) assign(ctx context.Context, q *provisiondb.Queries, id, roleID int64) error {
 	ok, err := q.CanSeed(ctx, provisiondb.CanSeedParams{UserID: id, RoleID: roleID, ApproverID: r.ApproverID})
 	if err != nil {
 		return err
@@ -249,7 +263,9 @@ func (r Request) assign(ctx context.Context, q *provisiondb.Queries, id, roleID 
 	if !ok {
 		return ErrDenied
 	}
-	return q.AssignSeed(ctx, provisiondb.AssignSeedParams{UserID: id, RoleID: roleID})
+	rows, err := q.AssignSeed(ctx, provisiondb.AssignSeedParams{UserID: id, RoleID: roleID})
+	r.roleID, r.assigned = roleID, rows == 1
+	return err
 }
 
 func (r Request) checkApprover(ctx context.Context, q *provisiondb.Queries) error {
@@ -262,7 +278,7 @@ func (r Request) checkApprover(ctx context.Context, q *provisiondb.Queries) erro
 	if err != nil {
 		return lookupError(err)
 	}
-	if user.ID != r.ApproverID || !user.Active.Bool || !current(a.AuthenticatedAt, user.AuthenticationCutoff) {
+	if user.ID != r.ApproverID || !user.Active.Bool || !identity.SessionCurrent(a.AuthenticatedAt, user.AuthenticationCutoff) {
 		return ErrDenied
 	}
 	admin, err := q.FullAdministrator(ctx, user.ID)
@@ -275,10 +291,6 @@ func (r Request) checkApprover(ctx context.Context, q *provisiondb.Queries) erro
 	return nil
 }
 
-func current(authenticated time.Time, cutoff pgtype.Timestamptz) bool {
-	return !cutoff.Valid || !authenticated.Before(cutoff.Time)
-}
-
 func lookupError(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrDenied
@@ -288,7 +300,7 @@ func lookupError(err error) error {
 
 // Never find a user by contact details. Check them only on a retry of the
 // same exact provider pair, where the original request allocated the ID.
-func (r Request) link(ctx context.Context, q *provisiondb.Queries, authenticated time.Time) (int64, error) {
+func (r *operation) link(ctx context.Context, q *provisiondb.Queries, authenticated time.Time) (int64, error) {
 	pair := provisiondb.LinkedUserParams{Issuer: r.Issuer, Subject: r.Subject}
 	user, err := q.LinkedUser(ctx, pair)
 	if err == nil {
@@ -296,7 +308,7 @@ func (r Request) link(ctx context.Context, q *provisiondb.Queries, authenticated
 			return 0, ErrDenied
 		}
 		matches := r.UserID == user.ID || (r.UserID == 0 && user.Name == r.Name && user.Email == r.Email)
-		if !matches || !user.Active.Bool || user.ID == r.ApproverID || !current(authenticated, user.AuthenticationCutoff) {
+		if !matches || !user.Active.Bool || user.ID == r.ApproverID || !identity.SessionCurrent(authenticated, user.AuthenticationCutoff) {
 			return 0, ErrDenied
 		}
 		return user.ID, nil
@@ -319,14 +331,16 @@ func (r Request) link(ctx context.Context, q *provisiondb.Queries, authenticated
 		if err != nil {
 			return 0, lookupError(err)
 		}
-		if !current(authenticated, cutoff) {
+		if !identity.SessionCurrent(authenticated, cutoff) {
 			return 0, ErrDenied
 		}
 	}
-	return id, q.AddIdentity(ctx, provisiondb.AddIdentityParams{Issuer: r.Issuer, Subject: r.Subject, UserID: id})
+	err = q.AddIdentity(ctx, provisiondb.AddIdentityParams{Issuer: r.Issuer, Subject: r.Subject, UserID: id})
+	r.linked = err == nil
+	return id, err
 }
 
-func (r Request) move(ctx context.Context, q *provisiondb.Queries, authenticated time.Time) (int64, error) {
+func (r *operation) move(ctx context.Context, q *provisiondb.Queries, authenticated time.Time) (int64, error) {
 	// Keep every legacy row intact. No previous binding, retired or active,
 	// may be reused for the replacement identity.
 	id, err := r.link(ctx, q, authenticated)
