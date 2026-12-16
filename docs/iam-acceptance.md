@@ -101,7 +101,7 @@ unmapped.
 | IAM-4-P05 | Every protected reference operation, including every GET listing, load status, history, check result and the diagnostic stream. Static geography codes and health probes are excluded (see IAM-X-03). | Each is 403 for Standard user and for a role holding only unrelated permissions. Read-only reference access is still elevated. |
 | IAM-4-P06 | Each separately gated action (submit, cancel, retry, inspect, check, import, edit, rollback, schedule, publish). | Granting one permission enables only that action (matrix test). |
 | IAM-4-P07 | Policy lookup raises an error. | 503, with no cached allow. |
-| IAM-4-R01 | Revoke a role during an open diagnostic or check stream. | Stream stops before the next protected datum. No further data after the revoke commits. |
+| IAM-4-R01 | During an open diagnostic or source-check stream, separately revoke a role, retire the identity pair through migration, advance the employee cutoff and interrupt authorization lookup. Include a still-authorized control. | Revalidate before every protected event. Stop before the next datum after revocation commits or verification fails. No publication names, states or progress reach the revoked recipient. The worker may finish independently. The authorized control continues. |
 | IAM-4-R02 | Revoke while a write is in flight. | Local writes serialize with the revoke. Either the write committed before it, or it is denied. No third outcome. |
 | IAM-4-R03 | A load already queued when its submitter is revoked. | The committed load continues under service authority with the original actor recorded. A new command by the revoked user is 403. The user's session never becomes service authority. |
 | IAM-4-R04 | Deactivate, reactivate, then replay a token issued before deactivation, including after refresh. | 401 for any session authenticated before the durable cutoff. Fresh authentication after reactivation succeeds. If the adapter cannot prove session start, fail closed. |
@@ -202,6 +202,7 @@ separate roles and pools.
 | IAM-6-R05 | Restore an older snapshot of both databases. | Revocations replay first. Stale setup requests are invalidated. Bindings are revalidated. No privilege returns from the snapshot. |
 | IAM-6-Q05 | QGIS regression, using a QGIS-equivalent client. | An approved login using verify-full TLS reads the reference layers and styles. Existing and future object grants, restricted views and loader ownership are unchanged. verify-full is enforced by the client, so a client configured for verify-full refuses a server with a wrong host name or an untrusted certificate. The server cannot force that mode. |
 | IAM-6-Q06 | The queue delivers a duplicate of a legitimate job, with the same operation ID, once or several times. | The cluster change and its receipt are applied once. Later deliveries find the recorded outcome and change nothing. |
+| IAM-6-Q07 | Inspect effective local Compose credentials and exercise the API and ETL worker logins separately against PostgreSQL. Attempt direct changes to employee links, bootstrap seal and IAM audit history, including through role assumption. | Distinct least-privilege logins retain required application and ETL access. Neither service receives initialization, migration, host provisioning or IAM executor credentials. PostgreSQL denies unauthorized writes, audit tampering and escalation. |
 
 ## 6. Phase 7: IAM administration UI
 
@@ -231,6 +232,7 @@ network boundary with the generated types, never hand-written types.
 | IAM-8-M02 | Roll back before the switch. | Baseline is unchanged. |
 | IAM-8-M03 | After the switch, roll back to a pair lacking current identity or revocation semantics. | Refused, and protected traffic closes. Fix-forward is the only route. |
 | IAM-8-M04 | Restore and reconcile (see IAM-6-R05), then the lockout recovery. | Audited, owner-controlled and never reopens auto-enrollment. |
+| IAM-8-M05 | Restore an older atlas snapshot while retaining newer reference events with employee IDs missing from the snapshot. Exercise a stale sequence and incomplete allocation evidence, then rehearse [safe recovery](identity-foundation.md#employee-ids-after-restore) in isolation. | Provisioning stays stopped until the owner verifies original attribution, permanent reservation of missing IDs and a fresh allocation above all IDs ever issued or reserved. An unknown upper bound, ambiguous mapping or possible reuse blocks resumption. Record proof and sign-off before reopening. |
 | IAM-8-I01 | Ingestion and publication during and after the rehearsal. | Unchanged outputs. In-flight loads finish under service authority, with the original actor. |
 | IAM-8-D01 | Runbook review. | Operator and recovery instructions exist with evidence and listed release restrictions. |
 

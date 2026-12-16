@@ -11,6 +11,24 @@ in the existing text actor fields. Existing records and service or import
 actors remain intact. Interpret legacy history using its provenance. A prior
 subject string alone cannot establish employee identity.
 
+## Employee IDs after restore
+
+An employee ID belongs to one person forever. A restored `atlas` sequence
+can reissue a number still present in newer `reference` actor history.
+Keep provisioning and all employee ID writers stopped after any restore
+until the owner verifies allocation safety in isolation.
+
+Reconcile employee mappings against retained reference history, audit
+records and allocation evidence covering the interval after the snapshot.
+Preserve original attribution and permanently reserve every missing ID.
+Verify that the next allocation exceeds every ID ever issued or reserved,
+including allocations absent from the restored rows. The largest restored
+user ID alone cannot prove this. Discard stale allocator sessions and
+verify a fresh allocation on an isolated copy. If the upper bound or
+attribution is uncertain, keep provisioning closed for owner recovery.
+Record the evidence and approval before resuming. This is an operator
+gate rehearsed under IAM-8-M05 in the [acceptance plan](iam-acceptance.md).
+
 ## Configure an isolated candidate
 
 1. Follow the [migration safeguards](iam-roadmap.md#migration-and-rollback).
@@ -118,6 +136,12 @@ shows only the nested request with fictional values.
   checks the replacement, retires the old link, retains history and advances
   the employee cutoff atomically. Authenticate again after the cutoff.
   Check the old and new sessions and independently verify both administrators.
+
+The command's 30-second deadline includes reading the protected pipe.
+Rollback and the independent refusal audit each have a separate five-second
+budget. A confirmed commit rejection is audited as a failure. A lost reply
+can leave a committed success, so the command reports uncertainty without
+writing a contradictory failure.
 
 Record the returned employee ID. After an uncertain commit, reconcile the
 seal, links, grant rows and audit decisions before a retry. Never unseal
