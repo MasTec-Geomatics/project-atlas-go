@@ -8,16 +8,21 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-report="$(jq -r -f /dev/stdin "$root/contracts/openapi.json" <<'JQ'
+IFS= read -r -d '' program <<'JQ' || true
 . as $root
 
-# Local references only. An unresolved target becomes null.
-| def resolve:
-    if type == "object" and has("$ref") and (.["$ref"] | startswith("#/")) then
+# Local references only. Emits the item itself and every referenced Path Item,
+# so sibling operations are kept. Cyclic or unresolved references are errors.
+| def resolve($seen):
+    .,
+    (if type == "object" and has("$ref") and (.["$ref"] | startswith("#/")) then
         .["$ref"] as $ref
+        | if $seen | index($ref) then error("cyclic $ref \($ref)") else . end
         | ($root | getpath($ref | ltrimstr("#/") | split("/")
-            | map(gsub("~1"; "/") | gsub("~0"; "~")))) | resolve
-    else . end;
+            | map(gsub("~1"; "/") | gsub("~0"; "~")))) as $target
+        | if $target == null then error("unresolved $ref \($ref)") else $target end
+        | resolve($seen + [$ref])
+    else empty end);
 
 def bootstrap: ascii_downcase | test("boot[-_ ]?strap");
 
@@ -31,7 +36,7 @@ def findings($section):
     ($root[$section] // {}) | to_entries[]
     | .key as $path
     | (if ($path | bootstrap) then "\($section) \($path): path names bootstrap" else empty end),
-      (.value | resolve | operations
+      (.value | resolve([]) | operations
         | .key as $method
         | .value as $op
         | ([$op.operationId?, $op.summary?, ($op.tags? // [])[]?, ($op | keys[] | select(startswith("x-")))]
@@ -45,7 +50,28 @@ def findings($section):
 ]
 | .[]
 JQ
-)"
+
+# Fixtures: name|path item|target operation|expected finding.
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+boot='{"post":{"operationId":"bootstrapEmployee"}}'
+list='{"get":{"operationId":"listThings"}}'
+ref="\"\$ref\":\"#/components/pathItems/t\""
+fixture() {
+    printf '{"paths":{"/a":%s},"components":{"pathItems":{"t":%s}}}' "$2" "$3" >"$tmp/$1.json"
+    actual="$(jq -r "$program" "$tmp/$1.json")"
+    if [[ "$actual" != "$4" ]]; then
+        printf 'FAIL IAM-3-B03 self-check %s: got [%s]\n' "$1" "$actual" >&2
+        exit 1
+    fi
+}
+finding='post /a: operation names bootstrap'
+fixture clean "{$ref}" "$list" ''
+fixture inline "$boot" "$list" "$finding"
+fixture sibling "${boot%\}},$ref}" "$list" "$finding"
+fixture target "{$ref}" "$boot" "$finding"
+
+report="$(jq -r "$program" "$root/contracts/openapi.json")"
 
 if [[ -n "$report" ]]; then
     printf 'FAIL IAM-3-B03:\n%s\n' "$report" >&2
