@@ -1,6 +1,6 @@
 # Reference load validation and recovery
 
-Current load controls require `operate_loads` and status requires `view_reference`. The [IAM proposal](iam-roadmap.md) restricts both to elevated permissions. The reference API preserves the Python batch ordering and mode rules. See [ADR 0007](adr/0007-independent-background-processing.md) and [ADR 0018](adr/0018-reference-data-ingestion-and-transactional-publication.md) for worker ownership and publication.
+Current load controls require `operate_loads` and status requires `view_reference`. The [IAM roadmap](iam-roadmap.md) will restrict both to elevated permissions. The reference API preserves the Python batch ordering and mode rules. See [ADR 0007](adr/0007-independent-background-processing.md) and [ADR 0018](adr/0018-reference-data-ingestion-and-transactional-publication.md) for worker ownership and publication.
 
 ## Submission
 
