@@ -1,0 +1,38 @@
+name: atlas-worker
+services:
+  worker:
+    image: ${WORKER_IMAGE:?verified digest required}
+    container_name: atlas-production-worker
+    restart: unless-stopped
+    stop_grace_period: 45s
+    environment:
+      APP_ENV: production
+      PGUSER: ${ATLAS_WORKER_USER:?required}
+      PGPASSWORD: ${ATLAS_WORKER_PASSWORD:?required}
+      REFERENCE_DATABASE_URL: postgres://${ATLAS_DB_HOST:?required}/reference?sslmode=verify-full&sslrootcert=/run/atlas/ca.pem
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+      ATLAS_ARTIFACT_DIR: /var/lib/atlas-artifacts
+      ATLAS_WORK_DIR: /tmp/atlas-work
+      ATLAS_LOAD_TIMEOUT_SECONDS: ${ATLAS_LOAD_TIMEOUT_SECONDS:?required in Doppler}
+      ATLAS_MAX_ARTIFACT_BYTES: ${ATLAS_MAX_ARTIFACT_BYTES:?required in Doppler}
+      ATLAS_ARTIFACT_RETENTION_SECONDS: ${ATLAS_ARTIFACT_RETENTION_SECONDS:?required in Doppler}
+      ATLAS_ARTIFACT_CACHE_BYTES: ${ATLAS_ARTIFACT_CACHE_BYTES:?required in Doppler}
+      ATLAS_MAX_EXTRACT_BYTES: ${ATLAS_MAX_EXTRACT_BYTES:?required in Doppler}
+      ATLAS_MAX_TRANSFORM_BYTES: ${ATLAS_MAX_TRANSFORM_BYTES:?required in Doppler}
+      ATLAS_WORKER_CONCURRENCY: ${ATLAS_WORKER_CONCURRENCY:?required in Doppler}
+      ATLAS_MAX_HEAVY_LOADS: ${ATLAS_MAX_HEAVY_LOADS:-}
+      ATLAS_LOADS_PER_HOST: ${ATLAS_LOADS_PER_HOST:-}
+      ATLAS_HOST_LOAD_LIMITS: ${ATLAS_HOST_LOAD_LIMITS:-}
+      ATLAS_SOURCE_CHECK_INTERVAL_SECONDS: ${ATLAS_SOURCE_CHECK_INTERVAL_SECONDS:-}
+    volumes:
+      - /etc/atlas/postgres-ca.crt:/run/atlas/ca.pem:ro
+      - artifacts:/var/lib/atlas-artifacts
+    networks: [telemetry]
+volumes:
+  artifacts:
+    external: true
+    name: atlas-worker-artifacts
+networks:
+  telemetry:
+    external: true
+    name: atlas-telemetry

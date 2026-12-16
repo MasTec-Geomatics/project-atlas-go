@@ -1,0 +1,72 @@
+name: atlas-observability
+services:
+  alloy:
+    networks: [default, telemetry]
+    image: ${ALLOY_IMAGE:?approved digest required}
+    restart: unless-stopped
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy", "/etc/alloy/config.alloy"]
+    volumes:
+      - ../local/observability/config.alloy:/etc/alloy/config.alloy:ro
+      - alloy:/var/lib/alloy
+    mem_limit: ${ATLAS_ALLOY_MEMORY:?required in Doppler}
+
+  loki:
+    image: ${LOKI_IMAGE:?approved digest required}
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/atlas.yaml", "-config.expand-env=true"]
+    environment:
+      ATLAS_LOG_RETENTION: ${ATLAS_LOG_RETENTION:?required in Doppler}
+    volumes:
+      - ../local/observability/loki.yaml:/etc/loki/atlas.yaml:ro
+      - loki:/loki
+    mem_limit: ${ATLAS_LOKI_MEMORY:?required in Doppler}
+
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:?approved digest required}
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${ATLAS_METRIC_RETENTION:?required in Doppler}
+      - --web.enable-otlp-receiver
+    volumes:
+      - ../local/observability/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+    mem_limit: ${ATLAS_PROMETHEUS_MEMORY:?required in Doppler}
+
+  tempo:
+    image: ${TEMPO_IMAGE:?approved digest required}
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo/atlas.yaml", "-config.expand-env=true"]
+    environment:
+      ATLAS_TRACE_RETENTION: ${ATLAS_TRACE_RETENTION:?required in Doppler}
+    volumes:
+      - ../local/observability/tempo.yaml:/etc/tempo/atlas.yaml:ro
+      - tempo:/var/tempo
+    mem_limit: ${ATLAS_TEMPO_MEMORY:?required in Doppler}
+
+  grafana:
+    image: ${GRAFANA_IMAGE:?approved digest required}
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${ATLAS_GRAFANA_USER:?required in Doppler}
+      GF_SECURITY_ADMIN_PASSWORD: ${ATLAS_GRAFANA_PASSWORD:?required in Doppler}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:${ATLAS_GRAFANA_PORT:?required in Doppler}:3000"
+    volumes:
+      - ../local/observability/provisioning:/etc/grafana/provisioning:ro
+      - ../local/observability/dashboards:/var/lib/atlas-dashboards:ro
+      - grafana:/var/lib/grafana
+    mem_limit: ${ATLAS_GRAFANA_MEMORY:?required in Doppler}
+
+volumes:
+  alloy:
+  grafana:
+  prometheus:
+  tempo:
+  loki:
+networks:
+  telemetry:
+    external: true
+    name: atlas-telemetry

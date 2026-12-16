@@ -1,0 +1,47 @@
+services:
+  api:
+    image: ${API_IMAGE:?verified digest required}
+    restart: unless-stopped
+    stop_grace_period: 25s
+    environment:
+      APP_ENV: production
+      ATLAS_HTTP_ADDR: 0.0.0.0:8000
+      ATLAS_WEB_ORIGIN: ${ATLAS_WEB_ORIGIN:?required}
+      CLERK_ISSUER: ${CLERK_ISSUER:?required}
+      CLERK_JWT_KEY: ${CLERK_JWT_KEY:?required}
+      PGUSER: ${ATLAS_API_USER:?required}
+      PGPASSWORD: ${ATLAS_API_PASSWORD:?required}
+      ATLAS_DATABASE_URL: postgres://${ATLAS_DB_HOST:?required}/atlas?sslmode=verify-full&sslrootcert=/run/atlas/ca.pem
+      REFERENCE_DATABASE_URL: postgres://${ATLAS_DB_HOST:?required}/reference?sslmode=verify-full&sslrootcert=/run/atlas/ca.pem
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+    volumes:
+      - /etc/atlas/postgres-ca.crt:/run/atlas/ca.pem:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/api/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      telemetry:
+      edge:
+        aliases: ["api-${SLOT:?required}"]
+  web:
+    image: ${WEB_IMAGE:?verified digest required}
+    restart: unless-stopped
+    volumes:
+      - /var/lib/atlas/assets:/usr/share/nginx/html/assets:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      edge:
+        aliases: ["web-${SLOT:?required}"]
+networks:
+  edge:
+    external: true
+    name: atlas-edge
+  telemetry:
+    external: true
+    name: atlas-telemetry

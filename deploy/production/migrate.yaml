@@ -1,0 +1,11 @@
+name: atlas-migration
+services:
+  migrate:
+    image: ${MIGRATE_IMAGE:?verified digest required}
+    environment:
+      PGUSER: ${ATLAS_MIGRATE_USER:?required}
+      PGPASSWORD: ${ATLAS_MIGRATE_PASSWORD:?required}
+      ATLAS_DATABASE_URL: postgres://${ATLAS_DB_HOST:?required}/atlas?sslmode=verify-full&sslrootcert=/run/atlas/ca.pem
+      REFERENCE_DATABASE_URL: postgres://${ATLAS_DB_HOST:?required}/reference?sslmode=verify-full&sslrootcert=/run/atlas/ca.pem
+    volumes:
+      - /etc/atlas/postgres-ca.crt:/run/atlas/ca.pem:ro

@@ -1,0 +1,17 @@
+name: atlas-edge
+services:
+  ingress:
+    image: ${TRAEFIK_IMAGE:?approved digest required}
+    restart: unless-stopped
+    command:
+      - --entrypoints.web.address=:8080
+      - --providers.file.directory=/etc/traefik/routes
+      - --providers.file.watch=true
+    ports: ["127.0.0.1:18000:8080"]
+    volumes:
+      - /var/lib/atlas/routes:/etc/traefik/routes:ro
+    networks: [edge]
+networks:
+  edge:
+    external: true
+    name: atlas-edge

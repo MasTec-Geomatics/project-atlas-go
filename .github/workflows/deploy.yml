@@ -1,0 +1,53 @@
+name: Authorize Atlas production release
+run-name: Authorize ${{ inputs.version }} at ${{ inputs.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published signed release tag
+        required: true
+        type: string
+      sha:
+        description: Full commit SHA from the immutable release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+  attestations: read
+
+jobs:
+  authorize:
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require main and owner authorization
+        env:
+          OWNER_ID: ${{ vars.RELEASE_OWNER_ID }}
+          SIGNERS: ${{ vars.RELEASE_ALLOWED_SIGNERS }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_ACTOR_ID" == "${OWNER_ID:?}" && "$GITHUB_ACTOR" == "$GITHUB_TRIGGERING_ACTOR" ]]
+          printf '%s\n' "${SIGNERS:?}" >"$RUNNER_TEMP/signers"
+          scripts/release/verify-tag.sh "$VERSION" "$SHA" "$RUNNER_TEMP/signers"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Verify immutable release and record eligible digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          gh release download "$VERSION" --pattern release.json
+          ATLAS_ALLOWED_SIGNERS="$RUNNER_TEMP/signers" scripts/release/verify-release.sh "$VERSION" "$SHA" release.json >> "$GITHUB_STEP_SUMMARY"
