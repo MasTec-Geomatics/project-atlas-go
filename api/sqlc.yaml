@@ -48,3 +48,12 @@ sql:
         package: monitordb
         out: internal/monitor/monitordb
         sql_package: pgx/v5
+  - engine: postgresql
+    schema: internal/migrations/atlas
+    queries: internal/provision/queries.sql
+    gen:
+      go:
+        package: provisiondb
+        out: internal/provision/provisiondb
+        sql_package: pgx/v5
+        omit_unused_structs: true
