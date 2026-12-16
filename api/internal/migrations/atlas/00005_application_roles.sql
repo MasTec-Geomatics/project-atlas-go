@@ -9,6 +9,7 @@ CREATE TABLE atlas_auth.roles (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name text NOT NULL UNIQUE CHECK (btrim(name) <> ''),
     version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
+    version_tx xid8 NOT NULL DEFAULT pg_current_xact_id(),
     retired_at timestamptz
 );
 CREATE TABLE atlas_auth.role_permissions (
@@ -25,6 +26,14 @@ CREATE INDEX user_roles_role ON atlas_auth.user_roles (role_id);
 CREATE TABLE atlas_auth.policy_activation (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton)
 );
+
+-- Once another employee has held full authority the initial recovery
+-- command stays closed, even if that authority came from custom roles.
+CREATE TABLE atlas_auth.recovery_seal (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton)
+);
+CREATE TRIGGER retain_recovery_seal BEFORE UPDATE OR DELETE OR TRUNCATE ON atlas_auth.recovery_seal
+    FOR EACH STATEMENT EXECUTE FUNCTION atlas_auth.reject_history_change();
 
 INSERT INTO atlas_auth.permissions (name, administrative) VALUES
     ('use_application', false), ('view_profile', false),
@@ -66,6 +75,40 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 -- +goose StatementEnd
 
+-- A policy edit may rename a role and replace many edges. Give it one
+-- revision per transaction, including writes made outside the service.
+-- +goose StatementBegin
+CREATE FUNCTION atlas_auth.version_role() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    NEW.version_tx := pg_current_xact_id();
+    IF TG_OP = 'INSERT' THEN
+        NEW.version := 1;
+    ELSE
+        NEW.version := OLD.version + (OLD.version_tx <> NEW.version_tx)::int;
+    END IF;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION atlas_auth.version_role() FROM PUBLIC;
+CREATE TRIGGER version_role BEFORE INSERT OR UPDATE ON atlas_auth.roles
+    FOR EACH ROW EXECUTE FUNCTION atlas_auth.version_role();
+
+-- +goose StatementBegin
+CREATE FUNCTION atlas_auth.version_permission_change() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    UPDATE atlas_auth.roles SET version_tx = pg_current_xact_id()
+    WHERE id IN (OLD.role_id, NEW.role_id) AND version_tx <> pg_current_xact_id();
+    RETURN NULL;
+END
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION atlas_auth.version_permission_change() FROM PUBLIC;
+CREATE TRIGGER version_permission_change AFTER INSERT OR DELETE OR UPDATE ON atlas_auth.role_permissions
+    FOR EACH ROW EXECUTE FUNCTION atlas_auth.version_permission_change();
+
 -- Direct changes use the same lock as application and host transactions.
 -- A snapshot fixed before a lock wait cannot safely check the resulting graph.
 -- +goose StatementBegin
@@ -93,12 +136,18 @@ BEGIN
         NOT EXISTS (TABLE atlas_auth.bootstrap)
         OR NOT EXISTS (
             SELECT FROM atlas_auth.users
-            WHERE (authentication_cutoff IS NULL OR authentication_cutoff <= clock_timestamp())
+            WHERE (authentication_cutoff IS NULL OR (isfinite(authentication_cutoff) AND authentication_cutoff <= clock_timestamp()))
               AND atlas_auth.full_admin(id)
         )
     ) THEN
         RAISE EXCEPTION 'activated policy requires a sealed bootstrap and a full administrator'
             USING ERRCODE = '23514', CONSTRAINT = 'retain_full_admin';
+    END IF;
+    IF EXISTS (TABLE atlas_auth.policy_activation)
+       AND NOT EXISTS (TABLE atlas_auth.recovery_seal)
+       AND EXISTS (SELECT FROM atlas_auth.users u JOIN atlas_auth.bootstrap b ON u.id <> b.user_id
+                   WHERE atlas_auth.full_admin(u.id)) THEN
+        INSERT INTO atlas_auth.recovery_seal DEFAULT VALUES;
     END IF;
     RETURN NULL;
 END

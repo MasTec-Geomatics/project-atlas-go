@@ -46,6 +46,10 @@ type AtlasAuthPolicyReceipt struct {
 	OperationID pgtype.UUID
 }
 
+type AtlasAuthRecoverySeal struct {
+	Singleton bool
+}
+
 type AtlasAuthReferenceRole struct {
 	Issuer    string
 	Subject   string
@@ -58,6 +62,7 @@ type AtlasAuthRole struct {
 	ID        int64
 	Name      string
 	Version   int64
+	VersionTx pgtype.Uint64
 	RetiredAt pgtype.Timestamptz
 }
 

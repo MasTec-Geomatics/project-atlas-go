@@ -32,7 +32,7 @@ INSERT INTO atlas_auth.roles (name) VALUES ($1) RETURNING id;
 
 -- name: UpdateRole :exec
 UPDATE atlas_auth.roles SET name=CASE WHEN sqlc.arg(retire)::boolean THEN name ELSE sqlc.arg(new_name)::text END,
-    retired_at=CASE WHEN sqlc.arg(retire)::boolean THEN clock_timestamp() END, version=version+1
+    retired_at=CASE WHEN sqlc.arg(retire)::boolean THEN clock_timestamp() END
 WHERE id=sqlc.arg(role_id)::bigint;
 
 -- name: DropPermissions :exec

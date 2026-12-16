@@ -264,7 +264,7 @@ func (q *Queries) StartOperation(ctx context.Context) (string, error) {
 
 const updateRole = `-- name: UpdateRole :exec
 UPDATE atlas_auth.roles SET name=CASE WHEN $1::boolean THEN name ELSE $2::text END,
-    retired_at=CASE WHEN $1::boolean THEN clock_timestamp() END, version=version+1
+    retired_at=CASE WHEN $1::boolean THEN clock_timestamp() END
 WHERE id=$3::bigint
 `
 

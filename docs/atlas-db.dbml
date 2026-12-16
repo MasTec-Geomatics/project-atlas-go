@@ -41,12 +41,17 @@ Table atlas_auth.roles {
   id bigint [pk, increment]
   name text [unique, not null]
   version bigint [not null, default: 1]
+  version_tx xid8 [not null]
   retired_at timestamptz
 }
 
 Table atlas_auth.permissions {
   name text [pk, note: 'Code-defined and migration-seeded']
   administrative boolean [not null, default: false]
+}
+
+Table atlas_auth.recovery_seal {
+  singleton boolean [pk, default: true]
 }
 
 Table atlas_auth.policy_activation {
@@ -413,6 +418,7 @@ TableGroup users_and_roles {
   atlas_auth.user_roles
   atlas_auth.role_permissions
   atlas_auth.policy_activation
+  atlas_auth.recovery_seal
   atlas_auth.policy_receipts
   atlas_auth.seed_permissions
   atlas_auth.seed_assignments

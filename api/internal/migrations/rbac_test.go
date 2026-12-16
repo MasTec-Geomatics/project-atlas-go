@@ -202,6 +202,7 @@ func checkLastAdministrator(t *testing.T, ctx context.Context, first, second *pg
 		}
 	}
 	for _, stmt := range []string{
+		"UPDATE atlas_auth.users SET authentication_cutoff='-infinity' WHERE atlas_auth.full_admin(id)",
 		"UPDATE atlas_auth.users SET authentication_cutoff='infinity' WHERE atlas_auth.full_admin(id)",
 		"DELETE FROM atlas_auth.policy_activation",
 		"UPDATE atlas_auth.policy_activation SET singleton=false",

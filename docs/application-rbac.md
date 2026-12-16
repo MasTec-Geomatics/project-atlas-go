@@ -96,9 +96,9 @@ writer privileges away from ordinary request and ETL pools. Successful
 writes correlate the employee decision with database login events and
 allowlisted changes. Rejected or failed changes use a separate bounded
 audit after rollback. Exceptional direct administrative edits must acquire
-the same advisory lock before reading state and increment the role version
-in the same transaction for every changed definition or permission set.
-Direct SQL bypasses service version checks. Retain its database audit and
+the same advisory lock before reading state. A database trigger advances the
+role version once per transaction for every changed definition or permission
+set, including direct SQL changes. Retain the database audit and
 compare the effective graph again before reopening.
 
 [Acceptance evidence](iam-acceptance.md) uses disposable PostGIS fixtures.

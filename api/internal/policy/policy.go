@@ -89,8 +89,7 @@ func (r Change) apply(ctx context.Context, q *policydb.Queries, actor identity.S
 	if err != nil {
 		return Result{}, err
 	}
-	cutoff := authority.AuthenticationCutoff
-	if !time.Now().Before(actor.ExpiresAt) || (cutoff.Valid && actor.AuthenticatedAt.Before(cutoff.Time)) {
+	if !time.Now().Before(actor.ExpiresAt) || !identity.SessionCurrent(actor.AuthenticatedAt, authority.AuthenticationCutoff) {
 		return Result{}, ErrDenied
 	}
 	if !r.valid() || (r.Action == Assign && r.UserID == actor.EmployeeID) {

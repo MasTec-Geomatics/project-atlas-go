@@ -59,7 +59,7 @@ GRANT USAGE ON SCHEMA atlas_auth, audit TO policy_writer;
 GRANT SELECT ON atlas_auth.users, atlas_auth.external_identities, atlas_auth.permissions,
     atlas_auth.policy_activation, atlas_auth.effective_permissions TO policy_writer;
 GRANT SELECT, INSERT ON atlas_auth.policy_receipts, atlas_auth.roles TO policy_writer;
-GRANT UPDATE(name, version, retired_at) ON atlas_auth.roles TO policy_writer;
+GRANT UPDATE(name, retired_at) ON atlas_auth.roles TO policy_writer;
 GRANT SELECT, INSERT, DELETE ON atlas_auth.role_permissions, atlas_auth.user_roles TO policy_writer;
 GRANT INSERT ON audit.iam_events TO policy_writer;
 INSERT INTO atlas_auth.users(name,email,status)
@@ -157,6 +157,16 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	change(admin, Change{Key: "last", Action: Retire, RoleID: 3, Version: 1}, ErrDenied)
 	assert(`SELECT atlas_auth.full_admin(1)`)
 
+	// Out-of-band changes invalidate a previously reviewed role even if the
+	// writer only touches its edges or omits a version in the UPDATE.
+	direct := change(admin, Change{Key: "direct", Action: Create, Name: "direct", Permissions: []string{"view_reference"}}, nil)
+	exec("INSERT INTO atlas_auth.role_permissions(role_id,permission) VALUES($1,'cancel_loads')", direct.RoleID)
+	change(admin, Change{Key: "direct-grant", Action: Assign, UserID: 2, RoleID: direct.RoleID, Version: direct.Version}, ErrConflict)
+	change(admin, Change{Key: "direct-edit", Action: Edit, Name: "stale", RoleID: direct.RoleID, Version: direct.Version}, ErrConflict)
+	assert("SELECT NOT EXISTS(SELECT FROM atlas_auth.user_roles WHERE role_id=$1)", direct.RoleID)
+	exec("UPDATE atlas_auth.roles SET name='renamed',version=1 WHERE id=$1", direct.RoleID)
+	assert("SELECT version=$2::bigint+2 FROM atlas_auth.roles WHERE id=$1", direct.RoleID, direct.Version)
+
 	// IAM-4-U01. A failed write must roll back its graph changes and leave a
 	// separate sanitized audit even if the error is raised after the change.
 	exec(`CREATE FUNCTION reject_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -174,7 +184,16 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 
 	// IAM-4-R02. Wait for a known blocked writer before committing revocation.
 	exec(`INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES (4,3)`)
+	countDenied := func() int {
+		t.Helper()
+		var count int
+		if err := owner.QueryRow(ctx, "SELECT count(*) FROM audit.iam_events WHERE outcome='denied' AND actor_id=1 AND action='create_role' AND reason_code='policy_denied'").Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
 	blockWriter := func(revocation string) {
+		before := countDenied()
 		t.Helper()
 		holder, err := owner.Begin(ctx)
 		if err != nil {
@@ -205,9 +224,14 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 			t.Fatalf("revoked writer: %v", err)
 		}
 		assert(`SELECT NOT EXISTS(SELECT FROM atlas_auth.roles WHERE name='different')`)
+		if countDenied() != before+1 {
+			t.Fatal("missing independent audit for blocked writer")
+		}
 	}
 	blockWriter("UPDATE atlas_auth.users SET authentication_cutoff=clock_timestamp() WHERE id=1")
 	admin.AuthenticatedAt = time.Now()
 	blockWriter("DELETE FROM atlas_auth.user_roles WHERE user_id=1 AND role_id=3")
 	assert(`SELECT count(*)>=2 FROM audit.iam_events WHERE outcome='denied' AND actor_id=1 AND action='create_role' AND reason_code IS NOT NULL`)
+	exec("INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES (1,3)")
+	blockWriter("UPDATE atlas_auth.users SET authentication_cutoff='infinity' WHERE id=1")
 }
