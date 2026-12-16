@@ -33,6 +33,10 @@ type AtlasAuthPermission struct {
 	Administrative bool
 }
 
+type AtlasAuthPhase3Link struct {
+	IdentityID int64
+}
+
 type AtlasAuthPolicyActivation struct {
 	Singleton bool
 }
