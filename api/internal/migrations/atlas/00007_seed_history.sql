@@ -1,7 +1,9 @@
 -- +goose Up
 -- Keep host backfill tied to the original, reviewed templates after a
 -- subsequent role edit.
-LOCK TABLE atlas_auth.role_permissions IN SHARE MODE;
+-- Refuse a busy candidate before taking snapshots. Do not wait while
+-- holding one lock for a writer that acquired the tables in reverse order.
+LOCK TABLE atlas_auth.user_roles, atlas_auth.role_permissions IN SHARE ROW EXCLUSIVE MODE NOWAIT;
 CREATE TABLE atlas_auth.seed_permissions (
     role_id bigint NOT NULL REFERENCES atlas_auth.roles,
     permission text NOT NULL REFERENCES atlas_auth.permissions,

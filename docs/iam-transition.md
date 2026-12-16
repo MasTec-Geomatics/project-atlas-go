@@ -13,7 +13,9 @@ or consent from matching contact details.
 
 Freeze legacy writers and drain old requests and streams before the final
 copy. Preserve the complete evidence and apply the forward migrations through
-00008. Keep old ingress disabled and the new pair private. The new API
+00008. Migration 00007 requires both policy edge tables to be idle for
+writes. If the lock is unavailable, drain writers and retry the forward
+migration. Keep old ingress disabled and the new pair private. The new API
 requires graph activation and never falls back to legacy roles. Activation
 freezes legacy grants in PostgreSQL. It does **not** approve a traffic switch.
 
