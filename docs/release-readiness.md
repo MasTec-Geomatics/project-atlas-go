@@ -6,6 +6,8 @@ The [Phase 4 transition](iam-transition.md) requires verified audience issuance,
 
 The [IAM roadmap](iam-roadmap.md) requires isolated evidence for administrator continuity, migration and rollback, authorization on both slots, live revocation, invitation and reset recovery, audit redaction, restricted provisioning and QGIS access. Capture actual effective privileges and session termination, including failure recovery. Existing Clerk smoke tests and publication fixtures do not qualify these controls. Owner approval remains necessary for production.
 
+Verify [Phase 5](iam-administration.md) invitation delivery, proof binding and session revocation in the isolated tenant. Confirm database suspension through Phase 6 before relying on offboarding.
+
 During Phase 8, review ingress rate limits and audit storage capacity under repeated unauthenticated requests. Each denied request writes permanent evidence and uses an Atlas database connection.
 
 ## Current decision

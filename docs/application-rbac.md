@@ -81,8 +81,8 @@ permissions to a role they hold. A successful change stores a receipt keyed
 by actor and a digest of the operation key. Replaying the identical request
 after checking authority returns the original result without reapplying a
 revoked grant. A different request under the same key conflicts. Reconcile
-uncertain commits against receipts and audit before retry. Phase 5 owns the
-administration HTTP contract.
+uncertain commits against receipts and audit before retry. The [administration API](iam-administration.md) also requires the
+current assignment ID on every revoke.
 
 ## Database access
 
@@ -93,8 +93,9 @@ on `audit.deny_permission(bigint,text,text)`. The function can write only
 denials. It accepts any existing employee ID, including an employee without
 an identity link. Zero records an unauthenticated actor. It records a
 registered permission or unknown marker, fixed reason code and correlation ID. It
-cannot record successful grants. The runtime needs no legacy or audit table
-access. Local Compose credential separation remains due under IAM-6-Q07.
+cannot record successful grants. Reference authorization requires no legacy or audit table
+access. The [administration API](iam-administration.md#atlas-grants) needs
+additional restricted grants. Local Compose credential separation remains due under IAM-6-Q07.
 
 Use a separate restricted policy writer as exercised by the
 [policy fixture](../api/internal/policy/policy_test.go). Keep host and policy

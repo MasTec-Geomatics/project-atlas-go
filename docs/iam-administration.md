@@ -1,0 +1,130 @@
+# IAM administration API
+
+Phase 5 implements the application administration boundary of
+[ADR 0028](adr/0028-centralized-identity-and-access-management.md).
+Apply atlas migrations through 00011 before starting the new API. Preserve
+the [pre-provisioning snapshot and activation order](iam-transition.md).
+Migration 00010 gives each current assignment its own ID. Migration 00011
+adds employee versions, enrollments, receipts and external effects. Keep
+old writers drained. The administrative UI and database executor remain
+[separate phases](iam-roadmap.md).
+
+## Requests
+
+Use the [OpenAPI contract](../contracts/openapi.json) under `/api/v1/iam`.
+All calls require a bearer credential. Missing, expired or stale credentials
+return 401. Denied access returns 403. Unavailable verification, policy or
+audit infrastructure returns 503. Do not cache responses.
+
+| Read | Permission | Result |
+| --- | --- | --- |
+| `GET /employees` | `manage_employees` | Employee ID, version, contact details, status and pending effects |
+| `GET /employees/{id}/access` | `manage_employees` | Permission union and contributing assignments, including IDs and role versions |
+| `GET /employees/{id}/links` | `manage_identities` | Exact pairs and retirement state |
+| `GET /employees/{id}/enrollments` | `manage_identities` | Challenges, requester, expiry and state |
+| `GET /roles` and `GET /permissions` | `manage_roles` | Editable roles and read-only permission catalog |
+| `GET /audit` | `review_audit` | Allowlisted actor, target, outcome, reason, timestamp and correlation fields |
+
+Employee and role lists use an exclusive `after` ID. Audit lists newest
+first with an exclusive `before` ID. Each page holds up to 100 entries.
+The access report assumes fresh authentication. It retains assignment IDs
+for revocation even when those assignments confer no permissions.
+
+Use JSON and a unique `Idempotency-Key` header for each POST. Keep the same
+key and body for a retry. Keys are scoped to the actor and command family.
+Proof keys use the verified pair. A successful retry returns the original
+operation ID. Changed parameters or a stale version return 409. Reconcile
+an uncertain commit using the receipt and correlated events before making
+another decision. Never put credentials or contact details in a key.
+
+### Employee and identity changes
+
+`POST /employees` requires `manage_employees` at admission. Changes require
+full administrative authority again inside the serialized transaction.
+Administrators cannot act on themselves. Use the current `user_id` and
+employee `version` for every action after creation.
+
+1. Send `create_employee` with `name` and `email`. The pending employee
+   has no rights. Use `edit_employee` to replace both contact fields.
+2. Send `invite` with the exact configured `issuer`. Omit `subject` for
+   Clerk signup. An adapter that supports an intended subject must bind
+   that exact subject. The returned enrollment ID only identifies the
+   challenge. Delivery can be pending, sent, unsupported or ambiguous.
+   An ambiguous retry looks up delivery first. Never issue a fresh send
+   to resolve an unknown outcome.
+3. The invited account submits `enrollment_id` to `POST /enrollments/prove`
+   using its own verified bearer and a fresh authentication within five
+   minutes. This operation admits an unlinked identity solely to prove
+   control. Email matches cannot satisfy proof. A challenge lasts at most
+   24 hours and proof shortens the confirmation window. Proof grants no
+   application rights.
+4. An authorized administrator explicitly submits `confirm` with the
+   enrollment ID before expiry. Only successful confirmation activates
+   the pending employee and binds the exact pair. Assign roles separately.
+
+Use `link` with the intended issuer and subject for an existing account.
+Use `recover` with the replacement pair and prior `link_id` to replace a
+binding. Both require proof of the new identity. Privileged changes and
+recovery require a second independent administrator to confirm. Use
+`unlink` with the current link ID. Confirm an awaiting-approval result
+with the independent administrator. Retired pairs cannot be reassigned.
+
+`deactivate` removes assignments, invalidates challenges, advances the
+session cutoff and records pending database suspension and provider
+revocation in the local transaction. Local denial holds while effects
+remain pending. `reactivate` requires fresh authentication and separate
+access decisions. Never infer database suspension from local denial.
+Phase 6 owns database execution and reconciliation.
+
+### Role changes
+
+`POST /roles` requires `manage_roles` and the full delegation checks in
+[application RBAC](application-rbac.md). Use `create_role` or `edit_role`
+with a name and the full desired permission list. An empty or omitted list
+clears grants on edit. Every existing role command uses `role_id` and its
+current `version`. Use `retire_role` to stop a role contributing permissions.
+`assign_role` and `revoke_role` also require `user_id`. Read the employee's
+access before revoking and supply the exact `assignment_id`. A replacement
+grant has a different ID even when the role version has not changed. On
+conflict, reread and review the replacement before issuing another command.
+
+## Clerk and release evidence
+
+Supply `CLERK_SECRET_KEY` to the API alone through Doppler for the same
+tenant as the [verifier](identity-foundation.md). Leave it unset for
+unsupported invitations and unconfirmed provider revocation. Never pass it
+to browser builds or workers. The pinned Clerk Go SDK sends the
+[invitation](https://clerk.com/docs/reference/backend/invitations/create-invitation)
+with only the enrollment ID in backend-controlled
+[public metadata](https://clerk.com/docs/guides/users/extending). The API
+looks up the verified subject through Clerk and checks that binding.
+Keep metadata free of secrets. The adapter discards invitation URLs.
+It checks active sessions after revocation and leaves incomplete attempts
+pending. Test real delivery, metadata propagation, session revocation,
+rate limits and outage recovery in an authorized isolated tenant before
+release. Local evidence uses test adapters and loopback HTTP fixtures.
+
+## Atlas grants
+
+The API cannot confirm a database suspension. The updatable view restricts
+confirmation to provider revocations. Use the [reference authorization grants](application-rbac.md#database-access)
+and add only the following application privileges. Keep host provisioning
+separate. Runtime credential separation remains due in Phase 6.
+
+| Object in `atlas_auth` unless qualified | Privileges |
+| --- | --- |
+| `users` | SELECT, INSERT and UPDATE of name, email, status and updated_at |
+| `external_identities` | SELECT, INSERT and UPDATE of retired_at |
+| `permissions`, `policy_activation`, `effective_permissions` | SELECT |
+| `roles` | SELECT, INSERT and UPDATE of name and retired_at |
+| `role_permissions`, `user_roles` | SELECT, INSERT and DELETE |
+| `policy_receipts` | SELECT and INSERT |
+| `lifecycle_receipts` | SELECT, INSERT and UPDATE of state |
+| `external_effects` | SELECT only |
+| `provider_revocations` | SELECT and UPDATE of state on the filtered view |
+| `enrollments` | SELECT, INSERT and UPDATE of state, subject and expires_at |
+| `full_admin(bigint)` | EXECUTE |
+| `audit.iam_events` | INSERT and SELECT of id, occurred_at, actor_id, actor_kind, target_type, target_id, action, outcome, reason_code and correlation_id |
+
+Do not grant audit UPDATE or DELETE. The API excludes raw change documents,
+provider payloads and service login names from its audit responses.

@@ -1,6 +1,6 @@
 # IAM acceptance contracts
 
-**Phases 3 and 4 have local fixture evidence.** Phases 5–8 and full cross-cutting evidence remain pending. This file defines independent acceptance contracts for phases 3–8 of
+**Phases 3–5 have local fixture evidence.** Phases 6–8 and full cross-cutting evidence remain pending. This file defines independent acceptance contracts for phases 3–8 of
 the [IAM roadmap](iam-roadmap.md) and [ADR 0028](adr/0028-centralized-identity-and-access-management.md).
 The project owner approved the design in [PR #37](https://github.com/MasTec-Geomatics/project-atlas-go/pull/37) on 2026-12-16.
 
@@ -116,9 +116,9 @@ unmapped.
 | IAM-4-R02 | Revoke while a write is in flight. | Local writes serialize with the revoke. Either the write committed before it, or it is denied. No third outcome. |
 | IAM-4-R03 | A load already queued when its submitter is revoked. | The committed load continues under service authority with the original actor recorded. A new command by the revoked user is 403. The user's session never becomes service authority. |
 | IAM-4-R04 | Deactivate, reactivate, then replay a token issued before deactivation, including after refresh. | 401 for any session authenticated before the durable cutoff. Fresh authentication after reactivation succeeds. If the adapter cannot prove session start, fail closed. |
-| IAM-4-R05 | Unlink an employee while a session and an outstanding challenge exist. This is separate from deactivation and recovery. Use real PostgreSQL and the test adapter. **Due with the Phase 5 link administration operation.** Until then, run it against the committing database function if one exists. | In the committing transaction, the challenge is expired and the durable cutoff advances. A token authenticated before the cutoff gets 401, including after refresh. The employee's other state is unchanged. One audit row is written. Canary absent. |
-| IAM-4-R06 | Run recovery of a link, with old proof unavailable and a second administrator approving. Use the same checks as IAM-4-R05. **Due with the Phase 5 recovery operation.** | The same cutoff and challenge-expiry results as IAM-4-R05, with both actors audited. The retired pair is preserved and no longer authorizes. |
-| IAM-4-R07 | After a verified relink, present three tokens: one authenticated before the cutoff, one refreshed from a pre-cutoff session, and one from fresh authentication after the relink. Run it for unlink and for recovery. **Due with Phase 5.** Fail-closed handling when the adapter cannot prove session start is covered by IAM-4-R04. | The stale token and the refreshed pre-cutoff token get 401. The fresh authentication succeeds. The old pair stays denied. |
+| IAM-4-R05 | Unlink an employee while a session and an outstanding challenge exist. This is separate from deactivation and recovery. Use real PostgreSQL and the test adapter. | In the committing transaction, the challenge is expired and the durable cutoff advances. A token authenticated before the cutoff gets 401, including after refresh. The employee's other state is unchanged. One audit row is written. Canary absent. |
+| IAM-4-R06 | Run recovery of a link, with old proof unavailable and a second administrator approving. Use the same checks as IAM-4-R05. | The same cutoff and challenge-expiry results as IAM-4-R05, with both actors audited. The retired pair is preserved and no longer authorizes. |
+| IAM-4-R07 | After a verified relink, present three tokens: one authenticated before the cutoff, one refreshed from a pre-cutoff session, and one from fresh authentication after the relink. Run it for unlink and for recovery. Fail-closed handling when the adapter cannot prove session start is covered by IAM-4-R04. | The stale token and the refreshed pre-cutoff token get 401. The fresh authentication succeeds. The old pair stays denied. |
 | IAM-4-C01 | Run controlled concurrent transactions in GT. Hold the first transaction at a test barrier after it acquires the common lock. Start the second, then release the first. Cover every pairing of role edit, retirement, unlink and deactivation that could remove the last full-authority administrator, in both orders. | In every ordering, at least one active, sign-in-capable administrator with an active link and the full administrative permission set remains. The second transaction waits on the common lock, rechecks, and is refused if it would remove the last one. Fixed orderings are used, with no repeat count. |
 | IAM-4-C02 | A delegated editor tries a role containing permissions beyond their own, or one shared through a role they can edit. | Refused. Self-elevation, including through a shared role, is refused. A retried identical request is idempotent. |
 | IAM-4-C03 | Submit a role edit with a stale version precondition. | A conflict result, with the status the published contract defines, and no change. |
@@ -140,8 +140,15 @@ unmapped.
 
 ## 4. Phase 5: IAM administration API
 
-Fixture: generated server and client, Admin, delegated administrator with a
-subset, Standard user.
+The [administration API](iam-administration.md) uses the generated server and
+client, an Admin, a delegated administrator with a subset, and a Standard user.
+Live tenant delivery and session termination remain release checks.
+
+| Cases | Executable evidence |
+| --- | --- |
+| G01, X01–X02 | [Contract checks](../tests/acceptance/iam.sh), [route policy](../tests/acceptance/rbac.sh), [HTTP failures](../api/internal/httpapi/iam_test.go) and [Orval requests](../web/src/api/iam.test.ts) |
+| D01–D04, E01, L01–L03 | [Generated client through the real router](../api/internal/httpapi/iam_lifecycle_test.go), [policy transactions](../api/internal/policy/policy_test.go) and [read projections](../api/internal/iamread/read_test.go) |
+| I01–I03, V01–V05, S01–S03, U01–U02 and Phase 4 R05–R07 | [Employee lifecycle and cutoff tests](../api/internal/lifecycle/lifecycle_test.go), [Clerk loopback tests](../api/internal/clerkadmin/provider_test.go) and the read and router fixtures above |
 
 | ID | Action | Pass evidence |
 | --- | --- | --- |
