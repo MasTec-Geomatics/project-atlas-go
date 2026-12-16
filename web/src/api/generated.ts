@@ -593,20 +593,25 @@ export const IAMEmployeeChangeAction = {
 /**
  * Create requires name and email. All other commands require user_id and the current employee version. Edit replaces name and email. Invite requires issuer and an exact subject or a provider-bound invitation. Link and recover require issuer and subject. Recover and unlink require link_id. Confirm requires enrollment_id and independent approval for privileged links and recovery.
  */
-export interface IAMEmployeeChange {
-  action: IAMEmployeeChangeAction;
-  /** @minimum 1 */
-  user_id?: number;
-  /** @minimum 1 */
-  version?: number;
-  name?: string;
-  email?: string;
-  issuer?: string;
-  subject?: string;
-  /** @minimum 1 */
-  link_id?: number;
-  enrollment_id?: string;
-}
+export type IAMEmployeeChange = unknown &
+  unknown &
+  unknown &
+  unknown &
+  unknown &
+  unknown & {
+    action: IAMEmployeeChangeAction;
+    /** @minimum 1 */
+    user_id?: number;
+    /** @minimum 1 */
+    version?: number;
+    name?: string;
+    email?: string;
+    issuer?: string;
+    subject?: string;
+    /** @minimum 1 */
+    link_id?: number;
+    enrollment_id?: string;
+  };
 
 export type IAMRoleChangeAction = (typeof IAMRoleChangeAction)[keyof typeof IAMRoleChangeAction];
 
@@ -621,18 +626,20 @@ export const IAMRoleChangeAction = {
 /**
  * Create or edit with a name and the complete permission list. Every command except creation requires role_id and the current role version. Assign and revoke require user_id. Revoke also requires assignment_id from the current effective access response.
  */
-export interface IAMRoleChange {
-  action: IAMRoleChangeAction;
-  /** @minimum 1 */
-  role_id?: number;
-  /** @minimum 1 */
-  version?: number;
-  name?: string;
-  permissions?: string[];
-  /** @minimum 1 */
-  user_id?: number;
-  assignment_id?: string;
-}
+export type IAMRoleChange = unknown &
+  unknown &
+  unknown & {
+    action: IAMRoleChangeAction;
+    /** @minimum 1 */
+    role_id?: number;
+    /** @minimum 1 */
+    version?: number;
+    name?: string;
+    permissions?: string[];
+    /** @minimum 1 */
+    user_id?: number;
+    assignment_id?: string;
+  };
 
 export interface IAMEnrollmentProof {
   enrollment_id: string;
@@ -2969,10 +2976,6 @@ export type iAMListEmployeesResponseError = (
   headers: Headers;
 };
 
-export type iAMListEmployeesResponse =
-  | iAMListEmployeesResponseSuccess
-  | iAMListEmployeesResponseError;
-
 export const getIAMListEmployeesUrl = (params?: IAMListEmployeesParams) => {
   const normalizedParams = new URLSearchParams();
 
@@ -2995,8 +2998,8 @@ export const getIAMListEmployeesUrl = (params?: IAMListEmployeesParams) => {
 export const iAMListEmployees = async (
   params?: IAMListEmployeesParams,
   options?: Parameters<typeof customFetch>[1],
-): Promise<iAMListEmployeesResponse> => {
-  return customFetch<iAMListEmployeesResponse>(getIAMListEmployeesUrl(params), {
+): Promise<iAMListEmployeesResponseSuccess> => {
+  return customFetch<iAMListEmployeesResponseSuccess>(getIAMListEmployeesUrl(params), {
     ...options,
     method: "GET",
   });
@@ -3149,10 +3152,6 @@ export type iAMChangeEmployeeResponseError = (
   headers: Headers;
 };
 
-export type iAMChangeEmployeeResponse =
-  | iAMChangeEmployeeResponseSuccess
-  | iAMChangeEmployeeResponseError;
-
 export const getIAMChangeEmployeeUrl = () => {
   return `/api/v1/iam/employees`;
 };
@@ -3164,8 +3163,8 @@ export const iAMChangeEmployee = async (
   iAMEmployeeChange: IAMEmployeeChange,
   headers: IAMChangeEmployeeHeaders,
   options?: Parameters<typeof customFetch>[1],
-): Promise<iAMChangeEmployeeResponse> => {
-  return customFetch<iAMChangeEmployeeResponse>(getIAMChangeEmployeeUrl(), {
+): Promise<iAMChangeEmployeeResponseSuccess> => {
+  return customFetch<iAMChangeEmployeeResponseSuccess>(getIAMChangeEmployeeUrl(), {
     ...options,
     method: "POST",
     headers: getHeaders(headers, options?.headers),
@@ -3279,8 +3278,6 @@ export type iAMListRolesResponseError = (
   headers: Headers;
 };
 
-export type iAMListRolesResponse = iAMListRolesResponseSuccess | iAMListRolesResponseError;
-
 export const getIAMListRolesUrl = (params?: IAMListRolesParams) => {
   const normalizedParams = new URLSearchParams();
 
@@ -3303,8 +3300,8 @@ export const getIAMListRolesUrl = (params?: IAMListRolesParams) => {
 export const iAMListRoles = async (
   params?: IAMListRolesParams,
   options?: Parameters<typeof customFetch>[1],
-): Promise<iAMListRolesResponse> => {
-  return customFetch<iAMListRolesResponse>(getIAMListRolesUrl(params), {
+): Promise<iAMListRolesResponseSuccess> => {
+  return customFetch<iAMListRolesResponseSuccess>(getIAMListRolesUrl(params), {
     ...options,
     method: "GET",
   });
@@ -3457,8 +3454,6 @@ export type iAMChangeRoleResponseError = (
   headers: Headers;
 };
 
-export type iAMChangeRoleResponse = iAMChangeRoleResponseSuccess | iAMChangeRoleResponseError;
-
 export const getIAMChangeRoleUrl = () => {
   return `/api/v1/iam/roles`;
 };
@@ -3470,8 +3465,8 @@ export const iAMChangeRole = async (
   iAMRoleChange: IAMRoleChange,
   headers: IAMChangeRoleHeaders,
   options?: Parameters<typeof customFetch>[1],
-): Promise<iAMChangeRoleResponse> => {
-  return customFetch<iAMChangeRoleResponse>(getIAMChangeRoleUrl(), {
+): Promise<iAMChangeRoleResponseSuccess> => {
+  return customFetch<iAMChangeRoleResponseSuccess>(getIAMChangeRoleUrl(), {
     ...options,
     method: "POST",
     headers: getHeaders(headers, options?.headers),
@@ -3580,8 +3575,6 @@ export type iAMListAuditResponseError = (
   headers: Headers;
 };
 
-export type iAMListAuditResponse = iAMListAuditResponseSuccess | iAMListAuditResponseError;
-
 export const getIAMListAuditUrl = (params?: IAMListAuditParams) => {
   const normalizedParams = new URLSearchParams();
 
@@ -3604,8 +3597,8 @@ export const getIAMListAuditUrl = (params?: IAMListAuditParams) => {
 export const iAMListAudit = async (
   params?: IAMListAuditParams,
   options?: Parameters<typeof customFetch>[1],
-): Promise<iAMListAuditResponse> => {
-  return customFetch<iAMListAuditResponse>(getIAMListAuditUrl(params), {
+): Promise<iAMListAuditResponseSuccess> => {
+  return customFetch<iAMListAuditResponseSuccess>(getIAMListAuditUrl(params), {
     ...options,
     method: "GET",
   });
@@ -3752,10 +3745,6 @@ export type iAMListPermissionsResponseError = (
   headers: Headers;
 };
 
-export type iAMListPermissionsResponse =
-  | iAMListPermissionsResponseSuccess
-  | iAMListPermissionsResponseError;
-
 export const getIAMListPermissionsUrl = () => {
   return `/api/v1/iam/permissions`;
 };
@@ -3765,8 +3754,8 @@ export const getIAMListPermissionsUrl = () => {
  */
 export const iAMListPermissions = async (
   options?: Parameters<typeof customFetch>[1],
-): Promise<iAMListPermissionsResponse> => {
-  return customFetch<iAMListPermissionsResponse>(getIAMListPermissionsUrl(), {
+): Promise<iAMListPermissionsResponseSuccess> => {
+  return customFetch<iAMListPermissionsResponseSuccess>(getIAMListPermissionsUrl(), {
     ...options,
     method: "GET",
   });
@@ -3910,8 +3899,6 @@ export type iAMGetAccessResponseError = (
   headers: Headers;
 };
 
-export type iAMGetAccessResponse = iAMGetAccessResponseSuccess | iAMGetAccessResponseError;
-
 export const getIAMGetAccessUrl = (id: number) => {
   return `/api/v1/iam/employees/${id}/access`;
 };
@@ -3922,8 +3909,8 @@ export const getIAMGetAccessUrl = (id: number) => {
 export const iAMGetAccess = async (
   id: number,
   options?: Parameters<typeof customFetch>[1],
-): Promise<iAMGetAccessResponse> => {
-  return customFetch<iAMGetAccessResponse>(getIAMGetAccessUrl(id), {
+): Promise<iAMGetAccessResponseSuccess> => {
+  return customFetch<iAMGetAccessResponseSuccess>(getIAMGetAccessUrl(id), {
     ...options,
     method: "GET",
   });
@@ -4073,8 +4060,6 @@ export type iAMListLinksResponseError = (
   headers: Headers;
 };
 
-export type iAMListLinksResponse = iAMListLinksResponseSuccess | iAMListLinksResponseError;
-
 export const getIAMListLinksUrl = (id: number) => {
   return `/api/v1/iam/employees/${id}/links`;
 };
@@ -4085,8 +4070,8 @@ export const getIAMListLinksUrl = (id: number) => {
 export const iAMListLinks = async (
   id: number,
   options?: Parameters<typeof customFetch>[1],
-): Promise<iAMListLinksResponse> => {
-  return customFetch<iAMListLinksResponse>(getIAMListLinksUrl(id), {
+): Promise<iAMListLinksResponseSuccess> => {
+  return customFetch<iAMListLinksResponseSuccess>(getIAMListLinksUrl(id), {
     ...options,
     method: "GET",
   });
@@ -4236,10 +4221,6 @@ export type iAMListEnrollmentsResponseError = (
   headers: Headers;
 };
 
-export type iAMListEnrollmentsResponse =
-  | iAMListEnrollmentsResponseSuccess
-  | iAMListEnrollmentsResponseError;
-
 export const getIAMListEnrollmentsUrl = (id: number) => {
   return `/api/v1/iam/employees/${id}/enrollments`;
 };
@@ -4250,8 +4231,8 @@ export const getIAMListEnrollmentsUrl = (id: number) => {
 export const iAMListEnrollments = async (
   id: number,
   options?: Parameters<typeof customFetch>[1],
-): Promise<iAMListEnrollmentsResponse> => {
-  return customFetch<iAMListEnrollmentsResponse>(getIAMListEnrollmentsUrl(id), {
+): Promise<iAMListEnrollmentsResponseSuccess> => {
+  return customFetch<iAMListEnrollmentsResponseSuccess>(getIAMListEnrollmentsUrl(id), {
     ...options,
     method: "GET",
   });
@@ -4411,10 +4392,6 @@ export type iAMProveEnrollmentResponseError = (
   headers: Headers;
 };
 
-export type iAMProveEnrollmentResponse =
-  | iAMProveEnrollmentResponseSuccess
-  | iAMProveEnrollmentResponseError;
-
 export const getIAMProveEnrollmentUrl = () => {
   return `/api/v1/iam/enrollments/prove`;
 };
@@ -4426,8 +4403,8 @@ export const iAMProveEnrollment = async (
   iAMEnrollmentProof: IAMEnrollmentProof,
   headers: IAMProveEnrollmentHeaders,
   options?: Parameters<typeof customFetch>[1],
-): Promise<iAMProveEnrollmentResponse> => {
-  return customFetch<iAMProveEnrollmentResponse>(getIAMProveEnrollmentUrl(), {
+): Promise<iAMProveEnrollmentResponseSuccess> => {
+  return customFetch<iAMProveEnrollmentResponseSuccess>(getIAMProveEnrollmentUrl(), {
     ...options,
     method: "POST",
     headers: getHeaders(headers, options?.headers),

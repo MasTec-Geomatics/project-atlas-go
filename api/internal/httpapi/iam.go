@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -100,7 +101,8 @@ func (s server) iamRead(w http.ResponseWriter, r *http.Request, valid bool) *pgx
 	if _, ok := s.iamActor(w, r); !ok {
 		return nil
 	}
-	if !valid {
+	// The generated binder uses URL.Query, which drops malformed pairs.
+	if _, err := url.ParseQuery(r.URL.RawQuery); err != nil || !valid {
 		invalidIAM(w)
 		return nil
 	}

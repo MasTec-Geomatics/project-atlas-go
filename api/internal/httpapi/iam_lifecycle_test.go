@@ -24,7 +24,7 @@ func (f iamFixture) Verify(_ context.Context, token string) (identity.Subject, e
 	if !strings.HasPrefix(token, "canary-") {
 		return identity.Subject{}, identity.ErrUnauthenticated
 	}
-	return identity.Subject{Issuer: "fixture", Subject: strings.TrimPrefix(token, "canary-"), AuthenticatedAt: f.start, ExpiresAt: f.start.Add(time.Minute)}, nil
+	return identity.Subject{Issuer: "fixture", Subject: strings.TrimPrefix(token, "canary-"), AuthenticatedAt: f.start, ExpiresAt: f.start.Add(10 * time.Minute)}, nil
 }
 
 func (iamFixture) Invite(_ context.Context, inv lifecycle.Invitation) (string, error) {

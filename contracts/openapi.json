@@ -1216,7 +1216,119 @@
           "action"
         ],
         "additionalProperties": false,
-        "description": "Create requires name and email. All other commands require user_id and the current employee version. Edit replaces name and email. Invite requires issuer and an exact subject or a provider-bound invitation. Link and recover require issuer and subject. Recover and unlink require link_id. Confirm requires enrollment_id and independent approval for privileged links and recovery."
+        "description": "Create requires name and email. All other commands require user_id and the current employee version. Edit replaces name and email. Invite requires issuer and an exact subject or a provider-bound invitation. Link and recover require issuer and subject. Recover and unlink require link_id. Confirm requires enrollment_id and independent approval for privileged links and recovery.",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "create_employee",
+                    "edit_employee"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "name",
+                "email"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "edit_employee",
+                    "deactivate",
+                    "reactivate",
+                    "invite",
+                    "link",
+                    "confirm",
+                    "unlink",
+                    "recover"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "user_id",
+                "version"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "invite",
+                    "link",
+                    "recover"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "issuer"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "link",
+                    "recover"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "subject"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "recover",
+                    "unlink"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "link_id"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "confirm"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "enrollment_id"
+              ]
+            }
+          }
+        ]
       },
       "IAMRoleChange": {
         "type": "object",
@@ -1279,9 +1391,66 @@
         },
         "then": {
           "required": [
-            "assignment_id"
+            "assignment_id",
+            "role_id",
+            "version",
+            "user_id"
           ]
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "edit_role",
+                    "retire_role",
+                    "assign_role"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "role_id",
+                "version"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "create_role",
+                    "edit_role"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "name"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "assign_role"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "user_id"
+              ]
+            }
+          }
+        ]
       },
       "IAMEnrollmentProof": {
         "type": "object",

@@ -95,6 +95,10 @@ func TestIAMParametersAndIdempotency(t *testing.T) {
 		status       int
 	}{
 		{"GET", "employees?after=-1", nil, 400},
+		{"GET", "employees?after=%zz", nil, 400},
+		{"GET", "roles?after=%zz", nil, 400},
+		{"GET", "audit?before=%zz", nil, 400},
+		{"GET", "audit?before=3", nil, 503},
 		{"GET", "employees/canary/links", nil, 400},
 		{"GET", "audit?before=canary", nil, 400},
 		{"GET", "employees/0/access", nil, 400},

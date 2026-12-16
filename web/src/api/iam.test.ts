@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vite-plus/test";
+import { expect, expectTypeOf, it, vi } from "vite-plus/test";
 
 import { setSessionTokenProvider } from "@/api/fetcher";
 import { iAMChangeRole, iAMProveEnrollment } from "@/api/generated";
@@ -33,6 +33,20 @@ it("sends assignment instances and proof as separate authenticated, idempotent c
     }
   } finally {
     clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("rejects conflicts and resolves only successful role commands", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({}, { status: 409 }));
+  try {
+    const command = iAMChangeRole(
+      { action: "create_role", name: "fixture" },
+      { "Idempotency-Key": "conflict" },
+    );
+    expectTypeOf<Awaited<typeof command>["status"]>().toEqualTypeOf<200>();
+    await expect(command).rejects.toMatchObject({ name: "ApiError", status: 409 });
+  } finally {
     vi.unstubAllGlobals();
   }
 });

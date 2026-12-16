@@ -12,6 +12,8 @@ export default defineConfig({
       httpClient: "fetch",
       baseUrl: "",
       override: {
+        // customFetch rejects error statuses with ApiError.
+        tags: { IAM: { fetch: { forceSuccessResponse: true } } },
         // Add the JSON default in customFetch so Orval does not flatten repeated header tuples.
         transformer: (operation) => {
           if (operation.body.contentType === "application/json") {
