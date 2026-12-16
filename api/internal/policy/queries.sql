@@ -24,7 +24,8 @@ SELECT r.version, (r.retired_at IS NOT NULL)::boolean AS retired,
     ARRAY(SELECT p.permission FROM atlas_auth.role_permissions p
         WHERE p.role_id=r.id ORDER BY p.permission)::text[] AS permissions,
     EXISTS(SELECT FROM atlas_auth.user_roles a WHERE a.role_id=r.id AND a.user_id=sqlc.arg(actor)::bigint) AS shared,
-    EXISTS(SELECT FROM atlas_auth.user_roles a WHERE a.role_id=r.id AND a.user_id=sqlc.arg(target)::bigint) AS assigned
+    coalesce((SELECT a.assignment_id::text FROM atlas_auth.user_roles a
+              WHERE a.role_id=r.id AND a.user_id=sqlc.arg(target)::bigint), '')::text AS assignment_id
 FROM atlas_auth.roles r WHERE r.id=sqlc.arg(role_id)::bigint;
 
 -- name: CreateRole :one
@@ -48,7 +49,8 @@ INSERT INTO atlas_auth.user_roles (user_id, role_id)
 SELECT u.id, sqlc.arg(role_id)::bigint FROM atlas_auth.users u WHERE u.id=sqlc.arg(user_id)::bigint AND u.status='active';
 
 -- name: RevokeRole :execrows
-DELETE FROM atlas_auth.user_roles WHERE user_id=$1 AND role_id=$2;
+DELETE FROM atlas_auth.user_roles WHERE user_id=$1 AND role_id=$2
+    AND assignment_id::text=sqlc.arg(assignment_id)::text;
 
 -- name: RecordDecision :exec
 INSERT INTO audit.iam_events (actor_id, actor_kind, target_type, target_id, action, outcome, reason_code, safe_changes)
