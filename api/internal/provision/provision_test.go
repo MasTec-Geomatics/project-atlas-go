@@ -354,12 +354,12 @@ func TestCommitRejected(t *testing.T) {
 		rejected bool
 	}{
 		{pgx.ErrTxCommitRollback, true},
-		{&pgconn.PgError{Severity: "ERROR", Code: "23505"}, true},
-		{&pgconn.PgError{Severity: "ERROR", Code: "40001"}, true},
-		{&pgconn.PgError{Severity: "ERROR", Code: "40P01"}, true},
-		{&pgconn.PgError{Severity: "ERROR", Code: "40003"}, false},
-		{&pgconn.PgError{Severity: "ERROR", Code: "08007"}, false},
-		{&pgconn.PgError{Severity: "FATAL", Code: "40001"}, false},
+		{&pgconn.PgError{Severity: "ERREUR", SeverityUnlocalized: "ERROR", Code: "23505"}, true},
+		{&pgconn.PgError{Severity: "ERREUR", SeverityUnlocalized: "ERROR", Code: "40001"}, true},
+		{&pgconn.PgError{Severity: "ERREUR", SeverityUnlocalized: "ERROR", Code: "40P01"}, true},
+		{&pgconn.PgError{Severity: "ERREUR", SeverityUnlocalized: "ERROR", Code: "40003"}, false},
+		{&pgconn.PgError{Severity: "ERREUR", SeverityUnlocalized: "ERROR", Code: "08007"}, false},
+		{&pgconn.PgError{SeverityUnlocalized: "FATAL", Code: "40001"}, false},
 		{context.Canceled, false},
 		{context.DeadlineExceeded, false},
 	} {

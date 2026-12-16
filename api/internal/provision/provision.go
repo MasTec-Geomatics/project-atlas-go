@@ -104,7 +104,7 @@ func commitRejected(err error) bool {
 		return true
 	}
 	var pg *pgconn.PgError
-	return errors.As(err, &pg) && pg.Severity == "ERROR" &&
+	return errors.As(err, &pg) && pg.SeverityUnlocalized == "ERROR" &&
 		(strings.HasPrefix(pg.Code, "23") || pg.Code == "40001" || pg.Code == "40P01")
 }
 
