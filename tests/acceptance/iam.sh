@@ -12,6 +12,14 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
+# The filters need jq 1.6 or later (IN, ltrimstr, getpath, objects, arrays).
+jq_version="$(jq --version)"
+jq_version="${jq_version#jq-}"
+if [[ "$(printf '%s\n1.6\n' "${jq_version%%-*}" | sort -V | head -n1)" != "1.6" ]]; then
+    echo "FAIL: jq 1.6 or later is required, found $jq_version" >&2
+    exit 1
+fi
+
 # Every failed expectation is collected, so one run reports all of them.
 # -e also rejects an empty contract, which would otherwise produce no output.
 jq -e -f /dev/stdin "$root/contracts/openapi.json" >/dev/null <<'JQ'
@@ -141,9 +149,13 @@ def flat($seen):
     else ., ((.allOf | arrays | .[]) | flat($seen))
     end;
 
+# OpenAPI 3.1 schemas follow JSON Schema 2020-12: "type" may be an array.
+def istype($t): (.type? | if type == "array" then any(.[]; . == $t) else . == $t end);
+
 def actions: [flat([]) | .properties.action? | select(type == "object") | deref];
 def pinned($v): [actions[] | select(.const == $v or .enum == [$v])] | length > 0;
 def requires($n): [flat([]) | .required? // [] | .[]] | index($n) != null;
+def defines($n): [flat([]) | .properties? // {} | select(has($n))] | length > 0;
 
 ["get", "put", "post", "delete", "options", "head", "patch", "trace"] as $methods
 | [.paths | to_entries[] | .key as $path | .value as $item | $item | to_entries[]
@@ -157,10 +169,18 @@ def requires($n): [flat([]) | .required? // [] | .[]] | index($n) != null;
    "GET /api/v1/iam/permissions",
    "GET /api/v1/iam/audit",
    "GET /api/v1/iam/employees/{id}/access",
+   "GET /api/v1/iam/employees/{id}/links",
+   "GET /api/v1/iam/employees/{id}/enrollments",
    "POST /api/v1/iam/employees",
    "POST /api/v1/iam/roles",
    "POST /api/v1/iam/enrollments/prove"] as $expected
+| "POST /api/v1/iam/enrollments/prove" as $prove_id
+| "POST /api/v1/iam/roles" as $roles_id
+| "revoke_role" as $revoke
 | [$iam[] | select(.id | startswith("POST "))] as $cmds
+# Every command takes an action except the single-purpose proof command.
+| [$cmds[] | select(.id != $prove_id)] as $actioncmds
+| [$cmds[] | select(.id == $prove_id)] as $prove
 | [$iam[] | select(.id == "GET /api/v1/iam/audit")] as $audit
 | [$iam[] | select(.id == "GET /api/v1/iam/employees/{id}/access")] as $access
 
@@ -181,14 +201,20 @@ def body: .op.requestBody | deref | .content["application/json"].schema?;
 def bodynodes: [body | nodes([])];
 def success: [.op.responses | to_entries[] | select(.key | test("^2[0-9][0-9]$"))
     | .value | deref | .content["application/json"].schema? | select(. != null)];
-def revoke_enum: [bodynodes[] | actions[] | select(((.enum // []) | index("revoke") != null) or .const == "revoke")] | length > 0;
-def variants: [bodynodes[] | select(pinned("revoke"))];
-def conditionals: [bodynodes[] | select(has("if") and (.if | pinned("revoke")))];
-def variant_ok: requires("assignment_id")
-    and ([flat([]) | .properties.assignment_id? | select(. != null)] | length > 0);
+def revoke_enum: [bodynodes[] | actions[] | select(((.enum // []) | index($revoke) != null) or .const == $revoke)] | length > 0;
+def legacy_revoke: [bodynodes[] | actions[] | select(((.enum // []) | index("revoke") != null) or .const == "revoke")] | length > 0;
+def variants: [bodynodes[] | select(pinned($revoke))];
+def conditionals: [bodynodes[] | select(has("if") and (.if | pinned($revoke)))];
+def variant_ok: requires("assignment_id") and defines("assignment_id");
 def conditional_ok: [.then | flat([]) | .required? // [] | .[]] | index("assignment_id") != null;
+# The proof command's own top-level fields, merged through allOf.
+def topfields: [body | flat([]) | .properties? // {} | keys[]] | unique;
 
-[
+# OpenAPI 3.1 is required, and so is a jq that implements the filters used.
+(.openapi | type == "string" and test("^3\\.1\\.[0-9]+")) as $is31
+| [
+    (if $is31 then empty else "contracts/openapi.json: openapi must be 3.1.x" end),
+
     # The approved surface is exact, with no bootstrap route anywhere.
     ($expected[] | select(. as $e | ($iam | map(.id) | index($e)) == null)
      | "\(.): required IAM operation is not published"),
@@ -216,28 +242,49 @@ def conditional_ok: [.then | flat([]) | .required? // [] | .[]] | index("assignm
     ($cmds[] | select(body != null)
      | select([.params[] | select(.in == "header" and (.name | ascii_downcase) == "idempotency-key"
                                   and .required == true
-                                  and ((.schema | deref | .type?) // "string") == "string")] | length != 1)
+                                  and ((.schema | deref | if type == "object" and has("type") then istype("string") else true end)))] | length != 1)
      | "\(.id): must require exactly one string Idempotency-Key header parameter"),
-    ($cmds[] | select(body != null)
+    ($actioncmds[] | select(body != null)
      | select([bodynodes[] | select(requires("action"))] | length == 0)
      | "\(.id): request body must require an action"),
-    ($cmds[] | select(body != null)
+    ($actioncmds[] | select(body != null)
      | select([bodynodes[] | actions[] | select(((.enum // []) | length) > 0 or has("const"))] | length == 0)
      | "\(.id): action must be a bounded enum or const"),
+
+    # The single-purpose proof command has enrollment_id as its sole field and
+    # no action, which would otherwise select an unrelated behavior.
+    ($prove[] | select(body != null)
+     | select(topfields != ["enrollment_id"] or (requires("enrollment_id") | not))
+     | "\(.id): enrollment_id must be the sole, required command field (found \(topfields | @json))"),
+    ($prove[] | select(body != null)
+     | select([bodynodes[] | select(defines("action") or requires("action"))] | length > 0)
+     | "\(.id): must not define or require an action"),
+    ($prove[] | select(body != null)
+     | select([body | flat([]) | select(.additionalProperties == false)] | length == 0)
+     | "\(.id): request body must set additionalProperties false so enrollment_id stays the sole field"),
+    ($prove[] | select(body != null)
+     | select([body | flat([]) | select(has("oneOf") or has("anyOf") or has("if"))] | length > 0)
+     | "\(.id): request body must be one plain object, not a variant union"),
     ($iam[] | select(.id | startswith("GET "))
      | select([.params[] | select(.in == "header" and (.name | ascii_downcase) == "idempotency-key")] | length > 0)
      | "\(.id): a read must not take an Idempotency-Key"),
 
     # IAM-5-D04: revoke names the assignment instance.
-    (if ($cmds | length) > 0 and ([$cmds[] | revoke_enum] | any | not)
-     then "no IAM command defines a revoke action" else empty end),
+    # The action value is the policy package's Revoke constant, revoke_role.
+    ($cmds[] | select(.id == $roles_id) | select(body != null) | select(revoke_enum | not)
+     | "\(.id): action must include \($revoke)"),
+    ($cmds[] | select(body != null) | select(legacy_revoke)
+     | "\(.id): action value \"revoke\" is not approved, use \($revoke)"),
     ($cmds[] | select(body != null) | select(revoke_enum)
      | select((variants | length) + (conditionals | length) == 0)
-     | "\(.id): revoke must be pinned to a variant or condition that requires assignment_id"),
+     | "\(.id): \($revoke) must be pinned to a variant or if/then condition that requires assignment_id"),
     ($cmds[] | select(body != null) | variants[] | select(variant_ok | not)
-     | "revoke variant must require and define assignment_id"),
+     | "\($revoke) variant must require and define assignment_id"),
+    ($cmds[] | select(body != null) | select(conditionals | length > 0)
+     | select(body | defines("assignment_id") | not)
+     | "\(.id): conditional \($revoke) must define assignment_id"),
     ($cmds[] | select(body != null) | conditionals[] | select(conditional_ok | not)
-     | "conditional revoke must require assignment_id"),
+     | "conditional \($revoke) must require assignment_id"),
     # A client reads the assignment instance before it can revoke it.
     ($access[] | select([success[] | nodes([]) | .properties.assignment_id? | select(. != null)] | length == 0)
      | "\(.id): response must expose each assignment_id"),
@@ -248,11 +295,11 @@ def conditional_ok: [.then | flat([]) | .required? // [] | .[]] | index("assignm
     ($audit[] | select(success | length == 0)
      | "\(.id): must define a JSON success response"),
     ($audit[] | success[] | nodes([])
-     | select(.type == "object" or has("properties") or has("additionalProperties"))
+     | select(istype("object") or has("properties") or has("additionalProperties"))
      | select(.additionalProperties != false)
      | "GET /api/v1/iam/audit: every response object must set additionalProperties false (allowlist)"),
     ($audit[] | success[] | nodes([])
-     | select(.type == "object" and (has("properties") | not) and (has("allOf") | not))
+     | select(istype("object") and (has("properties") | not) and (has("allOf") | not))
      | "GET /api/v1/iam/audit: free-form objects are not an allowlist"),
     ($iam[] | . as $o | success[] | nodes([]) | (.properties? // {}) | keys[]
      | select(test($unsafe; "i"))
