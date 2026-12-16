@@ -71,13 +71,13 @@ func TestIdentityCommand(t *testing.T) {
 	t.Setenv("ATLAS_WEB_ORIGIN", origin)
 	t.Run("cancel idle input", func(t *testing.T) {
 		reader, writer := io.Pipe()
-		defer func() { _ = reader.Close() }()
 		defer func() { _ = writer.Close() }()
 		wait, stop := context.WithCancel(ctx)
 		defer stop()
 		done := make(chan error, 1)
 		go func() {
 			_, err := run(wait, reader)
+			_ = reader.CloseWithError(err)
 			done <- err
 		}()
 		if _, err := writer.Write([]byte("{")); err != nil {
