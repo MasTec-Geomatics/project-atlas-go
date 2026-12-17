@@ -138,14 +138,15 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		}
 		return token
 	}
-	policy := readerPool(t, atlas)
+	pools := iamRuntimePools(t, atlas, reference, atlasURL)
+	policy := pools.Atlas
 	auth := identity.NewAuthorizer(verifier, policy)
-	checks, err := monitor.New(reference)
+	checks, err := monitor.New(pools.Reference)
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := registry.NewStore(reference)
-	queue, err := execution.New(reference)
+	store := registry.NewStore(pools.Reference)
+	queue, err := execution.New(pools.Reference)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,16 +155,16 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := New("test", nil, CatalogAccess{
-		Reader: registrydb.New(reference), Authorizer: auth,
-		Loads:   LoadAccess{Queries: executiondb.New(reference), Queue: queue},
-		Sources: SourceAccess{Index: registrydb.New(reference), Store: &store},
+		Reader: registrydb.New(pools.Reference), Authorizer: auth,
+		Loads:   LoadAccess{Queries: executiondb.New(pools.Reference), Queue: queue},
+		Sources: SourceAccess{Index: registrydb.New(pools.Reference), Store: &store},
 		Checks:  checks,
 	}, instrument)
 	viewer := "Bearer " + token("viewer")
 	t.Run("permission matrix", func(t *testing.T) {
 		checkReferenceMatrix(t, atlas, auth, "Bearer "+token("matrix"))
 	})
-	checkIdentityBoundary(t, atlas, catalogFixture{policy: policy, reader: registrydb.New(reference), handler: handler, viewer: viewer}, issuer)
+	checkIdentityBoundary(t, atlas, catalogFixture{policy: policy, reader: registrydb.New(pools.Reference), handler: handler, viewer: viewer}, issuer)
 	for _, actor := range []string{"unlinked", "inactive", "retired"} {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/reference/layers", nil).WithContext(ctx)
 		req.Header.Set("Authorization", "Bearer "+token(actor))
@@ -250,7 +251,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		t.Fatalf("expected only the invalid entry before conflict checks: %s", rejected.Body)
 	}
 	checkRevokedValidation := func(t *testing.T) {
-		q := revokeDuringValidation{LoadQueries: executiondb.New(reference), revoke: func() { revokeOperator(t, atlas) }}
+		q := revokeDuringValidation{LoadQueries: executiondb.New(pools.Reference), revoke: func() { revokeOperator(t, atlas) }}
 		h := New("test", nil, CatalogAccess{Authorizer: auth, Loads: LoadAccess{Queries: q, Queue: queue}})
 		req := httptest.NewRequest(http.MethodPost, loadsPath, strings.NewReader(batch)).WithContext(t.Context())
 		req.Header.Set("Authorization", operator)
@@ -371,7 +372,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 
 	// Simulate a second write before the first handler serializes its result.
 	recorder := httptest.NewRecorder()
-	active, err := registrydb.New(reference).ActiveSource(ctx, created.Id)
+	active, err := registrydb.New(pools.Reference).ActiveSource(ctx, created.Id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -473,10 +474,14 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		progress("reading", -1, -1)
 		return inspection.Result{Format: "GPKG", Layers: []inspection.Layer{{Name: "roads", Fields: []string{"name"}}}}, nil
 	}
+	workerChecks, err := monitor.New(reference)
+	if err != nil {
+		t.Fatal(err)
+	}
 	worker, err := execution.NewWorker(reference, logger, time.Minute, execution.LoadLimits{Total: 1, Heavy: 1, PerHost: 3},
 		func(context.Context, execution.Run) (execution.Publish, error) {
 			return func(context.Context, pgx.Tx) error { return nil }, nil
-		}, checks.Register(acquisition.Policy{}, permit, logger), checks.RegisterInspection(inspect))
+		}, workerChecks.Register(acquisition.Policy{}, permit, logger), workerChecks.RegisterInspection(inspect))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -609,10 +614,10 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		modes.CheckedCount != 1 || modes.UncheckedCount != 0 || len(modes.Updates) != 1 || !modes.Updates[0].FederalOnly {
 		t.Fatalf("history contaminated installed summary: %s", latest.Body)
 	}
-	if err := checks.Schedule(ctx, time.Hour); err != nil {
+	if err := workerChecks.Schedule(ctx, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if err := checks.Schedule(ctx, time.Hour); err != nil {
+	if err := workerChecks.Schedule(ctx, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	var scheduled int
@@ -629,7 +634,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	request(http.MethodPost, "/api/v1/reference/loads", operator, `[{"layer":"boundaries.counties","state":"TX","expected_publication_id":"0"}]`, 422)
 	request(http.MethodPost, "/api/v1/reference/loads", operator, fmt.Sprintf(`[{"layer":"boundaries.counties","state":"TX","federal_only":true,"expected_publication_id":"%s"}]`, modes.Updates[0].PublicationId), 202)
 	t.Run("editing a legacy federal flag preserves retrieval identity", func(t *testing.T) {
-		original, err := registrydb.New(reference).ActiveSource(ctx, 301)
+		original, err := registrydb.New(pools.Reference).ActiveSource(ctx, 301)
 		if err != nil {
 			t.Fatal(err)
 		}

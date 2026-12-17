@@ -34,7 +34,19 @@ BEGIN
         AND (has_any_column_privilege('atlas_api', c.oid, 'INSERT,UPDATE')
              OR has_table_privilege('atlas_api', c.oid, 'DELETE,TRUNCATE'))
     ) THEN
-        RAISE EXCEPTION 'ordinary API login has IAM write privileges';
+        RAISE EXCEPTION 'ordinary API login has IAM write privileges' USING ERRCODE='42501';
+    END IF;
+    IF has_any_column_privilege('atlas_api', 'audit.iam_events', 'SELECT')
+       OR has_column_privilege('atlas_api', 'atlas_auth.users', 'email', 'SELECT')
+       OR has_column_privilege('atlas_api', 'atlas_auth.users', 'name', 'SELECT') THEN
+        RAISE EXCEPTION 'ordinary API login has private IAM read privileges' USING ERRCODE='42501';
+    END IF;
+    IF has_any_column_privilege('atlas_iam', 'atlas_auth.external_effects', 'INSERT,UPDATE')
+       OR has_any_column_privilege('atlas_iam', 'audit.iam_events', 'UPDATE')
+       OR has_column_privilege('atlas_iam', 'audit.iam_events', 'safe_changes', 'SELECT')
+       OR has_table_privilege('atlas_iam', 'audit.iam_events', 'DELETE,TRUNCATE')
+       OR has_table_privilege('atlas_iam', 'atlas_auth.external_effects', 'DELETE,TRUNCATE') THEN
+        RAISE EXCEPTION 'IAM login has excess audit or effect privileges' USING ERRCODE='42501';
     END IF;
 END
 $$;

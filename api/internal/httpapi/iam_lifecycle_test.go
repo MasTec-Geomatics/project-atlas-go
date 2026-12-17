@@ -54,7 +54,7 @@ func asIAM(subject string) RequestEditorFn {
 
 // Connect as actual logins. SET ROLE from a privileged session would not
 // exercise the API's credential selection or the session user's memberships.
-func iamRuntimePools(t *testing.T, owner *pgxpool.Pool, dsn string) database.Pools {
+func iamRuntimePools(t *testing.T, owner, reference *pgxpool.Pool, dsn string) database.Pools {
 	t.Helper()
 	ctx := t.Context()
 	apiPassword, iamPassword := rand.Text(), rand.Text()
@@ -74,9 +74,19 @@ func iamRuntimePools(t *testing.T, owner *pgxpool.Pool, dsn string) database.Poo
 		t.Fatal("invalid container address")
 	}
 	address.User = url.UserPassword("atlas_api", apiPassword)
-	// Only Atlas is under test. Use the same disposable database for the
-	// reference pool's connectivity check.
-	pools, err := database.Open(ctx, address.String(), address.String(), "atlas_iam", iamPassword)
+	// The Atlas-only fixture reuses its disposable database for the reference ping.
+	ref := *address
+	if reference != nil {
+		ref.Path = "/reference"
+		grants, err := os.ReadFile("../../../deploy/local/reference-api-grants.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := reference.Exec(ctx, string(grants)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pools, err := database.Open(ctx, address.String(), ref.String(), "atlas_iam", iamPassword)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +151,32 @@ func TestIAMAdministration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pools := iamRuntimePools(t, db, dsn)
+	pools := iamRuntimePools(t, db, nil, dsn)
+	// Older grants survive GRANT-only setup. Reject them before API startup.
+	grants, err := os.ReadFile("../../../deploy/local/atlas-grants.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range []string{
+		"GRANT SELECT(outcome) ON audit.iam_events TO atlas_api",
+		"GRANT UPDATE(state) ON atlas_auth.external_effects TO atlas_iam",
+	} {
+		t.Run(extra, func(t *testing.T) {
+			tx, err := db.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err = tx.Exec(ctx, extra); err != nil {
+				t.Fatal(err)
+			}
+			_, err = tx.Exec(ctx, string(grants))
+			var pg *pgconn.PgError
+			if !errors.As(err, &pg) || pg.Code != "42501" {
+				t.Fatalf("expected grant setup to reject excess privileges, got %v", err)
+			}
+		})
+	}
 	requireIAMPrivilegeDenials(t, pools.Atlas,
 		"INSERT INTO atlas_auth.users(name,email) VALUES('unauthorized','fixture@example.org')",
 		"UPDATE atlas_auth.users SET status='inactive' WHERE id=4",
