@@ -67,6 +67,13 @@ The original approval must still authorize this employee and group. A
 refusal never extends its expiry. If the change may have committed,
 follow the uncertain-credential recovery procedure instead.
 
+If the approval expires after a confirmed refusal, leave the login
+disabled. A manager must issue `disable` against the current version,
+wait for verified suspension and then explicitly request `reenable`
+with the reviewed group and latest version. Use a different idempotency
+key for each command. The employee can then redeem the new setup once.
+Neither `reset` nor `assign` can renew a failed submission.
+
 ## Reconciliation
 
 An employee ID determines the fixed ASCII login name. A cluster identifier,

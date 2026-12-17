@@ -194,15 +194,24 @@ func TestDatabaseAccess(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// Move the protected fixture clock and its binding together. Changing
+	// only the timestamp would exercise tampering instead of expiry.
+	expireSetup := func(id string) {
+		t.Helper()
+		tag, err := owner.Exec(ctx, `WITH expired AS (
+            UPDATE atlas_auth.database_operations SET setup_until=clock_timestamp()
+            WHERE operation_id=$1::text::uuid RETURNING *
+        ) UPDATE atlas_auth.database_authorizations a SET binding=atlas_auth.operation_binding(d::atlas_auth.database_operations)
+          FROM expired d WHERE d.operation_id=a.operation_id`, id)
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatalf("expire setup: %v, %v", tag, err)
+		}
+	}
 	for _, action := range []string{"unlink", "recover", "expiry"} {
 		s = request(admin, Change{UserID: 3, Version: s.Version, Action: "reset", Key: action}, nil)
 		process(s.OperationID)
 		if action == "expiry" {
-			// Model an expired, correctly sealed authorization. Mutating only
-			// the timestamp would instead exercise the tampering guard.
-			exec(`UPDATE atlas_auth.database_operations SET setup_until=clock_timestamp() WHERE current_intent;
-             UPDATE atlas_auth.database_authorizations a SET binding=atlas_auth.operation_binding(d)
-             FROM atlas_auth.database_operations d WHERE d.operation_id=a.operation_id AND d.current_intent`)
+			expireSetup(s.OperationID)
 		} else {
 			var version, link int64
 			if err := owner.QueryRow(ctx, `SELECT u.version,i.id FROM atlas_auth.users u JOIN atlas_auth.external_identities i ON i.user_id=u.id WHERE u.id=3 AND i.subject IN ('extra','old') AND i.retired_at IS NULL ORDER BY i.id LIMIT 1`).Scan(&version, &link); err != nil {
@@ -307,13 +316,24 @@ func TestDatabaseAccess(t *testing.T) {
 	process(latest().OperationID)
 	// A known pre-change refusal consumes this submission, not the manager's
 	// remaining approval window. Never replay its key, ID or verifier.
-	refused := reenable("again")
-	_, err = Redeem(ctx, worker, employee, refused, "canary", func(context.Context, dbtarget.Request) (dbtarget.Observation, error) {
-		return dbtarget.Observation{}, dbtarget.ErrSetupBlocked
-	})
-	if !errors.Is(err, ErrConflict) {
-		t.Fatal(err)
+	refuse := func(key string) Redemption {
+		t.Helper()
+		r := reenable(key)
+		_, err := Redeem(ctx, worker, employee, r, "canary", func(context.Context, dbtarget.Request) (dbtarget.Observation, error) {
+			return dbtarget.Observation{}, dbtarget.ErrSetupBlocked
+		})
+		if !errors.Is(err, ErrConflict) {
+			t.Fatal(err)
+		}
+		return r
 	}
+	expired := refuse("expire-after-refusal")
+	expireSetup(expired.OperationID)
+	blockedSetup := latest()
+	redeem(employee, Redemption{Action: "setup", Version: blockedSetup.Version, OperationID: blockedSetup.OperationID, Key: "after-expiry"}, ErrConflict)
+	stopExpired := request(admin, Change{UserID: 3, Version: blockedSetup.Version, Action: "disable", Key: "disable-expired"}, nil)
+	process(stopExpired.OperationID)
+	refused := refuse("again")
 	failed := latest()
 	if failed.State != "failed" || failed.Desired != "enabled" || failed.Version != refused.Version+1 {
 		t.Fatal("refused setup triggered containment", failed)
