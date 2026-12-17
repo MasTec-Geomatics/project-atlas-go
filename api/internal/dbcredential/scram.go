@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/secure/precis"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Verifier prepares an employee password for the protected PostgreSQL handoff.
@@ -17,10 +18,10 @@ func Verifier(password string) (string, bool) {
 	if utf8.RuneCountInString(password) > 1024 || strings.TrimSpace(password) == "" {
 		return "", false
 	}
-	// Require a stable representation. Clients may fall back to raw bytes
-	// for characters absent from the SASLprep Unicode version.
+	// Require stable preparation across pgx and libpq (SASLprep NFKC).
+	// Some clients fall back to raw bytes for newer Unicode characters.
 	prepared, err := precis.OpaqueString.String(password)
-	if err != nil || prepared != password {
+	if err != nil || prepared != password || !norm.NFKC.IsNormalString(password) {
 		return "", false
 	}
 	var salt [16]byte

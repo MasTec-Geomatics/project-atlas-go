@@ -102,7 +102,7 @@ func TestRejectInsecureHandoff(t *testing.T) {
 }
 
 func TestRejectUnstablePassword(t *testing.T) {
-	for _, p := range []string{"", "  ", "A\u030a\u0221", strings.Repeat("x", 1025)} {
+	for _, p := range []string{"", "  ", "A\u030a\u0221", "\uFF26oo", strings.Repeat("x", 1025)} {
 		if _, ok := dbcredential.Verifier(p); ok {
 			t.Fatal("accepted ambiguous or invalid password")
 		}
