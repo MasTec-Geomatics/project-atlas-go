@@ -15,3 +15,9 @@ GRANT SELECT, UPDATE (state) ON atlas_auth.database_suspensions TO atlas_iam_wor
 GRANT EXECUTE ON FUNCTION atlas_auth.suspend_database(bigint,uuid) TO atlas_iam_worker;
 GRANT UPDATE (termination_receipt,recovery) ON atlas_auth.database_operations TO atlas_iam_worker;
 GRANT EXECUTE ON FUNCTION atlas_auth.reconcile_suspension(uuid,bigint) TO atlas_iam_worker;
+GRANT CONNECT ON DATABASE atlas TO atlas_iam_worker_authority;
+GRANT USAGE ON SCHEMA atlas_auth TO atlas_iam_worker_authority;
+GRANT EXECUTE ON FUNCTION atlas_auth.approve_transaction(text,integer,bytea,jsonb) TO atlas_iam_worker_authority;
+GRANT EXECUTE ON FUNCTION atlas_auth.authorized_operation(uuid) TO atlas_iam,atlas_iam_worker;
+SELECT atlas_auth.check_iam_login('atlas_iam_worker');
+SELECT atlas_auth.check_iam_login('atlas_iam_worker_authority');

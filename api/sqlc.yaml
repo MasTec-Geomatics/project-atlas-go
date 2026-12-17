@@ -112,3 +112,12 @@ sql:
         out: internal/dbtarget/dbtargetdb
         sql_package: pgx/v5
         omit_unused_structs: true
+  - engine: postgresql
+    schema: internal/migrations/atlas
+    queries: internal/database/approval.sql
+    gen:
+      go:
+        package: approvaldb
+        out: internal/database/approvaldb
+        sql_package: pgx/v5
+        omit_unused_structs: true

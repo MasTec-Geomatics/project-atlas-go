@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
+	"os"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -36,12 +36,13 @@ func Open(ctx context.Context, atlasURL, referenceURL, iamUser, iamPassword stri
 
 // Use the same Atlas endpoint and TLS settings without inheriting a runtime login.
 func openIAM(ctx context.Context, atlas, reference *pgxpool.Pool, user, password string) (*pgxpool.Pool, error) {
-	if strings.TrimSpace(user) == "" || password == "" {
-		return nil, errors.New("ATLAS_IAM_USER and ATLAS_IAM_PASSWORD are required")
+	authority := os.Getenv("ATLAS_IAM_AUTHORITY_PASSWORD")
+	if user != "atlas_iam" || password == "" || authority == "" || authority == password {
+		return nil, errors.New("atlas_iam and distinct IAM administration and authority passwords required")
 	}
 	config := atlas.Config()
 	for _, login := range []*pgxpool.Config{config, reference.Config()} {
-		if user == login.ConnConfig.User || password == login.ConnConfig.Password {
+		if user == login.ConnConfig.User || password == login.ConnConfig.Password || authority == login.ConnConfig.Password || login.ConnConfig.User == "atlas_iam_authority" {
 			return nil, errors.New("IAM requires separate database credentials")
 		}
 	}

@@ -14,6 +14,13 @@ type AtlasAuthBootstrap struct {
 	SealedAt  pgtype.Timestamptz
 }
 
+type AtlasAuthDatabaseAuthorization struct {
+	OperationID pgtype.UUID
+	Source      string
+	Cause       pgtype.UUID
+	Binding     []byte
+}
+
 type AtlasAuthDatabaseOperation struct {
 	OperationID        pgtype.UUID
 	UserID             int64
@@ -166,6 +173,15 @@ type AtlasAuthSeedAssignment struct {
 type AtlasAuthSeedPermission struct {
 	RoleID     int64
 	Permission string
+}
+
+type AtlasAuthTransactionApproval struct {
+	Backend   int32
+	Xid       string
+	Digest    []byte
+	Login     string
+	Decision  []byte
+	ExpiresAt pgtype.Timestamptz
 }
 
 type AtlasAuthUser struct {

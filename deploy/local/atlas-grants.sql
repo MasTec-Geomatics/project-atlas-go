@@ -50,3 +50,12 @@ BEGIN
     END IF;
 END
 $$;
+
+-- The independent connection may attest a transaction but has no IAM data access.
+GRANT CONNECT ON DATABASE atlas TO atlas_iam_authority;
+GRANT USAGE ON SCHEMA atlas_auth TO atlas_iam_authority;
+GRANT EXECUTE ON FUNCTION atlas_auth.approve_transaction(text,integer,bytea,jsonb) TO atlas_iam_authority;
+
+SELECT atlas_auth.check_iam_login('atlas_api');
+SELECT atlas_auth.check_iam_login('atlas_iam');
+SELECT atlas_auth.check_iam_login('atlas_iam_authority');
