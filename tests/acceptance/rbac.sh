@@ -13,12 +13,14 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # The jq programs below need jq 1.6 or newer.
-jq_version="$(jq --version)" || { echo "FAIL: jq is required" >&2; exit 1; }
+jq_version="$(jq --version)" || {
+    echo "FAIL: jq is required" >&2; exit 1
+}
 jq_version="${jq_version#jq-}"
 jq_major="${jq_version%%.*}"
 jq_rest="${jq_version#*.}"
 jq_minor="${jq_rest%%[!0-9]*}"
-if ! [[ "$jq_major" =~ ^[0-9]+$ ]] || ! (( jq_major > 1 || (jq_major == 1 && ${jq_minor:-0} >= 6) )); then
+if ! [[ "$jq_major" =~ ^[0-9]+$ ]] || ! ((jq_major > 1 || (jq_major == 1 && ${jq_minor:-0} >= 6))); then
     echo "FAIL: jq >= 1.6 is required, found jq-$jq_version" >&2
     exit 1
 fi
