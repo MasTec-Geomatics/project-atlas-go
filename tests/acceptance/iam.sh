@@ -240,16 +240,15 @@ def topfields: [body | flat([]) | .properties? // {} | keys[]] | unique;
 def dbops: [$iam[] | select(.id | IN($dbread_id, $dbself_id, $dbcmd_id, $cred_id))];
 def actionset: [bodynodes[] | actions[]
     | ((.enum // [])[]), (select(has("const")) | .const)] | unique;
-# A positive decimal: an integer of at least 1, or a string whose pattern
-# accepts decimal digits without sign, zero or leading zeros and nothing else.
-def posint: ((.minimum | numbers // 0) >= 1) or ((.exclusiveMinimum | numbers // -1) >= 0);
-def posstr: istype("string") and ((.pattern | type) == "string")
+# Keep identifiers and versions lossless through TypeScript. A type union
+# containing a number also permits a client to lose precision.
+def decimal_string: deref | (.type == "string" or .type == ["string"]) and ((.pattern | type) == "string")
     and (.pattern as $p
-         | (["1", "42", "1234567890"] | all(.[]; test($p)))
+         | (["1", "42", "1234567890", "9007199254740993"] | all(.[]; test($p)))
            and (["", "0", "-1", "01", "1.5", "abc", "+1", " 1", "1 "] | all(.[]; test($p) | not)));
-def posdec: deref | if istype("integer") then posint elif istype("string") then posstr else false end;
 def numfields: [bodynodes[], (success[] | nodes([]))] | .[]
     | (.properties? // {}) | to_entries[] | select(.key | IN("version", "user_id"));
+def invalid_decimals: numfields | select(.value | decimal_string | not);
 def pwnodes: [bodynodes[] | (.properties? // {}) | select(has("password")) | .password | deref];
 
 # OpenAPI 3.1 is required, and so is a jq that implements the filters used.
@@ -371,12 +370,18 @@ def pwnodes: [bodynodes[] | (.properties? // {}) | select(has("password")) | .pa
     ($cmds[] | select(.id == $cred_id) | select(body != null)
      | select(actionset != ($credactions | sort))
      | "\(.id): actions must be exactly \($credactions | @json), found \(actionset | @json)"),
-    (dbops[] | . as $o | numfields | select(.value | posdec | not)
-     | "\($o.id): \(.key) must be a positive decimal (integer minimum 1 or digit-string pattern without zero)"),
+    # Regression fixture: a positive integer schema still loses precision in JavaScript.
+    ({type: "integer", minimum: 1} as $int
+     | {op: {responses: {}}}
+     | .op.requestBody.content["application/json"].schema.properties = {user_id: $int, version: $int}
+     | select([invalid_decimals | .key] | sort != ["user_id", "version"])
+     | "database operations: failed to reject integer schemas for user_id and version"),
+    (dbops[] | . as $o | invalid_decimals
+     | "\($o.id): \(.key) must be a positive decimal string"),
     (if [dbops[] | numfields | select(.key == "version")] | length == 0
-     then "database operations: version must be defined as a positive decimal" else empty end),
+     then "database operations: version must be defined as a positive decimal string" else empty end),
     (if [dbops[] | numfields | select(.key == "user_id")] | length == 0
-     then "database operations: user_id must be defined as a positive decimal" else empty end),
+     then "database operations: user_id must be defined as a positive decimal string" else empty end),
     ($cmds[] | select(.id == $cred_id) | select(body != null)
      | select(pwnodes | length == 0)
      | "\(.id): body must define the employee-selected password"),
