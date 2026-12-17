@@ -201,7 +201,7 @@ The objective is to establish a traceable publication process and reduce rework 
 | Deployment Strategy | Blue/green                | Controlled releases and application rollback       |
 | Local Kubernetes    | kind                      | Future Kubernetes development and testing          |
 | Kubernetes          | K3s                       | Potential future orchestration platform            |
-| Authentication      | Clerk (temporary) → Okta  | Application identity and SSO                       |
+| Authentication      | Clerk adapter             | Application identity and SSO                       |
 | Telemetry Collection | Grafana Alloy             | Collect application and infrastructure telemetry   |
 | Centralized Logs    | Grafana Loki              | Log storage and querying                           |
 | Metrics             | Prometheus                | Metrics storage and querying                       |
@@ -304,7 +304,7 @@ The databases maintain separate schemas, migration histories, connection pools, 
 
 | Schema       | Responsibility                                                 |
 | ------------ | -------------------------------------------------------------- |
-| `atlas_auth` | Employees, verified external identities, bootstrap seal and reference roles. |
+| `atlas_auth` | Users, external identities, roles, assignments and permissions. |
 | `operations` | Projects, tasks, deliverables, and publications |
 | `gis`        | Project-specific spatial data, datasets, and survey points     |
 | `standards`  | Coordinate system profiles and point codes                     |
@@ -524,7 +524,7 @@ Guiding principles:
 9. Authentication and application authorization remain separate responsibilities.
 10. Development, demonstration, and production environments maintain appropriate data and credential isolation.
 
-The [Phase 3 sign-in and provisioning guide](docs/identity-foundation.md) covers the active employee requirement and tenant configuration. [Accepted ADR 0028](docs/adr/0028-centralized-identity-and-access-management.md) and the [IAM roadmap](docs/iam-roadmap.md) describe the transition from fixed reference roles to employee identities, configurable application permissions and independently managed PostgreSQL access.
+See the [Clerk configuration and first administrator guide](docs/identity-foundation.md). Full administrators manage Atlas users, roles and permissions at [`/admin/access`](docs/application-rbac.md). Database administrators manage PostgreSQL logins and grants separately.
 
 ## Repository Structure
 
@@ -754,9 +754,9 @@ The transition will occur only after the Go implementation satisfies the require
 | Phase | Scope                                                   | Status    |
 | ----- | ------------------------------------------------------- | --------- |
 | 1     | Reference database and Texas GIS layers                 | Planned   |
-| 2     | Managed reference database access and QGIS connectivity | Planned   |
+| 2     | PostgreSQL grants and QGIS connectivity                 | Planned   |
 | 3     | Team dashboard demonstration                            | Planned   |
-| 4     | Identity, roles, and project management                 | Planned   |
+| 4     | Project management                                      | Planned   |
 | 5     | Task assignments and shared task queue                  | Planned   |
 | 6     | Reference data administration                           | Planned   |
 | 7     | Datasets, imagery, and point clouds                     | Planned   |

@@ -1,135 +1,43 @@
-# Employee identity and sign-in
+# Sign-in and first administrator
 
-The [Phase 4 policy](application-rbac.md) builds on the Phase 3 identity
-foundation. Each protected request verifies the Clerk session, resolves
-the exact unretired issuer and subject pair and checks the active employee's
-current permissions. No sign-in creates an employee,
-links a pair or grants a role. A shared name or email has no authority.
+Clerk authenticates users through the [browser adapter](../web/src/auth/ClerkSession.tsx) and [Go verifier](../api/internal/identity/verifier.go). The API resolves an exact issuer and subject to an active Atlas user. A matching email or name never links an account. Signing in never creates a user or grants a role. See [application permissions](application-rbac.md) for routine administration.
 
-New reference load, check, inspection and source writes use `employee:<id>`
-in the existing text actor fields. Existing records and service or import
-actors remain intact. Interpret legacy history using its provenance. A prior
-subject string alone cannot establish employee identity.
+## Configure sign-in
 
-## Employee IDs after restore
-
-An employee ID belongs to one person forever. A restored `atlas` sequence
-can reissue a number still present in newer `reference` actor history.
-Keep provisioning and all employee ID writers stopped after any restore
-until the owner verifies allocation safety in isolation.
-
-Reconcile employee mappings against retained reference history, audit
-records and allocation evidence covering the interval after the snapshot.
-Preserve original attribution and permanently reserve every missing ID.
-Verify that the next allocation exceeds every ID ever issued or reserved,
-including allocations absent from the restored rows. The largest restored
-user ID alone cannot prove this. Discard stale allocator sessions and
-verify a fresh allocation on an isolated copy. If the upper bound or
-attribution is uncertain, keep provisioning closed for owner recovery.
-Record the evidence and approval before resuming. This is an operator
-gate rehearsed under IAM-8-M05 in the [acceptance plan](iam-acceptance.md).
-
-## Configure an isolated candidate
-
-1. Follow the [migration safeguards](iam-roadmap.md#migration-and-rollback).
-   Take a protected backup and inventory legacy grants before applying
-   `atlas` migrations through 00009 with the existing migration command.
-   Migrations 00003 and 00004 add
-   empty employee, link, seal and audit tables, prevent truncating grants and group transaction audit rows by correlation ID. They never backfill users.
-   Migrations 00005–00008 add the policy graph, replay protection, original
-   seed templates and denial recording. Migration 00009 snapshots eligible
-   Phase 3 links before provisioning. Before [activation](iam-transition.md)
-   the new API denies even linked legacy administrators.
-2. Configure the tenant's normal [Clerk session token](https://clerk.com/docs/guides/sessions/session-tokens)
-   with exactly one `aud` matching `ATLAS_API_AUDIENCE`. Set `CLERK_ISSUER`
-   to the exact HTTPS issuer and `ATLAS_WEB_ORIGIN` to the browser origin.
-   Supply these to the API and provisioning host through Doppler.
-   The browser uses only `VITE_CLERK_PUBLISHABLE_KEY`. Rebuild it after
-   changing that public key. Prove issuance in each environment before use.
-3. Choose one trusted RSA public key source. `CLERK_JWT_KEY` pins one PKIX
-   PEM until restart. Alternatively, `CLERK_JWT_KEY_FILE` names a protected
-   regular file (one PEM, at most 16 KiB) on the host or mounted read-only
-   into the API. Use at least 2048 bits. Local Compose uses the inline option.
-   File reads occur on demand at most once every 30 seconds. The API keeps
-   one predecessor and accepts each cached key for at most two minutes
-   after its last successful read. Replace files atomically. Plan for the
-   refresh interval before issuing new tokens. Restart with only the new
-   key to exclude a compromised predecessor immediately.
-4. Follow [runtime privileges](application-rbac.md#database-access) and
-   verify isolation of provisioning credentials from the API and ETL worker.
-
-Synchronize the API, operator and issuer clocks. The verifier applies no clock leeway to expiry or future validity claims.
-
-The API requires a direct RS256 session JWT, valid time claims, expiry,
-subject, session ID and matching authorized party. A missing audience fails
-even with the right browser origin. Missing or invalid credentials return
-401. A valid session without an active mapping or grant receives 403.
-Unavailable verification or database policy returns 503. Without a configured
-key, public routes remain available and protected access stays closed.
+1. Configure the tenant's [Clerk session token](https://clerk.com/docs/guides/sessions/session-tokens) with exactly one audience matching `ATLAS_API_AUDIENCE`. Set `CLERK_ISSUER` to the exact HTTPS issuer and `ATLAS_WEB_ORIGIN` to the browser origin. Supply these settings to the API and bootstrap host through Doppler. The browser uses `VITE_CLERK_PUBLISHABLE_KEY`. Rebuild it after changing that public key.
+2. Choose one trusted RSA verification key source. `CLERK_JWT_KEY` pins one PKIX PEM until restart. Alternatively, `CLERK_JWT_KEY_FILE` names a protected regular file containing one PEM of at most 16 KiB. Use at least 2048 bits. [Local Compose](../deploy/local/README.md) uses the inline option. File reads occur on demand at most once every 30 seconds. The verifier keeps one predecessor and accepts each cached key for at most two minutes after its last successful read. Replace files atomically. Restart with only the new key to exclude a compromised predecessor immediately.
+3. Verify that the issuer, API and host clocks agree. The API checks a direct RS256 session JWT, authorized party, issuer, audience, subject, session ID, validity interval and expiry. An invalid session fails authentication. Missing verification infrastructure blocks protected access.
+4. Verify signed authentication time for initial setup and accounts with a session cutoff. The verifier uses `auth_time` in Unix seconds, or the conservative lower bound calculated from `fva[0]` and `iat`. Refreshing a token alone does not prove a new sign-in.
 
 ## Reviewed host procedure
 
-Use a trusted host with a dedicated operator login. Build from `api/` with
-`go build -o /path/outside/checkout/atlas-identity ./cmd/atlas-identity`.
-The command accepts one JSON object of up to 64 KiB on standard input.
-An approved local process must supply it over a protected pipe and close
-the pipe. Never place session proofs in arguments, shell history, logs,
-tickets, files in the checkout or chat. The command has no HTTP route.
+Use the [bootstrap command](../api/cmd/atlas-identity) once on an initialized database with no users, role assignments, policy activation or bootstrap record. Use the designated first administrator’s verified account. If legacy reference grants exist, only an exact legacy administrator pair may initialize the installation. Existing installations with users must follow the [upgrade procedure](#upgrading-an-existing-installation).
 
-The operator verifies the owner's recorded authorization for the environment,
-action, permanent employee or designated new employee, exact old and new
-pairs, grants and independent approver. Confirm each participant's intent
-for this specific change. Stop on any discrepancy. The ticket ID is an
-audit reference. The CLI verifies session control and database authority.
-It cannot verify the external approval record or infer consent from a token.
+Build from `api/` with `go build -o /path/outside/checkout/atlas-identity ./cmd/atlas-identity`. Give the trusted operator temporary access to `atlas` through a host-only `ATLAS_PROVISION_DATABASE_URL`. Keep these credentials out of the API and worker. Verify the target environment, issuer and subject independently.
 
-Keep `ATLAS_PROVISION_DATABASE_URL` in a separate host-only Doppler scope.
-It must target `atlas`. Use the [Phase 4 operator grants and transition
-procedure](iam-transition.md). Remove elevated access after the maintenance
-window.
-
-The top-level fields are `request`, `token` (target session JWT) and
-`approver_token` (independent administrator session JWT for approved changes after activation).
-Both sessions must remain unexpired and authenticated within the last five minutes. The command rechecks both after acquiring locks and before commit. Use a trusted
-signed integer `auth_time` in Unix seconds or the conservative lower bound
-from Clerk's first factor verification age `fva[0]` and `iat`. The latter
-subtracts one additional minute for rounding. Refreshing a token alone
-does not prove fresh authentication. Missing freshness evidence blocks
-provisioning and access to accounts with a cutoff.
-
-Every request includes `action`, `issuer`, `subject` and `approval` (a nonsecret
-ticket identifier of 1–100 ASCII letters, digits, underscores or hyphens).
-Use a positive `user_id` for a known active employee or supply `name` and
-`email` for an explicitly approved new employee. The following example
-shows only the nested request with fictional values.
+Pass one JSON object on standard input through a protected pipe. The token must prove a fresh sign-in within five minutes. The example uses fictional values. Never put tokens in arguments, history, logs or the checkout.
 
 ```json
 {
-  "action": "bootstrap",
-  "issuer": "https://fixture.example.org",
-  "subject": "user_fixture",
-  "name": "Fixture Administrator",
-  "email": "fixture@example.org",
-  "approval": "IAM-001"
+  "request": {
+    "issuer": "https://fixture.example.org",
+    "subject": "user_fixture",
+    "name": "Fixture Administrator",
+    "email": "fixture@example.org"
+  },
+  "token": "<fresh session JWT>"
 }
 ```
 
-Use the [transition procedure](iam-transition.md) to select the action for a
-new or sealed installation, record owner-reviewed seed assignments and verify
-a second recovery administrator. A provider migration preserves the employee's
-assignments and retires the old link. Authenticate again after the cutoff.
-Check the old and new sessions and independently verify both administrators.
+The command creates the first user, links the identity, assigns Admin and activates the policy in one transaction. Remove temporary operator access. Verify sign-in and use `/admin/access` for subsequent users. If the connection fails during commit, inspect the user, link, assignment, activation and audit history before retrying. Never clear the bootstrap record to regain access.
 
-The command's 30-second deadline includes reading the protected pipe.
-Rollback and the independent refusal audit each have a separate five-second
-budget. A confirmed commit rejection is audited as a failure. A lost reply
-can leave a committed success, so the command reports uncertainty without
-writing a contradictory failure.
+## Upgrading an existing installation
 
-Record the returned employee ID. After an uncertain commit, reconcile the
-seal, links, grant rows and audit decisions before a retry. Never unseal
-bootstrap or reuse a retired pair. Stop for owner-controlled recovery if
-administrator control is lost. Do not expose an old authorizer that can
-still use historical grants. Keep the candidate isolated until the
-[release gates](release-readiness.md) are satisfied. Invitations, ongoing employee administration,
-PostgreSQL login delegation and administrative UI remain future phases.
+1. Rehearse on a protected copy. Back up both databases and cluster roles. Inventory existing users, external identities, assignments, role permissions, PostgreSQL memberships and pending external changes. Stop old access writers, drain traffic and isolate any retired services before migration.
+2. Apply the forward migrations to both databases and use the updated [runtime grants](../deploy/local/README.md). Preserve existing identifiers, audit history and active assignments. Atlas migration 00019 moves obsolete workflow data to the owner-only `atlas_auth_archive` schema. Reference migration 00024 retires the former account automation. Historical records never authorize a new action.
+3. Keep an active policy in place. For a legacy installation with users but no active policy, have a database administrator review the exact identity mappings, bootstrap record and assignments, including a sign-in-capable full administrator, before activating the policy. Use the [read-only comparison](../api/internal/provision/compare.sql) to review differences per issuer and subject. Investigate every unexpected grant. Keep disputed identities denied. There is no runtime fallback to legacy roles.
+4. Review outstanding provider and database changes directly with their respective administrators. Check actual sign-ins, database logins, sessions and effective grants. Resolve pending removals before restoring connectivity. Disable obsolete service logins and retire their secrets. Verify the new and rollback slots against the current schema and permissions. Keep protected traffic closed if no compatible slot is available.
+
+## Employee IDs after restore
+
+A permanent Atlas user ID can appear as `employee:<id>` in newer reference history. Keep provisioning and all ID allocation stopped after restore until the owner verifies that missing IDs remain reserved and the next allocation exceeds every issued or reserved ID. Check retained audit and reference history and allocation evidence beyond the snapshot. The largest restored ID alone cannot establish safety. Discard stale allocator sessions and test on an isolated copy. Preserve original attribution and keep provisioning closed if the upper bound is unknown.

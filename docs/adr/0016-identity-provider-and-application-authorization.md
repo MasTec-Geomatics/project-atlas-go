@@ -35,9 +35,9 @@ Centralize verification, enforce authorization on the server and plan identity m
 
 Keep frontend identity-provider calls behind a boundary.
 
-## Amendment accepted 2026-12-16
+## Application access
 
-[ADR 0028](0028-centralized-identity-and-access-management.md) replaces the original DBML role relations with one employee identity, verified issuer and subject links and configurable permissions. Keep Clerk and the planned Okta transition.
+Keep Clerk behind replaceable browser and API adapters. The Go API resolves the verified issuer and subject to an active Atlas user and checks current application permissions on every protected request. Users can hold multiple roles, each with explicit permissions. Only a full administrator can use the [access administration page](../application-rbac.md). Application roles confer no PostgreSQL login or database role.
 
 ## References
 

@@ -10,7 +10,7 @@ Geomatics uses Atlas to manage projects, assign and claim tasks, report progress
 flowchart LR
     Staff["Geomatics and authorized portal users"] --> Web["React frontend"]
     Web -->|"Same-origin HTTP"| API["Go API"]
-    Web -->|"Sign-in"| IdP["Clerk, then Okta"]
+    Web -->|"Sign-in"| IdP["Clerk sign-in adapter"]
     API -->|"Verify identity"| IdP
     API --> Atlas[("atlas")]
     API --> Reference[("reference")]
@@ -41,21 +41,11 @@ A version-controlled OpenAPI specification drives Go interfaces through oapi-cod
 
 ### Identity, authorization and enterprise ownership
 
-Clerk provides temporary sign-in. Okta integration depends on corporate availability. The API verifies identity and resolves Atlas roles for each protected action. PostgreSQL grants and storage access enforce the corresponding data boundaries, including for authorized direct QGIS use. The reviewed Python routes have no implemented Atlas identity or role enforcement to carry over. [Identity decision](adr/0016-identity-provider-and-application-authorization.md)
+The browser and Go API use replaceable [Clerk adapters](identity-foundation.md). Go verifies the session and resolves the exact issuer and subject to an active user. The API checks the union of permissions granted through current roles before each protected action. See [ADR 0016](adr/0016-identity-provider-and-application-authorization.md).
 
-### Approved IAM data model
+The [Atlas schema](atlas-db.dbml) uses `atlas_auth.users`, `external_identities`, `roles` and `permissions`. The `user_roles` and `role_permissions` tables store the two many-to-many relationships. The database retains audit history independently of current assignments. Legacy reference grants never authorize an application request.
 
-[ADR 0028](adr/0028-centralized-identity-and-access-management.md) and the [transition plan](iam-roadmap.md) separate current behavior from the approved target. The [Phase 3 implementation](identity-foundation.md) stores employees, exact external identity bindings, a permanent bootstrap seal and audit events. The [Phase 4 authorizer](application-rbac.md) consults current employee assignments and explicit permissions on non-retired roles. Legacy grants are migration evidence only. The [administration API](iam-administration.md) uses a dedicated restricted Atlas pool for employee decisions, enrollment proof and durable suspension intent. The ordinary Atlas pool retains authorization lookups and denial recording only. The [isolated IAM worker](iam-database.md) reconciles intents against reference-side receipts and catalog evidence. The original `operations.users` and role tables were design sketches. Do not create a second employee store.
-
-| Authority | Relationships and integrity |
-| --- | --- |
-| `atlas_auth.users` | One permanent employee ID. Tasks, reviews, attribution and assignments use that same key. Zero or more external identities per employee, each issuer and subject pair unique even after retirement. |
-| Application policy | Two many-to-many relations connect employees to roles and roles to code-defined permissions. Composite keys prevent duplication. Remove current edges on revocation, retain audit history and invalidate assignments on retirement. Derive effective access on demand. |
-| Database intent | At most one account per employee and cluster. A current grant references a migration-controlled approved group. No edge from application roles. PostgreSQL catalogs determine actual access. Target-side bindings and operation receipts protect against renamed or recreated logins. |
-| [Transaction approval](iam-control.md#independent-authorization) | Separate API and worker approval logins attest a single transaction. Atlas protects the command binding and its originating decision independently of the mutable execution record. Dispatch verifies both. |
-| Operations and audit | Durable operations track external work. Append-only IAM events record decisions and outcomes. Keep direct database actor names and historical snapshots independently of current grants. |
-
-The [DBML](atlas-db.dbml) models logical relationships. In forward migrations enforce checked states, nonblank identifiers, valid operation targets and actor kinds, unique keys, indexed foreign keys and restrictive deletion. Keep cluster identities and reference-side audit correlation independent of cross-database joins.
+Full administrators use [`/admin/access`](application-rbac.md) to manage application access. Changes commit in Atlas. PostgreSQL administrators manage direct QGIS access separately under [ADR 0019](adr/0019-read-only-reference-database-access.md).
 
 Procore owns corporate project records and collaboration. Atlas owns Geomatics tasks, status, assignments, standards, reviews and release history. A manager may assign a task or make it eligible for self-claim. Claims must be atomic. Sync only authorized corporate metadata using stable source identifiers. Power BI consumes approved data or exposes authorized reports. Autodesk Docs provides authorized access to CAD documents. Clarify API availability, approval, credentials and permitted data flows before enabling any corporate interface. [Enterprise integrations](adr/0014-enterprise-integrations-and-data-ownership.md)
 
@@ -175,7 +165,7 @@ flowchart LR
 
 ### Database design evidence
 
-The [Atlas DBML](atlas-db.dbml) updates the historical snapshot at `d3d4764` with the approved Go IAM model and related employee references. The [reference DBML](reference-db.dbml) remains a historical snapshot. The initial Go physical schema is defined by the [Goose migrations](../api/internal/migrations). The accepted logical target, including its entities and relationships, is in [ADR 0017](adr/0017-reference-database-architecture.md). Except for explicit Go references, ADR numbers in those files refer to the original repository. The original migrations are authoritative for migrated schema. Loader-created objects are evidenced separately by the source and tests. Review both before authoring a Go migration baseline.
+The [Atlas DBML](atlas-db.dbml) updates the historical snapshot at `d3d4764` with the Go user and role relationships. The [reference DBML](reference-db.dbml) remains a historical snapshot. The initial Go physical schema is defined by the [Goose migrations](../api/internal/migrations). The accepted logical target, including its entities and relationships, is in [ADR 0017](adr/0017-reference-database-architecture.md). Except for explicit Go references, ADR numbers in those files refer to the original repository. The original migrations are authoritative for migrated schema. Loader-created objects are evidenced separately by the source and tests. Review both before authoring a Go migration baseline.
 
 | Area | Verified difference or limitation |
 | --- | --- |
@@ -245,4 +235,4 @@ Evidence comes from the local Python checkout at `d3d4764`. Reviewed its README,
 - Original test tooling ADR 0016 describes an adjacent test database. The reviewed API and web fixtures start disposable PostgreSQL containers. Go tests should preserve that isolation.
 - The original Podman decision and existing Docker Compose database configuration coexist. Go uses Docker Compose by explicit project direction. Existing deployment topology is evidence of the previous system, and final Go production hosting is open.
 - Original ADR 0017 mentions AWS S3 for elevation rasters and original ADR 0014 mentions Sentry. The Go decisions keep the physical storage provider open and adopt the observability stack in [ADR 0023](adr/0023-observability-structured-logging-and-distributed-tracing.md).
-- Historical Python ADR 0022 calls for delegated database login management in Atlas. [Go ADR 0022](adr/0022-provider-communication-rate-limiting-and-failure-recovery.md) covers provider communication. [Go ADR 0028](adr/0028-centralized-identity-and-access-management.md) defines the IAM design and supersedes the unresolved delegated login requirement in Go ADR 0019. Original ADR 0023's shared QGIS styles are covered by the QGIS and reference access decisions. See the [ADR coverage and follow-up proposals](adr/README.md#original-decision-coverage).
+- Historical Python ADR 0022 describes delegated login management. [Go ADR 0019](adr/0019-read-only-reference-database-access.md) assigns that work to database administrators. [Go ADR 0022](adr/0022-provider-communication-rate-limiting-and-failure-recovery.md) covers provider communication. The QGIS and reference access decisions cover shared QGIS styles under original ADR 0023. See [original decision coverage](adr/README.md#original-decision-coverage).
