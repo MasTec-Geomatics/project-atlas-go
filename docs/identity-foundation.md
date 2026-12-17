@@ -15,6 +15,11 @@ Use the [bootstrap command](../api/cmd/atlas-identity) once on an initialized da
 
 Build from `api/` with `go build -o /path/outside/checkout/atlas-identity ./cmd/atlas-identity`. Give the trusted operator temporary access to `atlas` through a host-only `ATLAS_PROVISION_DATABASE_URL`. Keep these credentials out of the API and worker. Verify the target environment, issuer and subject independently.
 
+The temporary operator needs database connection and schema usage, plus the following grants in `atlas_auth`. Use a dedicated login so the database audit identifies the operator. No schema ownership or direct audit writes are needed.
+
+- Read `users`, `roles`, `reference_roles`, `bootstrap` and `policy_activation`.
+- Insert into `users`, `external_identities`, `bootstrap`, `user_roles` and `policy_activation`.
+
 Pass one JSON object on standard input through a protected pipe. The token must prove a fresh sign-in within five minutes. The example uses fictional values. Never put tokens in arguments, history, logs or the checkout.
 
 ```json

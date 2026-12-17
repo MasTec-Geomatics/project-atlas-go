@@ -4,9 +4,11 @@ package provision
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/database"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/provision/provisiondb"
 	"github.com/jackc/pgx/v5"
@@ -64,7 +66,7 @@ func Apply(ctx context.Context, db *pgxpool.Pool, req Request, actor identity.Su
 		return 0, ErrDenied
 	}
 	if err != nil {
-		return 0, errors.New("check administrator initialization state before retrying")
+		return 0, fmt.Errorf("administrator initialization %s, check state before retrying", database.FailureKind(err))
 	}
 	return id, nil
 }

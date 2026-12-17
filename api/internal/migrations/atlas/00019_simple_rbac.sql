@@ -66,6 +66,33 @@ END
 $$;
 -- +goose StatementEnd
 
+-- Keep the last administrator constraint without writing recovery history.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION atlas_auth.check_policy() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF EXISTS (TABLE atlas_auth.policy_activation) AND (
+        NOT EXISTS (TABLE atlas_auth.bootstrap)
+        OR NOT EXISTS (
+            SELECT FROM atlas_auth.users
+            WHERE (authentication_cutoff IS NULL OR (isfinite(authentication_cutoff) AND authentication_cutoff <= clock_timestamp()))
+              AND atlas_auth.full_admin(id)
+        )
+    ) THEN
+        RAISE EXCEPTION 'activated policy requires a sealed bootstrap and a full administrator'
+            USING ERRCODE = '23514', CONSTRAINT = 'retain_full_admin';
+    END IF;
+    RETURN NULL;
+END
+$$;
+-- +goose StatementEnd
+
+DROP TRIGGER record_seed_assignment ON atlas_auth.user_roles;
+DROP FUNCTION atlas_auth.record_seed_assignment();
+ALTER TABLE atlas_auth.seed_assignments SET SCHEMA atlas_auth_archive;
+ALTER TABLE atlas_auth.seed_permissions SET SCHEMA atlas_auth_archive;
+ALTER TABLE atlas_auth.recovery_seal SET SCHEMA atlas_auth_archive;
+
 -- No live query reads or dispatches from these tables. Move rather than
 -- copy to preserve every prior row and its constraints in one transaction.
 ALTER TABLE atlas_auth.policy_receipts SET SCHEMA atlas_auth_archive;

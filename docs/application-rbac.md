@@ -36,6 +36,8 @@ Health and static state codes remain public. Missing or invalid credentials and 
 
 Reference writes require a current permission check before submission. Open diagnostic streams recheck the verified link, user, cutoff and permission before each protected event. An event is withheld if access is lost. The original bearer token's expiry alone does not end a stream already admitted. Committed ETL jobs continue under service authority with the original actor.
 
+Database triggers record changes to the access tables. Successful administration requests also record the acting user. Permission checks record admission denials. Directory reads and rolled-back edits do not create change records.
+
 ## Database access
 
 Use the [local grants](../deploy/local/README.md) as the runtime privilege reference. The ordinary `atlas_api` login reads authorization data and records denials through a restricted function. It cannot administer users, change roles or insert successful audit events. A separate `atlas_admin` pool uses `ATLAS_ADMIN_PASSWORD` for application administration. Keep both logins separate from the migration owner, host bootstrap credentials and ETL worker.

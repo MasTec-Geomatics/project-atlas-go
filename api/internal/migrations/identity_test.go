@@ -155,15 +155,25 @@ func TestIdentityMigration(t *testing.T) {
 		   AND NOT has_column_privilege('atlas_iam','atlas_auth.users','status','UPDATE')
 		   AND NOT has_table_privilege('atlas_iam','audit.iam_events','INSERT')
 		   AND NOT has_schema_privilege('atlas_iam','atlas_auth_archive','USAGE')
-		   AND to_regclass('atlas_auth.external_effects') IS NULL`)
+		   AND to_regclass('atlas_auth.external_effects') IS NULL
+		   AND to_regclass('atlas_auth.seed_assignments') IS NULL
+		   AND to_regclass('atlas_auth.recovery_seal') IS NULL
+		   AND EXISTS (SELECT FROM atlas_auth_archive.seed_assignments WHERE user_id=1 AND role_id=2)`)
+	var cutoff time.Time
+	if err := upgraded.QueryRow(ctx, "UPDATE atlas_auth.users SET status='inactive' WHERE id=1 RETURNING authentication_cutoff").Scan(&cutoff); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := upgraded.Exec(ctx, `
-		UPDATE atlas_auth.users SET status='inactive' WHERE id=1;
 		UPDATE atlas_auth.users SET status='active' WHERE id=1
 	`); err != nil {
 		t.Fatal(err)
 	}
+	var activeCutoff time.Time
+	if err := upgraded.QueryRow(ctx, "SELECT authentication_cutoff FROM atlas_auth.users WHERE id=1").Scan(&activeCutoff); err != nil || !activeCutoff.After(cutoff) {
+		t.Fatal("reactivation must invalidate sessions from the inactive interval", err)
+	}
 	requireGraphState(t, ctx, upgraded, `
-		SELECT (SELECT authentication_cutoff IS NOT NULL AND version=3 FROM atlas_auth.users WHERE id=1)
+        SELECT (SELECT version=3 FROM atlas_auth.users WHERE id=1)
 		   AND NOT EXISTS (TABLE atlas_auth.user_roles)
 		   AND (SELECT count(*)=2 AND bool_and(user_id=2) FROM atlas_auth_archive.external_effects)`)
 }
