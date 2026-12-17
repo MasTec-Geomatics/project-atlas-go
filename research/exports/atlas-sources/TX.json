@@ -8,9 +8,9 @@
     "source_layer": null,
     "file_name": null,
     "license": "CC BY 3.0 US https://creativecommons.org/licenses/by/3.0/us/ https://www.arcgis.com/sharing/rest/content/items/737ce6e09f4c4aadaba4a3e8f23b7f08?f=json",
-    "attribution": "National Transit Routes in Texas via TxDOT. USDOT, Bureau of Transportation Statistics, City of Anderson, City of Avalon, City of Lawndale, Medina County and Via Mobility Services. Preserve notices and describe changes. https://www.arcgis.com/sharing/rest/content/items/737ce6e09f4c4aadaba4a3e8f23b7f08?f=json",
+    "attribution": "National Transit Routes in Texas via TxDOT. USDOT, Bureau of Transportation Statistics, City of Anderson, City of Avalon, City of Lawndale, Medina County and Via Mobility Services. Clip to Texas on publication. Preserve notices and describe changes. https://www.arcgis.com/sharing/rest/content/items/737ce6e09f4c4aadaba4a3e8f23b7f08?f=json",
     "keep": null,
-    "clip_to_state": false,
+    "clip_to_state": true,
     "is_enabled": false,
     "is_heavy": false
   }

@@ -71,6 +71,15 @@ class QualificationTests(unittest.TestCase):
             temp.rollback()
 
     def test_state_clip_and_crosswalk(self):
+        texas = json.loads(dict(catalog.source_files(self.db))["atlas-sources/TX.json"])
+        self.assertEqual(
+            [
+                s["clip_to_state"]
+                for s in texas
+                if s["layer"] == "transportation.transit_routes"
+            ],
+            [True],
+        )
         rows = json.loads(dict(catalog.source_files(self.db))["atlas-sources/MS.json"])
         self.assertEqual(
             {s["layer"] for s in rows if s["clip_to_state"]},

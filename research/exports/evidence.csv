@@ -330,5 +330,7 @@ id,url,accessed
 730,https://www.ngs.noaa.gov/pub/DS_ARCHIVE/ShapeFiles/SC.zip,2026-12-17
 731,https://www.geofabrik.de/en/data/download.html,2026-12-17
 732,https://www.openstreetmap.org/copyright,2026-12-17
+733,https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer/0/query?where=STATE%3D%2748%27&returnExtentOnly=true&outSR=4326&f=json,2026-12-17
+734,https://services.arcgis.com/KTcxiTD9dsQw4r7Z/arcgis/rest/services/National_Transit_Map_Routes_Texas/FeatureServer/0/query?where=1%3D1&returnExtentOnly=true&outSR=4326&f=json,2026-12-17
 8,https://www.usgs.gov/tools/topoview,2026-12-17
 9,https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-download,2026-12-17

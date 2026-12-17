@@ -86,6 +86,7 @@ class ReleaseTests(unittest.TestCase):
             (output / "notes.md").touch()
             catalog.export(self.db, output)
             self.assertTrue((output / "atlas-sources/TX.json").is_file())
+            self.db.execute("delete from proposal_options where method=1324")
             self.db.execute("delete from proposal where method=1324")
             catalog.export(self.db, output)
             self.assertFalse((output / "atlas-sources/TX.json").exists())
