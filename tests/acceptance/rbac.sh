@@ -43,11 +43,12 @@ jq -e -f /dev/stdin "$root/contracts/openapi.json" >/dev/null <<'JQ'
 def deref: deref(0);
 
 # Decimal string identifiers and versions, never JSON numbers.
-def decimal: type == "object" and .type == "string" and (.pattern | type) == "string"
-    and (.pattern | test("^\\^\\[1-9\\]\\[0-9\\]"));
+def decimal: type == "object" and .type == "string" and .pattern == "^[1-9][0-9]{0,18}$";
 
 ["get", "put", "post", "delete", "options", "head", "patch", "trace"] as $methods
-| [.paths | to_entries[] | .key as $path | .value | to_entries[]
+| [.paths | to_entries[] | .key as $path | .value
+    | if has("$ref") and length != 1 then error("mixed path reference at \($path)") else deref end
+    | if type != "object" then error("unresolved path at \($path)") else to_entries[] end
     | select(.key | IN($methods[]))
     | {id: "\(.key | ascii_upcase) \($path)", op: .value}] as $ops
 
