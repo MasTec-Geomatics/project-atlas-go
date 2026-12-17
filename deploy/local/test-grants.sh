@@ -22,6 +22,9 @@ as_login() (
     export PGUSER="$1" PGPASSWORD
     case "$PGUSER" in
         atlas_api) PGPASSWORD=$ATLAS_API_PASSWORD ;;
+        atlas_iam) PGPASSWORD=$ATLAS_IAM_PASSWORD ;;
+        atlas_iam_authority) PGPASSWORD=$ATLAS_IAM_AUTHORITY_PASSWORD ;;
+        atlas_iam_worker_authority) PGPASSWORD=$ATLAS_IAM_WORKER_AUTHORITY_PASSWORD ;;
         atlas_etl_worker) PGPASSWORD=$ATLAS_ETL_PASSWORD ;;
         atlas_iam_worker) PGPASSWORD=$ATLAS_IAM_WORKER_PASSWORD ;;
         atlas_iam_executor) PGPASSWORD=$ATLAS_EXECUTOR_PASSWORD ;;
@@ -41,6 +44,38 @@ expect_denied() {
 as_login atlas_api -d atlas -c 'SELECT id FROM atlas_auth.users LIMIT 0'
 for table in atlas_auth.external_identities atlas_auth.bootstrap audit.iam_events; do
     expect_denied atlas_api -d atlas -c "DELETE FROM $table WHERE false"
+done
+for login in atlas_iam atlas_iam_authority atlas_iam_worker_authority; do
+    as_login "$login" -d atlas -c 'SELECT 1'
+    expect_denied "$login" -d reference -c 'SELECT 1'
+done
+for login in atlas_iam_authority atlas_iam_worker_authority; do
+    as_login "$login" -d atlas -Atc "SELECT has_function_privilege(
+        'atlas_auth.approve_transaction(text,integer,bytea,jsonb)','EXECUTE')" | grep -x t >/dev/null
+    expect_denied "$login" -d atlas -c 'SELECT * FROM atlas_auth.database_operations'
+    expect_denied "$login" -d atlas -c 'UPDATE atlas_auth.database_operations SET current_intent=false WHERE false'
+    expect_denied "$login" -d atlas -c "UPDATE atlas_auth.users SET status='inactive' WHERE false"
+    expect_denied "$login" -d atlas -c 'SET ROLE atlas_iam'
+    expect_denied "$login" -d atlas -c 'SET ROLE atlas_iam_worker'
+    for writer in atlas_iam atlas_iam_worker atlas_api; do
+        expect_denied "$writer" -d atlas -c "SET ROLE $login"
+    done
+done
+for login in atlas_iam atlas_iam_worker; do
+    as_login "$login" -d atlas -Atc "SELECT NOT has_function_privilege(
+        'atlas_auth.approve_transaction(text,integer,bytea,jsonb)','EXECUTE')" | grep -x t >/dev/null
+    expect_denied "$login" -d atlas -c "SELECT atlas_auth.approve_transaction(
+        pg_current_xact_id()::text,pg_backend_pid(),sha256('fixture'::bytea),jsonb_build_object('Scope','manager'))"
+    expect_denied "$login" -d atlas -c "SET session_replication_role='replica'"
+done
+for login in atlas_iam atlas_iam_worker atlas_iam_authority atlas_iam_worker_authority; do
+    for table in atlas_auth.transaction_approvals atlas_auth.database_authorizations; do
+        expect_denied "$login" -d atlas -c "SELECT * FROM $table"
+        expect_denied "$login" -d atlas -c "DELETE FROM $table WHERE false"
+        expect_denied "$login" -d atlas -c "INSERT INTO $table DEFAULT VALUES"
+    done
+    expect_denied "$login" -d atlas -c 'UPDATE atlas_auth.database_authorizations SET cause=NULL WHERE false'
+    expect_denied "$login" -d atlas -c 'UPDATE atlas_auth.transaction_approvals SET digest=NULL WHERE false'
 done
 expect_denied atlas_etl_worker -d atlas -c 'SELECT 1'
 expect_denied atlas_iam_executor -d atlas -c 'SELECT 1'
@@ -82,6 +117,26 @@ psql -Xw -v ON_ERROR_STOP=1 -d reference -Atc "SELECT has_table_privilege('refer
     AND NOT has_table_privilege('reference_reader','hydro.fixture','SELECT')
     AND has_table_privilege('reference_maintainer','hydro.fixture','UPDATE')
     AND NOT has_schema_privilege('reference_reader','atlas_etl','USAGE')" | grep -x t >/dev/null
+
+# Repeat setup must reject a login capable of disabling enforcement,
+# inheriting its paired role, owning objects or overriding session defaults.
+reject_reuse() {
+    psql -Xw -v ON_ERROR_STOP=1 -d atlas -c "$1"
+    if result=$(sh /setup/api-logins.sh 2>&1); then
+        echo "Accepted unsafe login $2" >&2
+        exit 1
+    fi
+    grep -q "Unsafe runtime login $2" <<<"$result"
+    psql -Xw -v ON_ERROR_STOP=1 -d atlas -c "$3"
+}
+reject_reuse 'GRANT SET ON PARAMETER session_replication_role TO atlas_iam' atlas_iam \
+    'REVOKE SET ON PARAMETER session_replication_role FROM atlas_iam'
+reject_reuse 'GRANT atlas_iam_authority TO atlas_iam' atlas_iam \
+    'REVOKE atlas_iam_authority FROM atlas_iam'
+reject_reuse 'CREATE SCHEMA approval_fixture AUTHORIZATION atlas_iam_authority' atlas_iam_authority \
+    'ALTER SCHEMA approval_fixture OWNER TO CURRENT_USER'
+reject_reuse 'ALTER ROLE atlas_iam_worker_authority IN DATABASE atlas SET search_path=public' atlas_iam_worker_authority \
+    'ALTER ROLE atlas_iam_worker_authority IN DATABASE atlas RESET search_path'
 
 # Reject a reused runtime role that can already reach another worker's data.
 psql -Xw -v ON_ERROR_STOP=1 -d reference -c 'GRANT USAGE ON SCHEMA atlas_etl TO atlas_iam_executor'

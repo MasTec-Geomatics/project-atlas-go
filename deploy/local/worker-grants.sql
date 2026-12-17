@@ -57,6 +57,10 @@ BEGIN
     IF has_database_privilege('atlas_etl_worker', 'atlas', 'CONNECT')
         OR has_database_privilege('atlas_iam_executor', 'atlas', 'CONNECT')
         OR EXISTS (
+            SELECT FROM pg_roles WHERE rolname IN ('atlas_iam','atlas_iam_authority','atlas_iam_worker_authority')
+            AND has_database_privilege(oid, 'reference', 'CONNECT,CREATE,TEMPORARY')
+        )
+        OR EXISTS (
             SELECT FROM pg_roles WHERE rolname IN ('atlas_iam_worker','atlas_iam_executor')
             AND (has_schema_privilege(oid, 'atlas_jobs', 'USAGE,CREATE')
                 OR has_schema_privilege(oid, 'atlas_etl', 'USAGE,CREATE'))

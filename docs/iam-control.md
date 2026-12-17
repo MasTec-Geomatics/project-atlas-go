@@ -6,6 +6,66 @@ records and reconciliation. Install `deploy/local/iam-control.sql` as the
 Atlas owner after migrations and `atlas-grants.sql`. Neither connection
 provides reference-side execution rights.
 
+## Independent authorization
+
+Assume a stolen administration or worker SQL password. The API verifies
+the provider session, resolves the exact active link and checks current
+Atlas permissions under the policy lock. Before the first privileged write
+it obtains approval through a second PostgreSQL connection. The credential
+worker independently verifies the employee session passed over mutual TLS.
+Queue delivery supplies only an operation UUID.
+
+| Process | Persistence login | Independent approval login | Approval scope |
+| --- | --- | --- | --- |
+| API | `atlas_iam` | `atlas_iam_authority` | Manager commands, policy, lifecycle, provider outcomes and audit |
+| IAM worker | `atlas_iam_worker` | `atlas_iam_worker_authority` | Employee credential submission, processing a verified operation, provider outcomes and audit |
+
+Both approval logins have Atlas CONNECT, schema USAGE and EXECUTE on
+`approve_transaction`. They have no application table grants. A writer
+cannot approve its own transaction. An owner-controlled trigger checks
+the approval against the session login, transaction ID, backend PID,
+scope and digest of a fresh transaction-local nonce. A session setting
+by itself confers no authority. Tickets expire in 90 seconds, are replaced
+on backend reuse and are discarded on crash recovery. The connection
+used to issue each ticket closes immediately. Budget one extra connection
+per simultaneous approval and use authenticated TLS and distinct Doppler
+secrets. The 5-second approval timeout fails closed.
+
+At admission an owner trigger records the command identity, actor and
+link, employee, action, group, generation, urgency, desired state, hashes
+and timestamps separately in `database_authorizations`. Processing status
+and observations may change without changing that record. Current, retry
+and predecessor reads reject missing or inconsistent evidence. Offboarding
+binds to the pending effect for the approved employee deactivation.
+Automated containment requires a verified predecessor with drift or an
+uncertain credential outcome. Reconciliation requires a pending or failed
+suspension. Both reference the predecessor operation. The isolated
+Reference executor still checks bindings, generation and live privileges.
+
+These controls protect against a stolen SQL login. The authenticated
+application processes, database owners and privileged Reference routines
+remain trusted. Compromise of a process with both secrets, a database
+owner or the separate executor is outside this single-credential guarantee.
+Isolate the affected service and rotate its secrets on compromise.
+A writer retains its documented reads and can disrupt availability.
+
+### Upgrade and restoration
+
+Quiesce older API and worker instances and restrict client connectivity
+before installing migration 00018 and the updated grants. Configure both
+approval logins and verify the [local privilege checks](../deploy/local/test-grants.sh).
+Do not reuse a login with role memberships, object ownership, replication
+bypass or excess privileges. Apply the updated Reference routines too.
+Old operation rows cannot establish authorization and receive no automatic
+approval. Preserve them for investigation. Compare employee identities,
+links, roles, deactivations and provider retry records against trusted
+evidence before resuming services. Never replay unreviewed provider work.
+For each restored managed account the Atlas owner calls
+`atlas_auth.hold_restored(employee, intent)` with the reviewed current UUID
+under isolation. This appends a disable only. Follow the
+[recovery procedure](#independent-database-recovery) and require new
+authenticated grants. Never edit an authorization record to bless a restore.
+
 ## Account changes
 
 A manager with `manage_database` requests changes for another employee.

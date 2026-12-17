@@ -161,6 +161,23 @@ Table atlas_auth.database_operations {
   }
 }
 
+Table atlas_auth.transaction_approvals {
+  backend integer [pk]
+  xid text [not null]
+  digest bytea [not null]
+  login name [not null]
+  decision jsonb [not null]
+  expires_at timestamptz [not null]
+  Note: 'Transient unlogged transaction authorization. Never a durable command.'
+}
+
+Table atlas_auth.database_authorizations {
+  operation_id uuid [pk, ref: - atlas_auth.database_operations.operation_id]
+  source text [not null]
+  cause uuid
+  binding jsonb [not null]
+}
+
 Table atlas_auth.provider_retries {
   operation_id uuid [not null]
   user_id bigint [not null, ref: > atlas_auth.users.id]
@@ -511,6 +528,8 @@ TableGroup users_and_roles {
   atlas_auth.lifecycle_receipts
   atlas_auth.external_effects
   atlas_auth.database_operations
+  atlas_auth.transaction_approvals
+  atlas_auth.database_authorizations
   atlas_auth.provider_retries
   atlas_auth.role_permissions
   atlas_auth.phase3_links

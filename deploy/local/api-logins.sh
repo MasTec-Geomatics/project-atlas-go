@@ -2,7 +2,8 @@
 # Only for the local Compose cluster, after both migration jobs finish.
 set -eu
 set -- "$PGPASSWORD" "$ATLAS_API_PASSWORD" "$ATLAS_IAM_PASSWORD" \
-    "$ATLAS_ETL_PASSWORD" "$ATLAS_IAM_WORKER_PASSWORD" "$ATLAS_EXECUTOR_PASSWORD"
+    "$ATLAS_ETL_PASSWORD" "$ATLAS_IAM_WORKER_PASSWORD" "$ATLAS_EXECUTOR_PASSWORD" \
+    "$ATLAS_IAM_AUTHORITY_PASSWORD" "$ATLAS_IAM_WORKER_AUTHORITY_PASSWORD"
 while [ "$#" -gt 0 ]; do
     password=$1
     shift
@@ -14,6 +15,9 @@ while [ "$#" -gt 0 ]; do
     done
 done
 
+# Close default connectivity before creating any restricted login.
+psql -Xw -v ON_ERROR_STOP=1 -c 'REVOKE ALL ON DATABASE atlas, reference FROM PUBLIC'
+
 ensure_login() {
     # Only fixed role and database names enter SQL. Never interpolate passwords.
     exists=$(psql -XwAt -v ON_ERROR_STOP=1 -c "SELECT 1 FROM pg_roles WHERE rolname='$1'")
@@ -22,15 +26,28 @@ ensure_login() {
         printf '%s\n%s\n' "$2" "$2" | psql -Xw -v ON_ERROR_STOP=1 --single-transaction \
             -c "CREATE ROLE $1 LOGIN" -c "\\password $1" -c "GRANT CONNECT ON DATABASE $3 TO $1"
     fi
-    # Do not rotate existing credentials or reuse a privileged cluster login.
+    # Validate as the owner before using an existing login. ETL owns
+    # published layers. The other runtime logins must own no objects.
+    if ! psql -XwAt -v ON_ERROR_STOP=1 -c "
+        SELECT rolcanlogin AND NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls
+            OR has_parameter_privilege(r.oid,'session_replication_role','SET')
+            OR EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid OR roleid=r.oid)
+            OR (rolname<>'atlas_etl_worker' AND EXISTS (
+                SELECT FROM pg_shdepend WHERE refclassid='pg_authid'::regclass AND refobjid=r.oid AND deptype='o'))
+            OR (rolname IN ('atlas_iam','atlas_iam_worker','atlas_iam_authority','atlas_iam_worker_authority')
+                AND EXISTS (SELECT FROM pg_db_role_setting WHERE setrole=r.oid)))
+        FROM pg_roles r WHERE rolname='$1'" | grep -qx t; then
+        echo "Unsafe runtime login $1" >&2
+        exit 1
+    fi
     PGUSER="$1" PGPASSWORD="$2" psql -XwAt -d "$3" -v ON_ERROR_STOP=1 -c "
-        SELECT NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls
-            OR EXISTS (SELECT FROM pg_auth_members WHERE member=pg_roles.oid OR roleid=pg_roles.oid))
-        FROM pg_roles WHERE rolname=current_user" | grep -qx t
+        SELECT current_user='$1' AND current_setting('session_replication_role')='origin'" | grep -qx t
 }
 
 ensure_login atlas_api "$ATLAS_API_PASSWORD" atlas
 ensure_login atlas_iam "$ATLAS_IAM_PASSWORD" atlas
+ensure_login atlas_iam_authority "$ATLAS_IAM_AUTHORITY_PASSWORD" atlas
+ensure_login atlas_iam_worker_authority "$ATLAS_IAM_WORKER_AUTHORITY_PASSWORD" atlas
 ensure_login atlas_etl_worker "$ATLAS_ETL_PASSWORD" reference
 ensure_login atlas_iam_worker "$ATLAS_IAM_WORKER_PASSWORD" reference
 ensure_login atlas_iam_executor "$ATLAS_EXECUTOR_PASSWORD" reference

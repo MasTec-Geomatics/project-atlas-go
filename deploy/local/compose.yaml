@@ -84,6 +84,7 @@ services:
       PGPASSWORD: ${ATLAS_API_PASSWORD:?required in Doppler}
       ATLAS_IAM_USER: atlas_iam
       ATLAS_IAM_PASSWORD: ${ATLAS_IAM_PASSWORD:?required in Doppler}
+      ATLAS_IAM_AUTHORITY_PASSWORD: ${ATLAS_IAM_AUTHORITY_PASSWORD:?required in Doppler}
       ATLAS_DATABASE_URL: ${ATLAS_DATABASE_URL:?required in Doppler}
       REFERENCE_DATABASE_URL: ${REFERENCE_DATABASE_URL:?required in Doppler}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:?required in Doppler}
@@ -132,8 +133,10 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?required in Doppler}
       ATLAS_API_PASSWORD: ${ATLAS_API_PASSWORD:?required in Doppler}
       ATLAS_IAM_PASSWORD: ${ATLAS_IAM_PASSWORD:?required in Doppler}
+      ATLAS_IAM_AUTHORITY_PASSWORD: ${ATLAS_IAM_AUTHORITY_PASSWORD:?required in Doppler}
       ATLAS_ETL_PASSWORD: ${ATLAS_ETL_PASSWORD:?required in Doppler}
       ATLAS_IAM_WORKER_PASSWORD: ${ATLAS_IAM_WORKER_PASSWORD:?required in Doppler}
+      ATLAS_IAM_WORKER_AUTHORITY_PASSWORD: ${ATLAS_IAM_WORKER_AUTHORITY_PASSWORD:?required in Doppler}
       ATLAS_EXECUTOR_PASSWORD: ${ATLAS_EXECUTOR_PASSWORD:?required in Doppler}
     volumes:
       - db-ca:/db:ro
@@ -159,6 +162,7 @@ services:
       <<: *iam-client
       PGUSER: atlas_iam_worker
       PGPASSWORD: ${ATLAS_IAM_WORKER_PASSWORD:?required in Doppler}
+      ATLAS_IAM_WORKER_AUTHORITY_PASSWORD: ${ATLAS_IAM_WORKER_AUTHORITY_PASSWORD:?required in Doppler}
       ATLAS_EXECUTOR_USER: atlas_iam_executor
       ATLAS_EXECUTOR_PASSWORD: ${ATLAS_EXECUTOR_PASSWORD:?required in Doppler}
       ATLAS_DATABASE_URL: ${ATLAS_DATABASE_URL:?required in Doppler}

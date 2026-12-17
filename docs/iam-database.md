@@ -45,7 +45,11 @@ the current account and obtain fresh setup after containment.
    Ordinary migration runners do not install cluster administration rights.
 2. Run `atlas-iam-worker` separately. Supply credential-free verify-full
    database URLs with trusted CA paths and `PGUSER=atlas_iam_worker` and
-   `PGPASSWORD` for dispatch and control. Only the worker receives
+   `PGPASSWORD` for dispatch and control. The worker also needs
+   `ATLAS_IAM_WORKER_AUTHORITY_PASSWORD` for the separate
+   `atlas_iam_worker_authority` login on Atlas. Follow the
+   [approval and upgrade procedure](iam-control.md#independent-authorization).
+   Only the worker receives
    `ATLAS_EXECUTOR_USER=atlas_iam_executor` and its distinct
    `ATLAS_EXECUTOR_PASSWORD` for a separate reference pool. Keep secrets
    outside the checkout. Configure the same Clerk verification settings

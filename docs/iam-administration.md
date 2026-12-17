@@ -2,7 +2,7 @@
 
 Phase 5 implements the application administration boundary of
 [ADR 0028](adr/0028-centralized-identity-and-access-management.md).
-Apply Atlas migrations through 00017 before starting the Phase 6 API. Preserve
+Apply Atlas migrations through 00018 before starting the Phase 6 API. Preserve
 the [pre-provisioning snapshot and activation order](iam-transition.md).
 Drain readers and writers, including the old API, before applying 00010
 to the isolated candidate. It gives each assignment a unique ID and
@@ -161,8 +161,11 @@ the Atlas endpoint and TLS settings with `ATLAS_IAM_USER` and
 ordinary and reference credentials. Readiness checks all three pools.
 
 Apply the [Atlas grants](../deploy/local/atlas-grants.sql) after migrations.
-Use the local names `atlas_api` and `atlas_iam` or map them to the respective
-environment logins. Do not grant membership between them or reuse a
+Use `atlas_api` for ordinary access and `atlas_iam` for administration.
+Provide the separate `atlas_iam_authority` password through
+`ATLAS_IAM_AUTHORITY_PASSWORD`. Never reuse either runtime password.
+[Independent authorization](iam-control.md#independent-authorization)
+is required for writes, including policy, lifecycle and audit events. Do not grant membership between them or reuse a
 migration, provisioning or owner account. Check existing grants and role
 memberships before rollout. GRANT statements do not remove older privileges.
 
