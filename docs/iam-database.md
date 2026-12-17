@@ -102,4 +102,8 @@ a fresh inspection matching the previous applied suspension and its receipt.
 | `verify_suspension`, `verify_reenable` | Keep connectivity restricted and restore inspection before proceeding. |
 | `review_binding`, `generation_exhausted` | Isolate clients and escalate to the authorized database operator. |
 
+If authority was revoked and the binding is ambiguous, the API reports
+`review_binding` while the worker retains `inspect_revoked` in storage.
+Restoring manager permissions cannot restart that grant.
+
 Follow the [recovery runbook](iam-control.md#independent-database-recovery).

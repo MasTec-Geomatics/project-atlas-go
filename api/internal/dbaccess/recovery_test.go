@@ -152,7 +152,27 @@ func TestIAMRecovery(t *testing.T) {
 	if latest().OperationID != hold.OperationID {
 		t.Fatal("duplicate containment")
 	}
+	// Simulate losing Atlas confirmation after Reference completes the drain.
+	if err := Process(ctx, worker, hold.OperationID, func(ctx context.Context, r dbtarget.Request) (dbtarget.Observation, error) {
+		o, err := run(ctx, r)
+		if r.Action == "disable" {
+			o.Terminated, o.Unresolved = false, true
+		}
+		return o, err
+	}); err == nil {
+		t.Fatal("unresolved suspension acknowledged")
+	}
+	check(owner, "SELECT state='failed' AND observed='unknown' AND NOT termination_receipt AND next_check>clock_timestamp() FROM atlas_auth.database_operations WHERE current_intent")
+	actions = nil
 	process(hold)
+	if len(actions) != 0 {
+		t.Fatal("bypassed backoff", actions)
+	}
+	due()
+	process(hold)
+	if len(actions) != 1 || actions[0] != "inspect" || latest().OperationID != hold.OperationID {
+		t.Fatal("repeated disable", actions)
+	}
 	check(ref, "SELECT NOT enabled AND member_of='' FROM atlas_iam.accounts WHERE employee=3")
 	check(owner, "SELECT count(*)=1 FROM audit.iam_events WHERE reason_code='containment'")
 	due()

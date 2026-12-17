@@ -38,6 +38,8 @@ func Apply(ctx context.Context, db *pgxpool.Pool, req Request) (Observation, err
 		}
 		switch state {
 		case "drain":
+			// A false result still commits the frozen startup set. A statement
+			// cancellation rolls back that sample, so the next call must rescan.
 			ok, err := q.Drain(ctx, dbtargetdb.DrainParams{Employee: req.EmployeeID, Operation: req.OperationID})
 			if err != nil {
 				return result, failure(err)
@@ -55,6 +57,8 @@ func Apply(ctx context.Context, db *pgxpool.Pool, req Request) (Observation, err
 	if err != nil {
 		return result, failure(err)
 	}
+	// Decode directly into Observation. In particular, Unresolved distinguishes
+	// an unpublished startup from a known live session when Terminated is false.
 	if json.Unmarshal(data, &result) != nil {
 		return Observation{}, errors.New("invalid database observation")
 	}
