@@ -4,6 +4,7 @@ import argparse
 import csv
 import io
 import json
+import os
 import re
 import sqlite3
 import tempfile
@@ -135,13 +136,16 @@ def rebuild(path):
     if path.exists():
         raise FileExistsError(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    db = connect(path, False)
-    try:
-        schema(db)
-        db.executescript((OUT / "catalog.sql").read_text(encoding="utf8"))
-        validate(db)
-    finally:
-        db.close()
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        staged = Path(directory) / "catalog.sqlite3"
+        db = connect(staged, False)
+        try:
+            schema(db)
+            db.executescript((OUT / "catalog.sql").read_text(encoding="utf8"))
+            validate(db)
+        finally:
+            db.close()
+        os.link(staged, path)
 
 
 def validate(db):

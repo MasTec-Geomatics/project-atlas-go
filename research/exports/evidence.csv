@@ -327,5 +327,8 @@ id,url,accessed
 727,"https://SDMDataAccess.sc.egov.usda.gov/Spatial/SDMWGS84Geographic.wfs?service=WFS&request=GetFeature&version=1.1.0&typeName=mapunitpoly&bbox=-90.20,32.29,-90.199,32.291&resultType=hits",2026-12-17
 728,https://www2.census.gov/geo/tiger/TIGER2025/PLACE/tl_2025_45_place.zip,2026-12-17
 729,https://www2.census.gov/geo/tiger/TIGER2025/UNSD/tl_2025_45_unsd.zip,2026-12-17
+730,https://www.ngs.noaa.gov/pub/DS_ARCHIVE/ShapeFiles/SC.zip,2026-12-17
+731,https://www.geofabrik.de/en/data/download.html,2026-12-17
+732,https://www.openstreetmap.org/copyright,2026-12-17
 8,https://www.usgs.gov/tools/topoview,2026-12-17
 9,https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-download,2026-12-17

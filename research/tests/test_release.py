@@ -44,7 +44,9 @@ class ReleaseTests(unittest.TestCase):
                 "delete from permissions where policy=(select policy from proposal where method=1325) "
                 + clause
             )
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(
+                ValueError, "unqualified proposal|rights dimensions"
+            ):
                 catalog.validate(db)
             self.assertIsNone(
                 db.execute(
@@ -81,9 +83,30 @@ class ReleaseTests(unittest.TestCase):
     def test_withdrawn_export(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
+            (output / "notes.md").touch()
             catalog.export(self.db, output)
             self.assertTrue((output / "atlas-sources/TX.json").is_file())
             self.db.execute("delete from proposal where method=1324")
             catalog.export(self.db, output)
             self.assertFalse((output / "atlas-sources/TX.json").exists())
             self.assertTrue((output / "atlas-sources/MS.json").is_file())
+            self.assertTrue((output / "notes.md").exists())
+
+    def test_invalid_rebuild_is_retryable(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "copy.sqlite3"
+            source = catalog.OUT / "catalog.sql"
+            with patch.object(catalog, "OUT", path.parent):
+                (path.parent / source.name).write_bytes(
+                    source.read_bytes() + b"\ndelete from permissions;"
+                )
+                with self.assertRaisesRegex(
+                    ValueError, "unqualified proposal|rights dimensions"
+                ):
+                    catalog.rebuild(path)
+                self.assertFalse(path.exists())
+            catalog.rebuild(path)
+            with self.assertRaises(FileExistsError):
+                catalog.rebuild(path)

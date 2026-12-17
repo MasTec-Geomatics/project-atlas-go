@@ -1,6 +1,6 @@
 priority,method,title,compatibility,requirements,url
 P0,1,3DEP Lidar Point Cloud,unresolved,Verify terms then pilot one area with version tracking,https://www.usgs.gov/faqs/there-api-accessing-national-map-data
-P0,1284,County parcel archives 2024,enhancement,"Select exact county ZIP. Verify county vintage, CRS, keys, privacy, licenses and member names.",https://gis.mississippi.edu/server/rest/services/Cadastral/MS_Parcels_August_2024/MapServer/2/query?where=1%3D1&returnCountOnly=true&f=json
+P0,1284,County parcel archives 2024,enhancement,"Select exact county ZIP. Verify county vintage, CRS, keys, privacy, licenses and member names.",https://maris.mississippi.edu/html/DATA/data_Cadastral/DataDisclaimer_2026.pdf
 P0,1329,GCGC Real Time Network and Reference Data Shop,manual,"Free network. Static downloads on demand, real time corrections separately. Confirm current stations, frame, epoch, antenna, session and reuse with USM.",https://www.usm.edu/gulf-coast-geospatial-center/real_time_network.php
 P0,14,Survey Marks and Datasheets,unresolved,Confirm project and file selection before transfer,https://www.ngs.noaa.gov/datasheets/
 P0,15,NOAA CORS Network RINEX,unresolved,Verify terms then pilot one area with version tracking,https://www.ngs.noaa.gov/CORS/data.shtml
@@ -66,7 +66,7 @@ P1,1034,environment.risk_index_tracts,existing,Seed configuration only. Compare 
 P1,1035,environment.ecoregions,existing,Seed configuration only. Compare all IDs and geometry to provider output.,https://github.com/MasTec-Geomatics/project-atlas-go/blob/552bc443ce4449c66e602b316cd0b47b8f48099d22137966a84c466fd6b0de02/docs/source-inventory.md#L41
 P1,1036,energy.transmission_lines_hifld,existing,Seed configuration only. Compare all IDs and geometry to provider output.,https://maps.nccs.nasa.gov/mapping/rest/services/hifld_open/energy/FeatureServer/21?f=pjson
 P1,1037,energy.transmission_lines_txdot,existing,Seed configuration only. Compare all IDs and geometry to provider output.,https://github.com/MasTec-Geomatics/project-atlas-go/blob/552bc443ce4449c66e602b316cd0b47b8f48099d22137966a84c466fd6b0de02/docs/source-inventory.md#L43
-P1,1038,energy.transmission_lines_osm,existing,Seed configuration only. Verify the Texas PBF and line counts.,https://github.com/MasTec-Geomatics/project-atlas-go/blob/552bc443ce4449c66e602b316cd0b47b8f48099d22137966a84c466fd6b0de02/docs/source-inventory.md#L44
+P1,1038,energy.transmission_lines_osm,existing,Seed configuration only. Verify the Texas PBF and line counts.,https://www.openstreetmap.org/copyright
 P1,1039,energy.crez_transmission_lines,existing,Seed configuration only. Compare all IDs and geometry to provider output.,https://github.com/MasTec-Geomatics/project-atlas-go/blob/552bc443ce4449c66e602b316cd0b47b8f48099d22137966a84c466fd6b0de02/docs/source-inventory.md#L45
 P1,1040,energy.substations,existing,Seed configuration only. Compare all IDs and geometry to provider output.,https://github.com/MasTec-Geomatics/project-atlas-go/blob/552bc443ce4449c66e602b316cd0b47b8f48099d22137966a84c466fd6b0de02/docs/source-inventory.md#L46
 P1,1041,energy.power_plants,existing,Seed configuration only. Compare all IDs and geometry to provider output.,https://github.com/MasTec-Geomatics/project-atlas-go/blob/552bc443ce4449c66e602b316cd0b47b8f48099d22137966a84c466fd6b0de02/docs/source-inventory.md#L47
