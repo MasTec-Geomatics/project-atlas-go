@@ -1,5 +1,4 @@
-// Command atlas-identity performs one owner-reviewed operation on a trusted host.
-// Both session proofs arrive via a protected pipe, never command-line arguments.
+// Command atlas-identity initializes the first administrator on a trusted host.
 package main
 
 import (
@@ -20,9 +19,8 @@ import (
 )
 
 type input struct {
-	Request       provision.Request `json:"request"`
-	Token         string            `json:"token"`
-	ApproverToken string            `json:"approver_token"`
+	Request provision.Request `json:"request"`
+	Token   string            `json:"token"`
 }
 
 func main() {
@@ -65,7 +63,6 @@ func run(ctx context.Context, r io.ReadCloser) (int64, error) {
 	}
 	defer db.Close()
 	now := time.Now()
-	in.Request.Approver = proof(ctx, v, in.ApproverToken, now)
 	// The service records a refusal for absent, stale or unverifiable proofs.
 	return provision.Apply(ctx, db, in.Request, proof(ctx, v, in.Token, now))
 }

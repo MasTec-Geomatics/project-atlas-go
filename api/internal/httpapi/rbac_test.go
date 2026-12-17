@@ -46,7 +46,7 @@ func (check checkPermission) RecheckStream(ctx context.Context, actor identity.S
 	return err
 }
 
-// IAM-X-01. Check every generated handler before it reaches the reference
+// Check every generated handler before it reaches the reference
 // service, even when the policy error wraps internal diagnostic context.
 func TestReferencePermissionBoundary(t *testing.T) {
 	for _, route := range protectedReference {
@@ -77,7 +77,7 @@ func TestReferencePermissionBoundary(t *testing.T) {
 	}
 }
 
-// IAM-4-P05/P06. Leave the reference service disconnected. A permitted
+// Leave the reference service disconnected. A permitted
 // request must reach its unavailable-service branch, and only that request.
 func checkReferenceMatrix(t *testing.T, atlas *pgxpool.Pool, auth identity.Authorizer, token string) {
 	t.Helper()
@@ -211,7 +211,7 @@ func (w *afterFirstEvent) Flush() {
 	}
 }
 
-// IAM-4-R01. Commit revocation synchronously after the first flushed event,
+// Commit revocation synchronously after the first flushed event,
 // including when the remaining events were already fetched in the same poll.
 func checkStreamRevocation(t *testing.T, db *pgxpool.Pool, checks *monitor.Checks, issuer, draft string) {
 	t.Helper()

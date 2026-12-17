@@ -138,7 +138,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 		}
 		return token
 	}
-	pools := iamRuntimePools(t, atlas, reference, atlasURL)
+	pools := runtimePools(t, atlas, reference, atlasURL)
 	policy := pools.Atlas
 	auth := identity.NewAuthorizer(verifier, policy)
 	checks, err := monitor.New(pools.Reference)
@@ -442,7 +442,7 @@ func TestCatalogAuthorizationAndCompatibility(t *testing.T) {
 	if blocked.Body.Len() != 0 {
 		t.Fatal("attempted an unbounded stream write")
 	}
-	// IAM-4-R03. Revoke after enqueue and before the worker even starts.
+	// Revoke after enqueue and before the worker even starts.
 	request(http.MethodPost, loadsPath, operator, `[{"layer":"boundaries.counties","state":"OK"}]`, 202)
 	revokeOperator(t, atlas)
 	request(http.MethodPost, loadsPath, operator, batch, 403)

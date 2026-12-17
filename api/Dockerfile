@@ -10,9 +10,6 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=${ATLAS_VERSION}"
 FROM build AS worker-build
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=${ATLAS_VERSION}" -o /out/atlas-worker ./cmd/atlas-worker
 
-FROM build AS iam-worker-build
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=${ATLAS_VERSION}" -o /out/atlas-iam-worker ./cmd/atlas-iam-worker
-
 FROM build AS migration-build
 RUN CGO_ENABLED=0 go build -trimpath -o /out/atlas-migrate ./cmd/atlas-migrate && \
     CGO_ENABLED=0 go build -trimpath -o /out/atlas-catalog-import ./cmd/atlas-catalog-import
@@ -29,10 +26,6 @@ RUN apk add --no-cache ca-certificates gdal-tools && install -d -o 65532 -g 6553
 USER 65532:65532
 COPY --from=worker-build /out/atlas-worker /usr/local/bin/atlas-worker
 ENTRYPOINT ["/usr/local/bin/atlas-worker"]
-
-FROM runtime AS iam-worker
-COPY --from=iam-worker-build /out/atlas-iam-worker /usr/local/bin/atlas-iam-worker
-ENTRYPOINT ["/usr/local/bin/atlas-iam-worker"]
 
 FROM runtime AS api
 COPY --from=build /out/atlas-api /usr/local/bin/atlas-api

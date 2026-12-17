@@ -4,18 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Pools struct {
 	Atlas     *pgxpool.Pool
-	IAM       *pgxpool.Pool
+	Admin     *pgxpool.Pool
 	Reference *pgxpool.Pool
 }
 
-func Open(ctx context.Context, atlasURL, referenceURL, iamUser, iamPassword string) (Pools, error) {
+func Open(ctx context.Context, atlasURL, referenceURL, adminPassword string) (Pools, error) {
 	atlas, err := openPool(ctx, atlasURL, "atlas")
 	if err != nil {
 		return Pools{}, err
@@ -25,31 +24,31 @@ func Open(ctx context.Context, atlasURL, referenceURL, iamUser, iamPassword stri
 		atlas.Close()
 		return Pools{}, err
 	}
-	iam, err := openIAM(ctx, atlas, reference, iamUser, iamPassword)
+	admin, err := openAdmin(ctx, atlas, reference, adminPassword)
 	if err != nil {
 		reference.Close()
 		atlas.Close()
 		return Pools{}, err
 	}
-	return Pools{Atlas: atlas, IAM: iam, Reference: reference}, nil
+	return Pools{Atlas: atlas, Admin: admin, Reference: reference}, nil
 }
 
 // Use the same Atlas endpoint and TLS settings without inheriting a runtime login.
-func openIAM(ctx context.Context, atlas, reference *pgxpool.Pool, user, password string) (*pgxpool.Pool, error) {
-	authority := os.Getenv("ATLAS_IAM_AUTHORITY_PASSWORD")
-	if user != "atlas_iam" || password == "" || authority == "" || authority == password {
-		return nil, errors.New("atlas_iam and distinct IAM administration and authority passwords required")
+func openAdmin(ctx context.Context, atlas, reference *pgxpool.Pool, password string) (*pgxpool.Pool, error) {
+	const user = "atlas_admin"
+	if password == "" {
+		return nil, errors.New("admin database password required")
 	}
 	config := atlas.Config()
 	for _, login := range []*pgxpool.Config{config, reference.Config()} {
-		if user == login.ConnConfig.User || password == login.ConnConfig.Password || authority == login.ConnConfig.Password || login.ConnConfig.User == "atlas_iam_authority" {
-			return nil, errors.New("IAM requires separate database credentials")
+		if user == login.ConnConfig.User || password == login.ConnConfig.Password {
+			return nil, errors.New("admin requires separate database credentials")
 		}
 	}
 	config.ConnConfig.User, config.ConnConfig.Password = user, password
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
-		return nil, errors.New("initialize IAM database pool")
+		return nil, errors.New("initialize admin database pool")
 	}
 	return pool, nil
 }
@@ -73,8 +72,8 @@ func (p Pools) Ready(ctx context.Context) error {
 	if err := p.Atlas.Ping(ctx); err != nil {
 		return errors.New("atlas database unavailable")
 	}
-	if err := p.IAM.Ping(ctx); err != nil {
-		return errors.New("IAM database unavailable")
+	if err := p.Admin.Ping(ctx); err != nil {
+		return errors.New("admin database unavailable")
 	}
 	if err := p.Reference.Ping(ctx); err != nil {
 		return errors.New("reference database unavailable")
@@ -84,6 +83,6 @@ func (p Pools) Ready(ctx context.Context) error {
 
 func (p Pools) Close() {
 	p.Reference.Close()
-	p.IAM.Close()
+	p.Admin.Close()
 	p.Atlas.Close()
 }

@@ -23,6 +23,7 @@ sql:
       go:
         package: identitydb
         out: internal/identity/identitydb
+        omit_unused_structs: true
         sql_package: pgx/v5
   - engine: postgresql
     schema: internal/migrations/reference
@@ -59,65 +60,10 @@ sql:
         omit_unused_structs: true
   - engine: postgresql
     schema: internal/migrations/atlas
-    queries: internal/policy/queries.sql
-    gen:
-      go:
-        package: policydb
-        out: internal/policy/policydb
-        sql_package: pgx/v5
-        omit_unused_structs: true
-  - engine: postgresql
-    schema: internal/migrations/atlas
-    queries: internal/iamread/queries.sql
-    gen:
-      go:
-        package: iamreaddb
-        out: internal/iamread/iamreaddb
-        sql_package: pgx/v5
-        omit_unused_structs: true
-        emit_json_tags: true
-        emit_empty_slices: true
-        overrides:
-          - db_type: timestamptz
-            go_type: time.Time
-  - engine: postgresql
-    schema: internal/migrations/atlas
-    queries: internal/lifecycle/queries.sql
-    gen:
-      go:
-        package: lifecycledb
-        out: internal/lifecycle/lifecycledb
-        sql_package: pgx/v5
-        omit_unused_structs: true
-  - engine: postgresql
-    schema: internal/migrations/atlas
-    queries: internal/dbaccess/queries.sql
+    queries: internal/access/queries.sql
     gen:
       go:
         package: accessdb
-        out: internal/dbaccess/accessdb
-        sql_package: pgx/v5
-        omit_unused_structs: true
-        emit_json_tags: true
-        emit_empty_slices: true
-        overrides:
-          - db_type: timestamptz
-            go_type: time.Time
-  - engine: postgresql
-    schema: internal/migrations/reference
-    queries: internal/dbtarget/queries.sql
-    gen:
-      go:
-        package: dbtargetdb
-        out: internal/dbtarget/dbtargetdb
-        sql_package: pgx/v5
-        omit_unused_structs: true
-  - engine: postgresql
-    schema: internal/migrations/atlas
-    queries: internal/database/approval.sql
-    gen:
-      go:
-        package: approvaldb
-        out: internal/database/approvaldb
+        out: internal/access/accessdb
         sql_package: pgx/v5
         omit_unused_structs: true

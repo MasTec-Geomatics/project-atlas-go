@@ -121,32 +121,51 @@ func TestIdentityMigration(t *testing.T) {
 	if err := db.Restore(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(ctx, 14); err != nil {
+	// Upgrade the previous release without losing the user graph or history.
+	if _, err := provider.UpTo(ctx, 12); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sqlDB.ExecContext(ctx, `
-        INSERT INTO atlas_auth.users(name,email,status)
-          SELECT 'u'||i, 'private@example.test', 'active' FROM generate_series(1,4) i;
-        INSERT INTO atlas_auth.database_operations(user_id,generation,action,desired,desired_group,urgent,current_intent)
-          VALUES(2,1,'disable','disabled','',true,true),(3,1,'disable','disabled','',true,false);
-        UPDATE atlas_auth.users SET status='inactive';
-        UPDATE atlas_auth.database_suspensions SET state='confirmed' WHERE user_id=4;
-    `); err != nil {
+		CREATE ROLE atlas_iam LOGIN;
+		GRANT USAGE ON SCHEMA atlas_auth, audit TO atlas_iam;
+		GRANT SELECT, UPDATE(status) ON atlas_auth.users TO atlas_iam;
+		GRANT INSERT ON audit.iam_events TO atlas_iam;
+		INSERT INTO atlas_auth.users(name,email,status) VALUES
+		    ('user','user@example.test','active'), ('former','former@example.test','active');
+		INSERT INTO atlas_auth.external_identities(user_id, issuer, subject) VALUES (1,'issuer','known');
+		INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES (1,2);
+		UPDATE atlas_auth.users SET status='inactive' WHERE id=2;
+	`); err != nil {
 		t.Fatal(err)
 	}
 	if err := Up(ctx, Atlas, dsn); err != nil {
 		t.Fatal(err)
 	}
-	var migrated bool
-	err = sqlDB.QueryRowContext(ctx, `
-        SELECT count(*) FILTER (WHERE user_id IN (1,4) AND kind='database_suspension' AND state='not_applicable')=2
-        AND count(*) FILTER (WHERE user_id IN (2,3) AND kind='database_suspension' AND state='pending')=2
-        AND count(*) FILTER (WHERE kind='provider_revocation' AND state='pending')=4
-        FROM atlas_auth.external_effects
-    `).Scan(&migrated)
-	if err != nil || !migrated {
-		t.Fatalf("suspension upgrade lost evidence: %v", err)
+	upgraded, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer func() { _ = upgraded.Close(ctx) }()
+	requireGraphState(t, ctx, upgraded, `
+		SELECT EXISTS (SELECT FROM atlas_auth.external_identities
+			WHERE user_id=1 AND issuer='issuer' AND subject='known' AND retired_at IS NULL)
+		   AND EXISTS (SELECT FROM atlas_auth.effective_permissions
+			WHERE user_id=1 AND permission='view_reference')
+		   AND EXISTS (SELECT FROM audit.iam_events WHERE action='user_roles.insert')
+		   AND NOT has_column_privilege('atlas_iam','atlas_auth.users','status','UPDATE')
+		   AND NOT has_table_privilege('atlas_iam','audit.iam_events','INSERT')
+		   AND NOT has_schema_privilege('atlas_iam','atlas_auth_archive','USAGE')
+		   AND to_regclass('atlas_auth.external_effects') IS NULL`)
+	if _, err := upgraded.Exec(ctx, `
+		UPDATE atlas_auth.users SET status='inactive' WHERE id=1;
+		UPDATE atlas_auth.users SET status='active' WHERE id=1
+	`); err != nil {
+		t.Fatal(err)
+	}
+	requireGraphState(t, ctx, upgraded, `
+		SELECT (SELECT authentication_cutoff IS NOT NULL AND version=3 FROM atlas_auth.users WHERE id=1)
+		   AND NOT EXISTS (TABLE atlas_auth.user_roles)
+		   AND (SELECT count(*)=2 AND bool_and(user_id=2) FROM atlas_auth_archive.external_effects)`)
 }
 
 func checkIdentityConstraints(t *testing.T, ctx context.Context, conn *pgx.Conn) {

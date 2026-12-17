@@ -19,12 +19,8 @@ compose=(
     POSTGRES_DB=atlas POSTGRES_USER=atlas_fixture
     POSTGRES_PASSWORD="$(cat /proc/sys/kernel/random/uuid):@/"
     ATLAS_API_PASSWORD="$(cat /proc/sys/kernel/random/uuid):@/"
-    ATLAS_IAM_PASSWORD="$(cat /proc/sys/kernel/random/uuid):@/"
-    ATLAS_IAM_AUTHORITY_PASSWORD="$(cat /proc/sys/kernel/random/uuid):@/"
+    ATLAS_ADMIN_PASSWORD="$(cat /proc/sys/kernel/random/uuid):@/"
     ATLAS_ETL_PASSWORD="$(cat /proc/sys/kernel/random/uuid):@/"
-    ATLAS_IAM_WORKER_PASSWORD="$(cat /proc/sys/kernel/random/uuid):@/"
-    ATLAS_IAM_WORKER_AUTHORITY_PASSWORD="$(cat /proc/sys/kernel/random/uuid):@/"
-    ATLAS_EXECUTOR_PASSWORD="$(cat /proc/sys/kernel/random/uuid):@/"
     ATLAS_GRAFANA_PASSWORD="$(cat /proc/sys/kernel/random/uuid)"
     'ATLAS_DATABASE_URL=postgres://postgis/atlas?sslmode=verify-full&sslrootcert=/db/ca.crt'
     'REFERENCE_DATABASE_URL=postgres://postgis/reference?sslmode=verify-full&sslrootcert=/db/ca.crt'

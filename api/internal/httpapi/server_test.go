@@ -92,18 +92,7 @@ func TestPublishedContractOperationIDs(t *testing.T) {
 	}
 	delete(actual.Paths, importPath)
 	for path, methods := range map[string]map[string]string{
-		"/api/v1/iam/database":                   {"post": "IAMChangeDatabase"},
-		"/api/v1/iam/database/self":              {"get": "IAMGetOwnDatabase"},
-		"/api/v1/iam/database/credential":        {"post": "IAMDatabaseCredential"},
-		"/api/v1/iam/employees/{id}/database":    {"get": "IAMGetDatabase"},
-		"/api/v1/iam/employees":                  {"get": "IAMListEmployees", "post": "IAMChangeEmployee"},
-		"/api/v1/iam/employees/{id}/access":      {"get": "IAMGetAccess"},
-		"/api/v1/iam/employees/{id}/links":       {"get": "IAMListLinks"},
-		"/api/v1/iam/employees/{id}/enrollments": {"get": "IAMListEnrollments"},
-		"/api/v1/iam/enrollments/prove":          {"post": "IAMProveEnrollment"},
-		"/api/v1/iam/roles":                      {"get": "IAMListRoles", "post": "IAMChangeRole"},
-		"/api/v1/iam/permissions":                {"get": "IAMListPermissions"},
-		"/api/v1/iam/audit":                      {"get": "IAMListAudit"},
+		"/api/v1/admin/access": {"get": "getAccessAdmin", "post": "changeAccessAdmin"},
 	} {
 		if len(actual.Paths[path]) != len(methods) {
 			t.Fatalf("unexpected method count for %s", path)

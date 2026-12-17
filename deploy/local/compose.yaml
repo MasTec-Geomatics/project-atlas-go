@@ -20,17 +20,6 @@ x-migration: &migration
     postgis:
       condition: service_healthy
 
-x-iam-client: &iam-client
-  APP_ENV: ${APP_ENV:?required in Doppler}
-  CLERK_JWT_KEY: ${CLERK_JWT_KEY:-}
-  ATLAS_API_AUDIENCE: ${ATLAS_API_AUDIENCE:-}
-  CLERK_ISSUER: ${CLERK_ISSUER:-}
-  CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
-  ATLAS_WEB_ORIGIN: ${ATLAS_WEB_ORIGIN:?required in Doppler}
-  ATLAS_IAM_CA: /tls/ca.crt
-  ATLAS_IAM_CERT: /tls/tls.crt
-  ATLAS_IAM_KEY: /tls/tls.key
-
 services:
   tls:
     image: postgis/postgis:18-3.6
@@ -41,9 +30,6 @@ services:
       - ./tls.sh:/setup/tls.sh:ro
       - db-ca:/db
       - postgis-tls:/postgis
-      - api-tls:/api
-      - api-https:/api-https
-      - iam-worker-tls:/iam-worker
 
   ingress:
     image: traefik:v3.6.5
@@ -75,16 +61,15 @@ services:
       context: ../..
       dockerfile: api/Dockerfile
     environment:
-      <<: *iam-client
+      APP_ENV: ${APP_ENV:?required in Doppler}
+      CLERK_JWT_KEY: ${CLERK_JWT_KEY:-}
+      ATLAS_API_AUDIENCE: ${ATLAS_API_AUDIENCE:-}
+      CLERK_ISSUER: ${CLERK_ISSUER:-}
+      ATLAS_WEB_ORIGIN: ${ATLAS_WEB_ORIGIN:?required in Doppler}
       ATLAS_HTTP_ADDR: ${ATLAS_HTTP_ADDR:?required in Doppler}
-      ATLAS_HTTPS_CERT: /https/tls.crt
-      ATLAS_HTTPS_KEY: /https/tls.key
-      ATLAS_IAM_ENDPOINT: https://iam-worker:8443
       PGUSER: atlas_api
       PGPASSWORD: ${ATLAS_API_PASSWORD:?required in Doppler}
-      ATLAS_IAM_USER: atlas_iam
-      ATLAS_IAM_PASSWORD: ${ATLAS_IAM_PASSWORD:?required in Doppler}
-      ATLAS_IAM_AUTHORITY_PASSWORD: ${ATLAS_IAM_AUTHORITY_PASSWORD:?required in Doppler}
+      ATLAS_ADMIN_PASSWORD: ${ATLAS_ADMIN_PASSWORD:?required in Doppler}
       ATLAS_DATABASE_URL: ${ATLAS_DATABASE_URL:?required in Doppler}
       REFERENCE_DATABASE_URL: ${REFERENCE_DATABASE_URL:?required in Doppler}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:?required in Doppler}
@@ -93,11 +78,8 @@ services:
       OTEL_TRACES_SAMPLER_ARG: ${ATLAS_TRACE_SAMPLER_ARG:?required in Doppler}
     volumes:
       - db-ca:/db:ro
-      - api-tls:/tls:ro
-      - api-https:/https:ro
     ports:
       - "127.0.0.1:${ATLAS_API_PORT:?required in Doppler}:8000"
-      - "127.0.0.1:${ATLAS_HTTPS_PORT:-8444}:8444"
     depends_on:
       api-grants:
         condition: service_completed_successfully
@@ -132,18 +114,11 @@ services:
       PGUSER: ${POSTGRES_USER:?required in Doppler}
       PGPASSWORD: ${POSTGRES_PASSWORD:?required in Doppler}
       ATLAS_API_PASSWORD: ${ATLAS_API_PASSWORD:?required in Doppler}
-      ATLAS_IAM_PASSWORD: ${ATLAS_IAM_PASSWORD:?required in Doppler}
-      ATLAS_IAM_AUTHORITY_PASSWORD: ${ATLAS_IAM_AUTHORITY_PASSWORD:?required in Doppler}
+      ATLAS_ADMIN_PASSWORD: ${ATLAS_ADMIN_PASSWORD:?required in Doppler}
       ATLAS_ETL_PASSWORD: ${ATLAS_ETL_PASSWORD:?required in Doppler}
-      ATLAS_IAM_WORKER_PASSWORD: ${ATLAS_IAM_WORKER_PASSWORD:?required in Doppler}
-      ATLAS_IAM_WORKER_AUTHORITY_PASSWORD: ${ATLAS_IAM_WORKER_AUTHORITY_PASSWORD:?required in Doppler}
-      ATLAS_EXECUTOR_PASSWORD: ${ATLAS_EXECUTOR_PASSWORD:?required in Doppler}
     volumes:
       - db-ca:/db:ro
       - ./worker-grants.sql:/setup/worker-grants.sql:ro
-      - ./iam-target.sql:/setup/iam-target.sql:ro
-      - ./iam-control.sql:/setup/iam-control.sql:ro
-      - ./iam-provider.sql:/setup/iam-provider.sql:ro
       - ./api-logins.sh:/setup/api-logins.sh:ro
       - ./atlas-grants.sql:/setup/atlas-grants.sql:ro
       - ./reference-api-grants.sql:/setup/reference-api-grants.sql:ro
@@ -152,28 +127,6 @@ services:
         condition: service_completed_successfully
       migrate-reference:
         condition: service_completed_successfully
-
-  iam-worker:
-    build:
-      context: ../..
-      dockerfile: api/Dockerfile
-      target: iam-worker
-    environment:
-      <<: *iam-client
-      PGUSER: atlas_iam_worker
-      PGPASSWORD: ${ATLAS_IAM_WORKER_PASSWORD:?required in Doppler}
-      ATLAS_IAM_WORKER_AUTHORITY_PASSWORD: ${ATLAS_IAM_WORKER_AUTHORITY_PASSWORD:?required in Doppler}
-      ATLAS_EXECUTOR_USER: atlas_iam_executor
-      ATLAS_EXECUTOR_PASSWORD: ${ATLAS_EXECUTOR_PASSWORD:?required in Doppler}
-      ATLAS_DATABASE_URL: ${ATLAS_DATABASE_URL:?required in Doppler}
-      REFERENCE_DATABASE_URL: ${REFERENCE_DATABASE_URL:?required in Doppler}
-    volumes:
-      - db-ca:/db:ro
-      - iam-worker-tls:/tls:ro
-    depends_on:
-      api-grants:
-        condition: service_completed_successfully
-    stop_grace_period: 25s
 
   worker:
     build:
@@ -297,9 +250,6 @@ services:
 volumes:
   db-ca:
   postgis-tls:
-  api-tls:
-  api-https:
-  iam-worker-tls:
   artifacts:
   postgres:
   alloy:
