@@ -328,10 +328,10 @@ method,destination,compatibility,requirements,origin
 1322,boundaries.unified_school_districts,configuration,State ZIP directory. Check district vintage and GEOID. Unified only.,Atlas review
 1323,boundaries.unified_school_districts,configuration,Polygon WKID 3857 cap 100000 pagination true. Compare GEOID and effective vintage before substitution.,Atlas review
 1324,transportation.transit_routes,configuration,"Polyline 3857 December 2025 edit. Cap 2000 with pagination. Verify ID set, edits and geometry.",Atlas review
-1325,transportation.railroad_bridges,configuration,"Point 3857 May 2018 edit. Historical comparison only. Cap 2000 with pagination. Verify ID set, edits and geometry.",Atlas review
-1326,transportation.evacuation_routes,configuration,"Polyline 4326 February 2024 edit. Historical planning only. Cap 2000 with pagination. Verify ID set, edits and geometry.",Atlas review
-1327,boundaries.states,configuration,"Polygon 26915. Compare islands with federal boundaries. Cap 2000 with pagination. Verify ID set, edits and geometry.",Atlas review
-1328,boundaries.counties,configuration,"Polygon 26915. Match COUNTY and CONAME before comparison. Cap 2000 with pagination. Verify ID set, edits and geometry.",Atlas review
+1325,transportation.railroad_bridges,configuration,September 2 2009 source. May 2018 service edit. Historical comparison only. Confirm condition independently.,Atlas review
+1326,transportation.evacuation_routes,configuration,Correction of prior assessment. MEMA directs users to the authoritative owner. Obtain upstream reuse confirmation before selecting this route.,Atlas review
+1327,boundaries.states,configuration,Correction of prior assessment. MEMA directs users to the authoritative owner. Obtain upstream reuse confirmation before selecting this route.,Atlas review
+1328,boundaries.counties,configuration,Correction of prior assessment. MEMA directs users to the authoritative owner. Obtain upstream reuse confirmation before selecting this route.,Atlas review
 1329,,manual,"Free network. Static downloads on demand, real time corrections separately. Confirm current stations, frame, epoch, antenna, session and reuse with USM.",Atlas review
 1330,,manual,"Check county refresh dates, fields and completeness. Request separate enterprise bulk/API terms. Do not assume team, client or perpetual rights.",Atlas review
 1331,,display,State airport context. Recheck current FAA restrictions and facility data independently of planning documents.,Atlas review

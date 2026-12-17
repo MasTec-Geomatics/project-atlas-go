@@ -39,7 +39,6 @@ class QualificationTests(unittest.TestCase):
                 "transportation.roads",
                 "land.plss_sections",
                 "hydro.stream_gages",
-                "transportation.evacuation_routes",
                 "transportation.railroad_bridges",
             }
             <= layers
@@ -83,3 +82,57 @@ class QualificationTests(unittest.TestCase):
           join qualification q on q.dataset=a.dataset and q.state=c.state
           where q.decision='ready' and c.method<>q.method""").fetchall()
         )
+
+    def test_protocol_fields(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        self.db.backup(db)
+        for protocol, predicate, fields in [
+            ("ArcGIS REST", None, None),
+            ("ArcGIS REST", "1=1", "  "),
+            ("Direct HTTP", "1=1", "*"),
+        ]:
+            with self.subTest(protocol=protocol, fields=fields):
+                db.execute(
+                    """update proposal set predicate=?, fields=?
+                              where method in (select method from loader_assessments
+                                               where protocol=?)""",
+                    (predicate, fields, protocol),
+                )
+                with self.assertRaisesRegex(ValueError, "proposal protocol"):
+                    catalog.validate(db)
+                db.rollback()
+
+    def test_unconfirmed_and_historical_are_excluded(self):
+        files = dict(catalog.source_files(self.db))
+        for data in files.values():
+            self.assertNotIn(b"Hurricane_Evacuation_Routes", data)
+            self.assertNotIn(b"soils.map_units", data)
+        self.assertEqual(
+            self.db.execute(
+                "select decision from dispositions where method=1326"
+            ).fetchone(),
+            ("licensing",),
+        )
+        self.assertFalse(
+            self.db.execute("""
+          select 1 from rights_matrix where method in (1326,1327,1328)
+          and decision='PERMITTED'""").fetchone()
+        )
+        for method, slug in [(48, "place"), (51, "unsd")]:
+            template = self.db.execute(
+                "select endpoint from federal where method=?", (method,)
+            ).fetchone()[0]
+            self.assertTrue(
+                template.replace("{fips}", "28").endswith(f"tl_2025_28_{slug}.zip")
+            )
+
+    def test_multiplied_disposition_rejected(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        self.db.backup(db)
+        db.execute(
+            "insert into dataset_categories select dataset,'energy' from dispositions where method=1325"
+        )
+        with self.assertRaisesRegex(ValueError, "duplicate disposition"):
+            catalog.validate(db)

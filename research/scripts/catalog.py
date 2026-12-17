@@ -149,6 +149,7 @@ def validate(db):
         raise ValueError("integrity")
     checks = {
         "unqualified proposal": "select method from proposal except select method from import_candidates",
+        "duplicate disposition": "select state,dataset from dispositions group by state,dataset having count(*)<>1",
         "qualification missing": "select distinct dataset from mississippi except select dataset from dispositions where state='MS'",
         "qualification route": """select q.dataset from qualification q
             left join dispositions d using(state,dataset)
@@ -165,6 +166,12 @@ def validate(db):
             where broader_scope not in (state,'US')""",
         "broader coverage": """select state,geoid,topic from local_checklist
             except select state,geoid,topic from coverage_context""",
+        "proposal protocol": """select p.method from proposal p join loader_assessments a using(method)
+            where case a.protocol
+            when 'ArcGIS REST' then p.format<>'ESRIJSON' or trim(coalesce(p.predicate,''))=''
+                 or trim(coalesce(p.fields,''))='' or p.source_layer is not null or p.file_name is not null
+            when 'Direct HTTP' then p.predicate is not null or p.fields is not null
+            else 1 end""",
         "foreign keys": "pragma foreign_key_check",
         "orphan dataset": "select id from datasets except select dataset from inventory",
         "missing evidence or assessment": "select id from access_methods except select method from inventory",
@@ -208,7 +215,7 @@ def check():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["check", "export", "rebuild"])
-    parser.add_argument("--output", type=Path, default=Path("rebuilt.sqlite3"))
+    parser.add_argument("--output", type=Path, default=ROOT / "rebuilt.sqlite3")
     args = parser.parse_args()
     if args.command == "check":
         check()

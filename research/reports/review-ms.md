@@ -1,6 +1,6 @@
 # Mississippi review · 17 December 2026
 
-See [qualification decisions](ms-dispositions.md) for the 17 importable records and 180 exceptions. The [inventory](../exports/mississippi.csv) has 105 state or regional records and 92 local records. The [federal inventory](../exports/federal.csv) remains shared. Counts include viewers, overlapping releases and research leads. In particular, 70 Forestry Commission layers describe county distributions of parcel information. Treat these as corroboration leads, not 70 independent land surveys.
+See [qualification decisions](ms-dispositions.md) for the 16 importable records and 181 exceptions. The [inventory](../exports/mississippi.csv) has 105 state or regional records and 92 local records. The [federal inventory](../exports/federal.csv) remains shared. Counts include viewers, overlapping releases and research leads. In particular, 70 Forestry Commission layers describe county distributions of parcel information. Treat these as corroboration leads, not 70 independent land surveys.
 
 ## County coverage
 

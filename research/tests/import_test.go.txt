@@ -122,6 +122,15 @@ func TestAtlasResearchImport(t *testing.T) {
 		if err != nil || strings.ContainsAny(resolved.Endpoint+resolved.Layer, "{}") {
 			t.Fatal("unresolved source", err)
 		}
+		if state == nil && strings.Contains(cfg.Endpoint, "/UNSD/") {
+			for code, fips := range map[string]string{"MS": "28", "TX": "48"} {
+				got, err := cfg.Resolve(code, "")
+				stem := "tl_2026_" + fips + "_unsd"
+				if err != nil || !strings.HasSuffix(got.Endpoint, "/"+stem+".zip") || got.Layer != stem {
+					t.Fatalf("school archive resolution failed for %s: %v", code, err)
+				}
+			}
+		}
 		expected--
 	}
 	if rows.Err() != nil || expected != 0 {
