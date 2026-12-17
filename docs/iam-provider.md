@@ -8,7 +8,9 @@ Doppler and outside the browser, ETL services, queues and logs.
 
 Each scan handles up to four due items, prioritizing session revocations.
 The worker locks one intent at a time and bounds provider I/O to ten
-seconds per item. A crash before commit releases the claim. The next
+seconds per item. A provider timeout counts as an attempt. Worker
+shutdown releases an unconfirmed claim without spending an attempt
+and preserves a confirmed result during bounded cleanup. The next
 attempt checks remote state again. Unconfirmed attempts back off for
 one, two, four and eight minutes. After five worker attempts, automated
 retries stop. The audit outcome `failed` means the worker exhausted its
@@ -32,7 +34,10 @@ visible for manual review. Never infer revocation from local denial.
 When an address correction invalidates an outstanding invitation,
 Atlas retains the original recipient in the restricted retry table.
 The worker checks the original issuer, address and exact enrollment
-metadata against a complete Clerk search result. Only one unambiguous
+metadata against a complete Clerk search result. The
+[default search](https://clerk.com/docs/reference/backend/invitations/get-invitation-list)
+excludes revoked invitations. If no match appears, the worker searches
+revoked invitations separately to reconcile a lost response. Only one unambiguous
 pending match permits [revocation](https://clerk.com/docs/reference/backend/invitations/revoke-invitation).
 An [invitation](https://clerk.com/docs/reference/backend/types/backend-invitation)
 already reported as revoked or expired needs no further action.

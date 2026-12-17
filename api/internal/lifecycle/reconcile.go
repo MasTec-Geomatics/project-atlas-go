@@ -68,7 +68,12 @@ func retryProvider(ctx context.Context, db *pgxpool.Pool, provider Provider) (bo
 				}
 			}
 		}
-		more = true
+		// A shutdown must not spend a retry. A provider-only timeout
+		// still counts, and confirmed results survive cancellation.
+		if !confirmed && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		more = ctx.Err() == nil
 		return q.FinishProviderRetry(cleanup, lifecycledb.FinishProviderRetryParams{
 			UserID: r.UserID, Operation: r.OperationID, Confirmed: confirmed,
 		})

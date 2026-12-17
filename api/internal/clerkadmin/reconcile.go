@@ -18,22 +18,18 @@ func (p *provider) RevokeInvitation(ctx context.Context, inv lifecycle.Invitatio
 	if inv.Issuer != p.issuer || inv.Email == "" || inv.ID == "" {
 		return errUnavailable
 	}
-	list, err := p.invites.List(ctx, &invitation.ListParams{Query: &inv.Email, ListParams: clerk.ListParams{Limit: clerk.Int64(100)}})
-	if err != nil || list == nil || !successful(list.Response) || list.TotalCount != int64(len(list.Invitations)) {
-		return errUnavailable
+	target, err := p.findInvitation(ctx, inv)
+	if err != nil {
+		return err
 	}
-	var target *clerk.Invitation
-	for _, item := range list.Invitations {
-		if item == nil || !matches(item.PublicMetadata, inv.ID) {
-			continue
-		}
-		if target != nil || !invitationID.MatchString(item.ID) || !strings.EqualFold(item.EmailAddress, inv.Email) {
+	// Clerk hides revoked invitations by default. A prior request may
+	// have succeeded despite a lost response.
+	if target == nil {
+		revoked, err := p.findInvitation(ctx, inv, "revoked")
+		if err != nil || revoked == nil || revoked.Status != "revoked" {
 			return errUnavailable
 		}
-		target = item
-	}
-	if target == nil {
-		return errUnavailable
+		return nil
 	}
 	if target.Status == "revoked" || target.Status == "expired" {
 		return nil
@@ -46,4 +42,22 @@ func (p *provider) RevokeInvitation(ctx context.Context, inv lifecycle.Invitatio
 		return errUnavailable
 	}
 	return nil
+}
+
+func (p *provider) findInvitation(ctx context.Context, inv lifecycle.Invitation, statuses ...string) (*clerk.Invitation, error) {
+	list, err := p.invites.List(ctx, &invitation.ListParams{Query: &inv.Email, Statuses: statuses, ListParams: clerk.ListParams{Limit: clerk.Int64(100)}})
+	if err != nil || list == nil || !successful(list.Response) || list.TotalCount != int64(len(list.Invitations)) {
+		return nil, errUnavailable
+	}
+	var target *clerk.Invitation
+	for _, item := range list.Invitations {
+		if item == nil || !matches(item.PublicMetadata, inv.ID) {
+			continue
+		}
+		if target != nil || !invitationID.MatchString(item.ID) || !strings.EqualFold(item.EmailAddress, inv.Email) {
+			return nil, errUnavailable
+		}
+		target = item
+	}
+	return target, nil
 }

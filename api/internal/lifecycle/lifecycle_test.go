@@ -532,6 +532,15 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	if err := claim.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// Shutdown interrupts the provider call without spending a retry.
+	exec("UPDATE atlas_auth.provider_retries SET due_at='2000-01-01 UTC' WHERE operation_id=$1::text::uuid", job.OperationID)
+	stopping, shutdown := context.WithCancel(ctx)
+	defer shutdown()
+	interrupted := &stoppingProvider{providerFixture: &providerFixture{}, stop: shutdown}
+	if _, err := retryProvider(stopping, worker, interrupted); !errors.Is(err, context.Canceled) {
+		t.Errorf("interrupted retry: %v", err)
+	}
+	assert("SELECT attempts=0 AND due_at='2000-01-01 UTC' FROM atlas_auth.provider_retries WHERE operation_id=$1::text::uuid", job.OperationID)
 	scan()
 	scan()
 	if recovery.revoked.Load() != 1 || len(recovery.cancelled) != 1 || recovery.cancelled[0].ID != expired.EnrollmentID || recovery.cancelled[0].Email != create.Email {
@@ -542,6 +551,14 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	exec("UPDATE atlas_auth.users SET email='new@example.org' WHERE id=4")
 	recovery.revokeErr = nil
 	advance()
+	// A confirmed response still commits when the caller is stopping.
+	stopping, shutdown = context.WithCancel(ctx)
+	defer shutdown()
+	finishing := &stoppingProvider{providerFixture: recovery.providerFixture, stop: shutdown, confirmed: true}
+	if _, err := retryProvider(stopping, worker, finishing); err != nil {
+		t.Fatal(err)
+	}
+	assert("SELECT confirmed AND attempts=2 FROM atlas_auth.provider_retries WHERE operation_id=$1::text::uuid", job.OperationID)
 	scan()
 	advance()
 	scan()
@@ -611,4 +628,19 @@ type recoveryProvider struct {
 func (p *recoveryProvider) RevokeInvitation(_ context.Context, inv Invitation) error {
 	p.cancelled = append(p.cancelled, inv)
 	return p.revokeErr
+}
+
+type stoppingProvider struct {
+	*providerFixture
+	stop      context.CancelFunc
+	confirmed bool
+}
+
+func (p *stoppingProvider) Revoke(ctx context.Context, _, _ string) error {
+	p.revoked.Add(1)
+	p.stop()
+	if p.confirmed {
+		return nil
+	}
+	return ctx.Err()
 }

@@ -176,12 +176,15 @@ func TestRevokeInvitation(t *testing.T) {
 		{"absent", "", "", 0, false, false},
 		{"partial", item, "", 2, false, false},
 		{"duplicate", item + "," + item, "", 2, false, false},
+		{"duplicate revoked", revoked + "," + revoked, "", 2, false, false},
+		{"wrong revoked recipient", strings.Replace(revoked, "before", "after", 1), "", 1, false, false},
 		{"unrelated", strings.Replace(item, "old", "new", 1), "", 1, false, false},
 		{"wrong recipient", strings.Replace(item, "before", "after", 1), "", 1, false, false},
 		{"malformed id", strings.Replace(item, "inv_123", "../", 1), "", 1, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			posted := false
+			revokedRemotely := false
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				switch r.Method + " " + r.URL.Path {
@@ -189,9 +192,24 @@ func TestRevokeInvitation(t *testing.T) {
 					if r.URL.Query().Get("query") != "before@example.org" {
 						t.Error("missing original recipient")
 					}
-					_, _ = fmt.Fprintf(w, `{"data":[%s],"total_count":%d}`, tc.data, tc.total)
+					data, total := tc.data, tc.total
+					if revokedRemotely {
+						data, total = revoked, 1
+					}
+					status := r.URL.Query().Get("status")
+					if status != "" && status != "revoked" {
+						t.Errorf("unexpected filter %q", status)
+					}
+					if (status == "revoked") != strings.Contains(data, `"status":"revoked"`) {
+						data, total = "", 0
+					}
+					_, _ = fmt.Fprintf(w, `{"data":[%s],"total_count":%d}`, data, total)
 				case "POST /invitations/inv_123/revoke":
+					if posted {
+						t.Error("repeated revocation")
+					}
 					posted = true
+					revokedRemotely = true
 					if tc.response == "" {
 						w.WriteHeader(http.StatusGatewayTimeout)
 						_, _ = fmt.Fprint(w, `{"errors":[{"message":"canary"}]}`)
@@ -205,9 +223,13 @@ func TestRevokeInvitation(t *testing.T) {
 			}))
 			defer server.Close()
 			p := newProvider("issuer", &clerk.ClientConfig{BackendConfig: clerk.BackendConfig{URL: &server.URL, Key: clerk.String("fixture"), HTTPClient: server.Client()}})
-			err := p.RevokeInvitation(t.Context(), lifecycle.Invitation{ID: "old", Issuer: "issuer", Email: "before@example.org"})
+			inv := lifecycle.Invitation{ID: "old", Issuer: "issuer", Email: "before@example.org"}
+			err := p.RevokeInvitation(t.Context(), inv)
 			if (err == nil) != tc.ok || posted != tc.post || (err != nil && err != errUnavailable) {
 				t.Fatalf("posted %v, error %v", posted, err)
+			}
+			if tc.name == "timeout" && p.RevokeInvitation(t.Context(), inv) != nil {
+				t.Fatal("could not reconcile lost revocation response")
 			}
 		})
 	}
