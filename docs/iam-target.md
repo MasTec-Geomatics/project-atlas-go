@@ -88,9 +88,13 @@ held after commit. This conservative boundary includes some newer
 connections. Each scan samples the remaining locks before refreshing
 activity. An unpublished backend still holding one of those transactions
 keeps the receipt pending. Later arrivals cannot extend that set on retry.
-An unrelated transaction without a published user can therefore delay
-completion until it publishes or exits. Never terminate an unidentified
-backend.
+PostgreSQL 18 [publishes the database and user together](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/utils/activity/backend_status.c).
+A connected autovacuum worker has a database and no user. It cannot be a
+starting client. A transaction missing both identifiers can delay completion
+until it publishes or exits. Never terminate an unidentified backend.
+Inspection retries transient startups four times at 25 ms intervals. An
+unresolved startup alone withholds confirmation without creating another
+suspension. A known live session still triggers containment.
 
 Each call makes at most 16 scans, pausing 25 ms on unresolved identities.
 It [waits up to 250 ms for exit](https://www.postgresql.org/docs/18/functions-admin.html#FUNCTIONS-ADMIN-SIGNAL)

@@ -166,7 +166,7 @@ func deferInspection(ctx context.Context, q *accessdb.Queries, op operation, rec
 	if err != nil {
 		return operation{}, err
 	}
-	return saved, audit(ctx, q, -1, "inspect", "uncertain", recovery, op, saved)
+	return saved, audit(ctx, q, -1, "inspect", "uncertain", status(saved).Recovery, op, saved)
 }
 
 func matches(o dbtarget.Observation, op operation) bool {
@@ -175,7 +175,12 @@ func matches(o dbtarget.Observation, op operation) bool {
 
 func dispatch(ctx context.Context, q *accessdb.Queries, op operation, allowed bool, execute dbtarget.Execute) (operation, error) {
 	o, err := callTarget(ctx, op, "inspect", "", execute)
-	if err != nil || !allowed && o.Drift && o.Login == "" {
+	if err == nil && !allowed && o.Drift && o.Login == "" {
+		// Preserve the irrevocable no-replay marker independently of operator escalation.
+		op.Drift = true
+		return deferInspection(ctx, q, op, "inspect_revoked")
+	}
+	if err != nil {
 		reason := "inspect_grant"
 		switch {
 		case !allowed:
@@ -243,6 +248,12 @@ func record(ctx context.Context, q *accessdb.Queries, op operation, action strin
 			return operation{}, err
 		}
 	}
+	// A startup without a published identity does not establish drift.
+	// Keep the existing receipt and retry instead of issuing another disable.
+	if targetErr == nil && expected.Urgent && observed.Unresolved && !observed.Drift &&
+		matches(observed, expected) && !observed.Enabled && observed.Group == expected.DesiredGroup {
+		targetErr = errUnverified
+	}
 	params := accessdb.SaveParams{OperationID: op.OperationID, Observed: "unknown", Inherited: []string{}, Result: "failed", Drift: observed.Drift}
 	if targetErr != nil {
 		params.Drift = params.Drift || op.Drift
@@ -253,7 +264,9 @@ func record(ctx context.Context, q *accessdb.Queries, op operation, action strin
 		event = "inspect"
 		// Inspection outages affect the evidence only. Keep the receipt so
 		// the next job can never replay an applied operation.
-		params.Result = op.State
+		if op.State != "pending" {
+			params.Result = op.State
+		}
 	}
 	if targetErr == nil {
 		params.Login, params.ObservedGroup, params.Terminated = observed.Login, observed.Group, observed.Terminated

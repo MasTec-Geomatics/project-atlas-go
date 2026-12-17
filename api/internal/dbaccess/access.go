@@ -36,6 +36,9 @@ type operation = accessdb.AtlasAuthDatabaseOperation
 // Audit snapshots retain the actual last recorded values.
 func status(o operation) Status {
 	result := snapshot(o)
+	if o.Drift && o.Recovery == "inspect_revoked" {
+		result.Recovery = "review_binding"
+	}
 	if o.Generation == 0 || o.Observed == "unknown" {
 		result.Verification = "unavailable"
 		return result

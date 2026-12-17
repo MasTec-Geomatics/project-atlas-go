@@ -131,6 +131,8 @@ DECLARE
     r pg_roles;
     receipt atlas_iam.receipts;
     active integer[];
+    live boolean;
+    unresolved boolean;
     actual text := '';
     inherited text[] := '{}';
     drift boolean;
@@ -179,17 +181,26 @@ BEGIN
         INSERT INTO atlas_iam.events(employee,generation,origin,action,expected_group,observed_group,expected_login,observed_login)
             VALUES(person,a.generation,'observed','privileges',a.member_of,actual,a.enabled,r.rolcanlogin);
     END IF;
+    -- PostgreSQL publishes database and user together. A connected
+    -- autovacuum worker has a database but never publishes a user.
     -- Sample startup transactions before refreshing activity. A session
     -- finishing startup between samples will have published its identity.
     IF NOT r.rolcanlogin AND receipt.stage='applied' THEN
-        active:=ARRAY(SELECT pid FROM pg_locks WHERE locktype='virtualxid' AND granted);
-        PERFORM pg_stat_clear_snapshot();
+        FOR attempt IN 1..5 LOOP
+            active:=ARRAY(SELECT pid FROM pg_locks WHERE locktype='virtualxid' AND granted);
+            PERFORM pg_stat_clear_snapshot();
+            SELECT coalesce(bool_or(usesysid=r.oid),false),
+                bool_or(usesysid IS NULL AND datid IS NULL AND pid=ANY(active))
+            INTO live,unresolved FROM pg_stat_activity;
+            EXIT WHEN live OR NOT unresolved OR attempt=5;
+            PERFORM pg_sleep(0.025);
+        END LOOP;
     END IF;
     RETURN jsonb_build_object('Login',login_name,'Group',actual,'Inherited',inherited,
         'OperationID',receipt.operation,'Stage',receipt.stage,
         'Generation',a.generation,'Enabled',r.rolcanlogin,'Drift',drift,
-        'Terminated',active IS NOT NULL AND NOT EXISTS (SELECT FROM pg_stat_activity
-            WHERE usesysid=r.oid OR (usesysid IS NULL AND pid=ANY(active))));
+        'Unresolved',unresolved AND NOT live,
+        'Terminated',active IS NOT NULL AND NOT live AND NOT unresolved);
 END $$;
 
 CREATE OR REPLACE FUNCTION atlas_iam.apply_change(
@@ -319,7 +330,7 @@ BEGIN
             WHERE locktype='virtualxid' AND granted AND virtualxid=ANY(waiting));
         PERFORM pg_stat_clear_snapshot();
         SELECT min(pid) FILTER (WHERE usesysid=target),
-            bool_or(usesysid IS NULL AND pid=ANY(active))
+            bool_or(usesysid IS NULL AND datid IS NULL AND pid=ANY(active))
         INTO backend,unresolved FROM pg_stat_activity;
         IF backend IS NOT NULL THEN
             -- A positive timeout waits for actual exit. Always rescan.

@@ -126,6 +126,17 @@ func TestIAMRecovery(t *testing.T) {
 		t.Fatal(r)
 	}
 	due()
+	if err := Process(ctx, worker, grant.OperationID, func(_ context.Context, r dbtarget.Request) (dbtarget.Observation, error) {
+		if r.Action != "inspect" {
+			t.Fatal("replayed revoked grant")
+		}
+		return dbtarget.Observation{Drift: true}, nil
+	}); err == nil || latest().Recovery != "review_binding" {
+		t.Fatal("binding escalation missing", latest())
+	}
+	// Restored manager privileges cannot revive this attempted grant.
+	exec(owner, "INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES(1,3)")
+	due()
 	actions = nil
 	if err := Process(ctx, worker, grant.OperationID, run); err == nil {
 		t.Fatal("uncontained effect acknowledged")
@@ -151,6 +162,15 @@ func TestIAMRecovery(t *testing.T) {
 	process(hold)
 	if r := latest(); !r.Terminated || r.Verification != "fresh" {
 		t.Fatal(r)
+	}
+	due()
+	// An unresolved startup is missing evidence, not proof of renewed access.
+	if err := Process(ctx, worker, hold.OperationID, func(ctx context.Context, r dbtarget.Request) (dbtarget.Observation, error) {
+		o, err := run(ctx, r)
+		o.Terminated, o.Unresolved = false, true
+		return o, err
+	}); err == nil || latest().OperationID != hold.OperationID || latest().Terminated || latest().Drift || latest().Observed != "unknown" {
+		t.Fatal("unresolved startup triggered false containment", latest())
 	}
 	due()
 	unavailable(hold)

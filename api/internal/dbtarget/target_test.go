@@ -55,6 +55,7 @@ ssl=on
 ssl_cert_file='/tmp/testcontainers-go/postgres/server.cert'
 ssl_key_file='/tmp/testcontainers-go/postgres/server.key'
 log_statement='all'
+autovacuum_naptime='1s'
 `))
 	hba := write("hostssl.sh", []byte(`printf 'local all all trust\nhostssl all all all scram-sha-256\n' > "$PGDATA/pg_hba.conf"`))
 	c, err := postgres.Run(ctx, "postgis/postgis:18-3.6", postgres.WithDatabase("reference"), postgres.WithConfigFile(conf), postgres.WithSSLCert(certPath, certPath, keyPath), postgres.WithInitScripts(hba), postgres.BasicWaitStrategies())
@@ -337,6 +338,42 @@ func TestDatabaseTarget(t *testing.T) {
 	}
 	apply(credential)
 	reject(reset)
+	// Autoanalyze holds a virtual transaction without a user ID. Block it
+	// inside an expression index so it overlaps both drain and inspection.
+	func() {
+		apply(request(6, 1, "create", reader))
+		sql(`CREATE TABLE maintenance(i integer) WITH (autovacuum_analyze_threshold=0,autovacuum_analyze_scale_factor=0);
+ CREATE FUNCTION maintenance_value(i integer) RETURNS integer LANGUAGE plpgsql IMMUTABLE AS $$
+ BEGIN
+ IF EXISTS(SELECT FROM pg_stat_activity WHERE pid=pg_backend_pid() AND usesysid IS NULL) THEN
+ PERFORM pg_advisory_xact_lock(748211);
+ END IF;
+ RETURN i;
+ END $$;
+ CREATE INDEX ON maintenance(maintenance_value(i));`)
+		gate, err := admin.Begin(ctx)
+		check(t, err)
+		defer func() { _ = gate.Rollback(ctx) }()
+		_, err = gate.Exec(ctx, "SELECT pg_advisory_xact_lock(748211)")
+		check(t, err)
+		sql("INSERT INTO maintenance SELECT generate_series(1,200)")
+		wait, stop := context.WithTimeout(ctx, 30*time.Second)
+		defer stop()
+		for {
+			var busy bool
+			check(t, admin.QueryRow(wait, `SELECT EXISTS(SELECT FROM pg_stat_activity a JOIN pg_locks l USING(pid)
+ WHERE backend_type='autovacuum worker' AND usesysid IS NULL AND datid IS NOT NULL
+ AND l.locktype='advisory' AND l.objid=748211 AND NOT granted)`).Scan(&busy))
+			if busy {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if !apply(request(6, 2, "disable", "")).Terminated || !apply(request(6, 0, "inspect", "")).Terminated {
+			t.Fatal("maintenance blocked suspension")
+		}
+		apply(request(6, 3, "reenable", reader))
+	}()
 	sql("CREATE DATABASE pending")
 	sql("CREATE DATABASE later")
 	// Exercise the startup barrier across databases and independent calls.
@@ -407,7 +444,7 @@ func TestDatabaseTarget(t *testing.T) {
 		restore, closeRestored := holdStartup(t, ctx, admin, cfg5, "pending")
 		defer closeRestored()
 		sql("ALTER ROLE atlas_qgis_5 NOLOGIN PASSWORD NULL")
-		if apply(request(5, 0, "inspect", "")).Terminated {
+		if v := apply(request(5, 0, "inspect", "")); v.Terminated || !v.Unresolved {
 			t.Fatal("unpublished restored session hidden")
 		}
 		reject(request(5, 4, "reenable", reader))
@@ -508,7 +545,7 @@ func holdStartup(t *testing.T, ctx context.Context, admin *pgxpool.Pool, cfg *pg
 		check(t, err)
 		check(t, gate.QueryRow(wait, `SELECT EXISTS (SELECT FROM pg_stat_activity a
  JOIN pg_locks l USING(pid) WHERE pg_backend_pid()=ANY(pg_blocking_pids(a.pid))
- AND a.usesysid IS NULL AND l.locktype='virtualxid' AND l.granted)`).Scan(&paused))
+ AND a.backend_type='client backend' AND a.usesysid IS NULL AND a.datid IS NULL AND l.locktype='virtualxid' AND l.granted)`).Scan(&paused))
 		if paused {
 			break
 		}
