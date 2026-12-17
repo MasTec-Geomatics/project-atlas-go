@@ -1,6 +1,6 @@
 # IAM acceptance contracts
 
-**Phases 3–5 have local fixture evidence.** Phases 6–8 and full cross-cutting evidence remain pending. This file defines independent acceptance contracts for phases 3–8 of
+**Phases 3–6 have local fixture evidence.** Phases 7–8 and full cross-cutting evidence remain pending. This file defines independent acceptance contracts for phases 3–8 of
 the [IAM roadmap](iam-roadmap.md) and [ADR 0028](adr/0028-centralized-identity-and-access-management.md).
 The project owner approved the design in [PR #37](https://github.com/MasTec-Geomatics/project-atlas-go/pull/37) on 2026-12-16.
 
@@ -185,7 +185,10 @@ Local evidence is divided among `TestDatabaseAccess` (intent and recovery),
 `TestIAMQueue` (River isolation and forged dispatch), `TestIAMAdministration`
 (HTTP permissions), `TestHandoff` (mutual TLS) and `TestEmployeeLifecycle`
 (provider recovery). See the [worker guide](iam-database.md) for environment
-controls. Full snapshot rehearsal, continuous external audit collection,
+controls. The disposable Atlas snapshot test invalidates outstanding setup
+and dispatches only suspensions. The independent reference restore test
+checks that a replaced database identity cannot reopen a login.
+Combined environment restore rehearsal, continuous external audit collection,
 a live tenant and a real QGIS workstation remain release checks.
 
 Fixture: PostGIS cluster with `reference_reader`, `reference_maintainer`,

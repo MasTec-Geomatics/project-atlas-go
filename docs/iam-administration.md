@@ -2,7 +2,7 @@
 
 Phase 5 implements the application administration boundary of
 [ADR 0028](adr/0028-centralized-identity-and-access-management.md).
-Apply atlas migrations through 00012 before starting the new API. Preserve
+Apply Atlas migrations through 00014 before starting the Phase 6 API. Preserve
 the [pre-provisioning snapshot and activation order](iam-transition.md).
 Drain readers and writers, including the old API, before applying 00010
 to the isolated candidate. It gives each assignment a unique ID and
@@ -12,8 +12,8 @@ adds employee versions, enrollments, receipts and external effects.
 Migration 00012 records the current deactivation operation on the employee.
 Reconcile outstanding pre-migration effects separately. Existing inactive
 rows have no verified generation and cannot authorize a delayed revoke.
-The administrative UI and database executor remain
-[separate phases](iam-roadmap.md).
+[Database access management](iam-database.md) adds the isolated worker and
+credential APIs. The administrative UI remains [Phase 7](iam-roadmap.md).
 
 ## Requests
 
@@ -51,7 +51,7 @@ for revocation even when those assignments confer no permissions.
 
 Use JSON and a unique, nonblank `Idempotency-Key` header of at most 128
 UTF-8 bytes for each POST. The explicit key overrides shared client headers.
-Keep the same key and body for a retry. Keys are scoped to the actor and command family.
+Keep the same key and body for an administrative retry. Never automatically retry employee credential redemption. Keys are scoped to the actor and command family.
 Proof keys use the verified pair. A successful retry returns the original
 operation ID. Changed parameters or a stale version return 409. Reconcile
 an uncertain commit using the receipt and correlated events before making

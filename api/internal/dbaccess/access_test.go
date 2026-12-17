@@ -17,7 +17,7 @@ import (
 )
 
 func TestDatabaseAccess(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 	c, err := postgres.Run(ctx, "postgis/postgis:18-3.6", postgres.WithDatabase("atlas"), postgres.BasicWaitStrategies())
 	if c != nil {
@@ -343,6 +343,77 @@ func TestDatabaseAccess(t *testing.T) {
 	readerSetup := next("assign", "restore", reader)
 	redeem(employee, none, ErrConflict)
 	redeem(employee, readerSetup, nil)
+	// A denied first create has no approved predecessor. The absent login
+	// must not be reported as drift or scheduled for containment.
+	exec("INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES(1,3)")
+	first := request(admin, Change{UserID: 1, Action: "create", Group: reader, Key: "denied-first"}, nil)
+	exec("DELETE FROM atlas_auth.user_roles WHERE user_id=2")
+	process(first.OperationID)
+	exec("UPDATE atlas_auth.database_operations SET next_check=clock_timestamp() WHERE current_intent AND user_id=1")
+	if err := Process(ctx, worker, first.OperationID, func(_ context.Context, r dbtarget.Request) (dbtarget.Observation, error) {
+		if r.Action != "inspect" {
+			t.Fatal("replayed denied create")
+		}
+		return dbtarget.Observation{Terminated: true}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check("SELECT state='denied' AND NOT drift AND observed='missing' FROM atlas_auth.database_operations WHERE current_intent AND user_id=1")
+	exec("INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES(2,3)")
+	// Rehearse the operator hold on an isolated snapshot containing a valid
+	// setup. Disable every restored intent before opening dispatch or ingress.
+	saved := next("reset", "before-restore", "")
+	owner.Close()
+	db.Close()
+	worker.Close()
+	if err := c.Snapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	owner, db, worker = pool(""), pool("atlas_iam"), pool("atlas_iam_worker")
+	next("disable", "after-snapshot", "")
+	owner.Close()
+	db.Close()
+	worker.Close()
+	if err := c.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	owner, db, worker = pool(""), pool("atlas_iam"), pool("atlas_iam_worker")
+	if latest().OperationID != saved.OperationID {
+		t.Fatal("unexpected snapshot")
+	}
+	exec("SELECT atlas_auth.suspend_database(user_id,operation_id) FROM atlas_auth.database_operations WHERE current_intent")
+	redeem(employee, saved, ErrConflict)
+	restored, err := Pending(ctx, worker)
+	if err != nil || len(restored) != 2 {
+		t.Fatal(restored, err)
+	}
+	for _, j := range restored {
+		if !j.Urgent {
+			t.Fatal("grant after restore")
+		}
+		if err := Process(ctx, worker, j.OperationID, func(_ context.Context, r dbtarget.Request) (dbtarget.Observation, error) {
+			if r.Action != "disable" {
+				t.Fatal("unexpected restored operation")
+			}
+			return dbtarget.Observation{Generation: r.Generation, Terminated: true}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("SELECT bool_and(desired='disabled' AND terminated AND NOT drift) FROM atlas_auth.database_operations WHERE current_intent")
 	check("SELECT NOT EXISTS (SELECT FROM audit.iam_events e WHERE e::text LIKE '%canary%')")
 	check("SELECT NOT EXISTS (SELECT FROM atlas_auth.database_operations e WHERE e::text LIKE '%canary%')")
+}
+
+func TestExpiredObservation(t *testing.T) {
+	// When reference is offline, River itself is unavailable and cannot record
+	// an inspection failure. A past successful termination is historical only.
+	o := operation{UserID: 1, Generation: 2, Desired: "disabled", State: "applied", Observed: "disabled", Terminated: true, NextCheck: time.Now().Add(time.Minute)}
+	if got := status(o); got.Observed != "disabled" || !got.Terminated {
+		t.Fatal(got)
+	}
+	o.NextCheck = time.Now().Add(-time.Minute)
+	if got := status(o); got.Observed != "unknown" || got.Terminated || got.State != "applied" || got.Desired != "disabled" {
+		t.Fatal(got)
+	}
 }

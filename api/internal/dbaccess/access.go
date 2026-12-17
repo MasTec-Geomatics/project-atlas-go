@@ -31,7 +31,21 @@ var (
 
 type operation = accessdb.AtlasAuthDatabaseOperation
 
+// A reference outage can prevent River itself from dispatching inspections.
+// Expire evidence at the next scheduled check even if the worker is offline.
+// Audit snapshots retain the actual last recorded values.
 func status(o operation) Status {
+	result := snapshot(o)
+	if !time.Now().Before(o.NextCheck) {
+		result.Observed = "unknown"
+		result.ObservedGroup = ""
+		result.Inherited = nil
+		result.Terminated = false
+	}
+	return result
+}
+
+func snapshot(o operation) Status {
 	if o.Generation == 0 {
 		return Status{UserID: o.UserID, Observed: "unknown"}
 	}
@@ -87,7 +101,7 @@ func Read(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, id int6
 }
 
 func audit(ctx context.Context, q *accessdb.Queries, actor int64, action, outcome, reason string, prior, op operation) error {
-	changes, err := json.Marshal(map[string]Status{"before": status(prior), "after": status(op)})
+	changes, err := json.Marshal(map[string]Status{"before": snapshot(prior), "after": snapshot(op)})
 	if err != nil {
 		return err
 	}
