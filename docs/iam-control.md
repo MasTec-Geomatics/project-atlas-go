@@ -51,8 +51,26 @@ A writer retains its documented reads and can disrupt availability.
 
 ### Upgrade and restoration
 
-Quiesce older API and worker instances and restrict client connectivity
-before installing migration 00018 and the updated grants. Configure both
+Migration 00018 switches the IAM write policy at commit. Follow
+[ADR 0012](adr/0012-blue-green-deployment-strategy.md) and the approved
+[IAM switch and recovery gates](iam-roadmap.md#migration-and-rollback).
+Before the switch, rehearse on an isolated restore. Stage a compatible
+rollback build of the prior API with the approval changes and its matching
+frontend. Verify both slots and each worker against the migrated schema,
+including denial auditing, deactivation and redelivery. An unmodified
+pre-approval binary cannot perform IAM writes. Keep it off the rollback
+route. Check both approval logins with a protected test transaction for
+each service. Pool readiness alone does not check their passwords.
+
+Drain old requests and workers, freeze writes and restrict client
+connectivity before the switch. Until the switch, abandon a failed
+candidate without changing the baseline. After commit retain the schema,
+receipts and guards on traffic rollback. Route only to a verified pair
+enforcing current semantics. If none is available, keep protected traffic
+closed and fix forward. Never grant an older writer a trigger exemption.
+These are release gates for Phase 8. No environment cutover is authorized.
+
+Install the updated grants under isolation. Configure both
 approval logins and verify the [local privilege checks](../deploy/local/test-grants.sh).
 Do not reuse a login with role memberships, object ownership, replication
 bypass or excess privileges, including SET or ALTER SYSTEM on

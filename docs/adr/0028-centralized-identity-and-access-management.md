@@ -234,6 +234,19 @@ desired and unknown state separately. A disconnected database can retain
 access until enforcement succeeds. Alert immediately, escalate for authorized
 containment and keep offboarding incomplete until verified.
 
+### Phase 6 implementation note
+
+The [Atlas authorization boundary](../iam-control.md#independent-authorization)
+applies the same rule to a stolen operation writer password as to a queue
+writer. Separate API and worker approval logins attest individual live
+transactions. Each service uses a fixed login pair and one extra connection
+during approval. Owner-controlled records bind the admitted command to
+its decision through retries and recovery. Neither manager attribution
+nor service urgency proves authorization. The [upgrade procedure](../iam-control.md#upgrade-and-restoration)
+applies the existing IAM rollback restrictions to these credentials and
+guards. This note records implementation details without changing the
+accepted decision or authorizing a rollout.
+
 ## Consequences and acceptance
 
 The model preserves attribution and permits routine changes without SQL.
