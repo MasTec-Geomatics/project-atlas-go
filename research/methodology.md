@@ -16,7 +16,7 @@ One curator imports reviewed findings with foreign keys enabled in one transacti
 Apply new numbered migrations to a working copy. Use stable integer keys, check existing products and methods
 before inserting, and append verification and rights observations even for contradictions.
 Select the newest observation date, preferring non-historical observations on the same date and breaking ties by ID for inventory, consult verification-history and rights for chronology.
-Use evidence IDs for citations and repeat dates on observations when revisiting a URL. Run validate before commit,
+Use evidence IDs for citations and repeat dates on observations when revisiting a URL. Select the current policy by check date and then by link ID. Run validate before commit,
 replace the catalog, run the export command, check, tests and review the SQL diff. Never accept credentials,
 private hostnames, restricted features or payloads. Record blank for unknown facts. A blank endpoint requires discovery.
 Add each new state under US, cite its official roster in state_rounds, and add localities and the complete topic matrix.

@@ -115,7 +115,7 @@ class CatalogTests(unittest.TestCase):
             "update verification_history set result='unresolved' where method=?",
             """insert into method_policy(method,policy) select ?,max(id) from policy""",
             """insert into verification_history(method,source,checked,result,observation)
-                values(?,1,'2099-01-01','failed','Test only')""",
+                values(?,(select min(id) from evidence),'2099-01-01','failed','Test only')""",
         ]:
             with self.subTest(statement=statement):
                 copy.execute(statement, (method,))

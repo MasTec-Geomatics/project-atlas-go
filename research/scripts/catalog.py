@@ -212,6 +212,22 @@ def check():
             db.close()
 
 
+def export(db, output):
+    """Replace the generated set, retiring withdrawn scope packages."""
+    validate(db)
+    files = dict(artifacts(db))
+    for name, data in files.items():
+        path = output / name
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_bytes(data)
+    for path in (output / "atlas-sources").glob("*.json"):
+        if (
+            re.fullmatch(r"(?:[A-Z]{2}|federal)\.json", path.name)
+            and path.relative_to(output).as_posix() not in files
+        ):
+            path.unlink()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["check", "export", "rebuild"])
@@ -223,8 +239,8 @@ if __name__ == "__main__":
         rebuild(args.output)
     else:
         catalog = connect(DB)
-        validate(catalog)
-        for file, data in artifacts(catalog):
-            (OUT / file).parent.mkdir(exist_ok=True, parents=True)
-            (OUT / file).write_bytes(data)
+        try:
+            export(catalog, OUT)
+        finally:
+            catalog.close()
     print(args.command, "OK")

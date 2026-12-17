@@ -6870,7 +6870,7 @@ INSERT INTO "qualification" VALUES('MS',1161,1163,'federal','Prefer effective NF
 INSERT INTO "qualification" VALUES('MS',1162,1164,'federal','State subset of BTS national network. No parallel slice.',1071,'2026-12-17');
 INSERT INTO "qualification" VALUES('MS',1163,1165,'licensing','Published dictionary alone does not establish use rights for this release.',NULL,'2026-12-17');
 INSERT INTO "qualification" VALUES('MS',1164,1166,'alternative','Use MEMA for historical comparison only. Its source publication was September 2 2009. No recency advantage established.',1325,'2026-12-17');
-INSERT INTO "qualification" VALUES('MS',1165,1167,'alternative','Supersede 2007 lead with MEMA route layer. Reconfirm with MDOT.',1326,'2026-12-17');
+INSERT INTO "qualification" VALUES('MS',1165,1167,'alternative','Historical 2007 alternative. Compare the MEMA layer only after MDOT confirms reuse. Neither route is authorized for acquisition.',1326,'2026-12-17');
 INSERT INTO "qualification" VALUES('MS',1166,1168,'technical','Confirm whether project index has queryable footprints and release metadata.',5,'2026-12-17');
 INSERT INTO "qualification" VALUES('MS',1167,1169,'unsupported','Raster mosaic needs external storage and raster discovery. Verify pixel delivery separately.',1,'2026-12-17');
 INSERT INTO "qualification" VALUES('MS',1168,1170,'manual','Select traffic year and station tables. Validate keys before joining to routes.',NULL,'2026-12-17');
