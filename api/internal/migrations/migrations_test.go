@@ -85,6 +85,7 @@ func TestAdditiveHistories(t *testing.T) {
 	if err := ref.QueryRow(ctx, `
 		SELECT to_regclass('public.atlas_goose_version') IS NOT NULL
 		    AND to_regclass('atlas_jobs.river_job') IS NOT NULL
+		    AND to_regclass('atlas_iam_jobs.river_job') IS NOT NULL
 		    AND to_regclass('atlas_etl.executions') IS NOT NULL
 		    AND (SELECT ST_SRID(geom) FROM boundaries.states_tx WHERE id = 1) = 4326
 		    AND EXISTS (SELECT 1 FROM public.sources WHERE id = 15)

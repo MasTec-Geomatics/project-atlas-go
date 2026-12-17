@@ -21,9 +21,10 @@ import (
 var migrationFiles embed.FS
 
 const (
-	Atlas     = "atlas"
-	Reference = "reference"
-	JobSchema = "atlas_jobs"
+	Atlas        = "atlas"
+	Reference    = "reference"
+	IAMJobSchema = "atlas_iam_jobs"
+	JobSchema    = "atlas_jobs"
 )
 
 func Up(ctx context.Context, database, dsn string) error {
@@ -75,10 +76,6 @@ func migrateRiver(ctx context.Context, dsn string) error {
 		return fmt.Errorf("open River migration pool: %s", dbdiag.FailureKind(err))
 	}
 	defer pool.Close()
-	migrator, err := rivermigrate.New(riverpgxv5.New(pool), &rivermigrate.Config{Schema: JobSchema})
-	if err != nil {
-		return err
-	}
 	// Keep the deployment lock on a separate session while River manages its own transactions.
 	session, err := pgx.Connect(ctx, dsn)
 	if err != nil {
@@ -88,8 +85,14 @@ func migrateRiver(ctx context.Context, dsn string) error {
 	if _, err := session.Exec(ctx, "SELECT pg_advisory_lock(804732691204::bigint)"); err != nil {
 		return fmt.Errorf("acquire River migration lock: %s", dbdiag.FailureKind(err))
 	}
-	if _, err := migrator.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
-		return fmt.Errorf("apply River migrations: %s", dbdiag.FailureKind(err))
+	for _, schema := range []string{JobSchema, IAMJobSchema} {
+		migrator, err := rivermigrate.New(riverpgxv5.New(pool), &rivermigrate.Config{Schema: schema})
+		if err != nil {
+			return err
+		}
+		if _, err := migrator.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
+			return fmt.Errorf("apply River migrations: %s", dbdiag.FailureKind(err))
+		}
 	}
 	return nil
 }
