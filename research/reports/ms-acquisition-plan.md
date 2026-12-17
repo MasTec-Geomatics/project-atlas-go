@@ -1,8 +1,17 @@
 # Mississippi acquisition plan
 
-**Decision on 17 December 2026** — Two Mississippi definitions are ready for disabled import into a qualified development registry. No dataset is approved for scheduled operation, infrastructure location, title conclusions, flight authorization or client delivery. Work through the following sequence. Keep historical sources and existing loader definitions intact.
+**Decision on 17 December 2026** — Seventeen Mississippi definitions are ready for disabled import into a qualified development registry. No dataset is approved for scheduled operation, infrastructure location, title conclusions, flight authorization or client delivery. Work through the following sequence. Keep historical sources and existing loader definitions intact.
 
-## 1. Prove the configuration path
+## 1. Qualify the new state package
+
+Consult the [197-record disposition report](ms-dispositions.md) and [row-level decisions](../exports/dispositions.csv). Prioritize the nine file and eight REST definitions in this order.
+
+1. Establish federal boundaries and verify the MDOT state and local road archive. Compare the BLM township, first division and second division layers against source plats. Treat the HARN index as a historical search aid.
+2. Check gages and dam safety sites, then clip the buffered gage and levee releases. Verify brownfields, NPDES, mapped rock units and cemetery points against current custodian records.
+3. Pilot the water well projection and historical substations and gas pipeline records after disclosure checks. Require operator confirmation before corridor decisions.
+4. Use the following two original MEMA proposals for additional route and bridge checks.
+
+### Original MEMA checks
 
 Use the [Sources page JSON](../exports/atlas-sources/MS.json) after checking provider registrations below. Preview first. Review the exact [sample and rights evidence](../exports/import-candidates.csv). An unchanged result is safe to leave in place. A conflict or invalid result blocks the entire batch. Resolve it with the maintainer and repeat preview. Never toggle existing definitions as part of importing these packages.
 
@@ -32,7 +41,9 @@ The existing [ArcGIS adapter](../../api/internal/acquisition/arcgis.go) checks c
 | --- | --- | --- | --- |
 | [Federal](../exports/atlas-sources/federal.json) | www2.census.gov | Direct HTTP, ESRI Shapefile | State is null. Atlas resolves the FIPS template in both URL and internal layer. MS ZIP directory only sampled. |
 | [TX](../exports/atlas-sources/TX.json) | services.arcgis.com | ArcGIS REST, ESRIJSON | [Texas transit](../states/tx/import.md) adds one licensed state distribution. Retain attribution and modification notices. |
-| [MS](../exports/atlas-sources/MS.json) | services1.arcgis.com | ArcGIS REST, ESRIJSON | State-specific services, no duplicate federal IDs. No archive member or internal file layer applies to REST. |
+| [MS](../exports/atlas-sources/MS.json) | services1.arcgis.com | ArcGIS REST, ESRIJSON | Two MEMA services. No internal file layer applies to REST. |
+| MS | gis.mississippi.edu | ArcGIS REST, ESRIJSON | Six MARIS layers. Compare distinct FIDs and counts. |
+| MS | maris.mississippi.edu | Direct HTTP, ESRI Shapefile | Nine ZIPs. Verify unique layer names and projections. |
 
 Check [host matching and conflict rules](../../api/internal/registry/import.go). Each hostname must resolve to exactly one provider. Reuse a matching provider when available. Actual environment registrations remain unknown. Shared ArcGIS hosts need coordinated budgets across publishing organizations. Registration, credentials, rates, request budgets, schedule, geographic eligibility, license approval, retention, version policy, field renaming and transformation grids are outside the [page definition](../../web/src/pages/admin/SourceTransfer.tsx). Honor them separately. Keep a source disabled when a required constraint cannot be enforced.
 
@@ -46,4 +57,4 @@ The [112-row mapping](../exports/atlas-sources.csv) is historical evidence. Reim
 | Dynamic survey sessions, authenticated portals, missing WFS counts | Keep authorized session downloads manual. Prefer documented static alternatives. Require generic completeness evidence before automated publication. |
 | Restricted, unlicensed or stale releases | Request written scope and currency from the custodian. Preserve the gap when evidence is missing. No scraping or downstream sharing by default. |
 
-No new adapter is required by the four proposed imports. Any future capability requires separate approval and tests under [ADR 0021](../../docs/adr/0021-configuration-driven-etl-and-provider-adapters.md).
+No new adapter is required by the 19 proposed imports. Any future capability requires separate approval and tests under [ADR 0021](../../docs/adr/0021-configuration-driven-etl-and-provider-adapters.md).

@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "catalog/reference-catalog.sqlite3"
 OUT = ROOT / "exports"
 VIEWS = {
+    "dispositions": "dispositions",
+    "coverage-context": "coverage_context",
     "alternatives": "alternatives",
     "import-candidates": "import_candidates",
     "county-files": "jurisdiction_routes",
@@ -66,7 +68,9 @@ def sql_data(db):
 
 def source_files(db):
     """Project reviewed proposals into the strict SourceTransfer array."""
-    cur = db.execute("select * from import_candidates order by area,destination,method")
+    cur = db.execute(
+        "select * from import_candidates left join proposal_options using(method) order by area,destination,method"
+    )
     keys = [c[0] for c in cur.description]
     groups = {}
     for row in cur:
@@ -94,7 +98,11 @@ def source_files(db):
             "license": p["license"],
             "attribution": p["attribution"],
             "keep": None,
-            "clip_to_state": area == "US" and p["destination"] != "boundaries.states",
+            "clip_to_state": (
+                p["destination"] != "boundaries.states"
+                if area == "US"
+                else bool(p["clip_to_state"])
+            ),
             "is_enabled": False,
             "is_heavy": False,
         }
@@ -141,6 +149,22 @@ def validate(db):
         raise ValueError("integrity")
     checks = {
         "unqualified proposal": "select method from proposal except select method from import_candidates",
+        "qualification missing": "select distinct dataset from mississippi except select dataset from dispositions where state='MS'",
+        "qualification route": """select q.dataset from qualification q
+            left join dispositions d using(state,dataset)
+            left join import_candidates p on p.method=q.method
+            left join inventory s on s.method=q.substitute
+            where d.dataset is null or (q.decision='ready')<>(p.method is not null)
+            or (q.decision='federal' and s.area<>'US') or q.dataset=s.dataset""",
+        "qualification export": """select method from import_candidates where area in (select state from state_rounds)
+            except select method from dispositions where decision='ready'""",
+        "substitute scope": """select d.dataset from dispositions d
+            join inventory s on s.method=d.substitute
+            where s.area not in ('US',d.state,d.area)""",
+        "broader scope": """select state from coverage_context
+            where broader_scope not in (state,'US')""",
+        "broader coverage": """select state,geoid,topic from local_checklist
+            except select state,geoid,topic from coverage_context""",
         "foreign keys": "pragma foreign_key_check",
         "orphan dataset": "select id from datasets except select dataset from inventory",
         "missing evidence or assessment": "select id from access_methods except select method from inventory",

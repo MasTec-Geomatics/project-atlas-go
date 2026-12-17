@@ -95,7 +95,7 @@ class CatalogTests(unittest.TestCase):
         import json
 
         groups = dict(catalog.source_files(self.db))
-        for scope, count in [("federal", 1), ("MS", 2), ("TX", 1)]:
+        for scope, count in [("federal", 1), ("MS", 17), ("TX", 1)]:
             sources = json.loads(groups[f"atlas-sources/{scope}.json"])
             self.assertEqual(len(sources), count)
             for source in sources:

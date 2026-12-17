@@ -28,3 +28,9 @@ Choose P0 for control, location and immediate constraints, P1 for repeated plann
 Recheck critical routes and rights before every pilot and within 90 days, other context within 180 days. Verify operational restrictions at use.
 Compare identifiers, vintage, counts, CRS, accuracy and rights before promoting a method. Access labels describe a channel.
 Unknown rights block the affected use. Record price, extent, renewal and currency separately. Never aggregate overlapping quotes.
+
+## Qualification decisions
+
+For each state under review, select a method for each distinct dataset and assign one primary disposition. Preserve other endpoints and findings. Record a federal or alternative reference only when it points to a different dataset in the applicable geography. A statewide or federal lead supplies context for a local gap without changing local evidence. The most recent verification of a proposed route must be a successful bounded check with a current policy. Retain qualifications as disabled planning proposals pending operational acceptance. For buffered state sources set the optional clip flag in proposal_options. Federal clipping follows the registry.
+
+Provider registration is an environment prerequisite, independent of research eligibility. See the [decision vocabulary](reports/ms-dispositions.md). The selected endpoint and cited rights support the stated research use only. Attribute the distribution, limit fields to those needed, confirm traffic permission and preserve applicable notices before any transfer. New releases require new evidence.

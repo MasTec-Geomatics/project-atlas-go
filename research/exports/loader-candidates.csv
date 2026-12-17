@@ -132,7 +132,7 @@ method,destination,compatibility,requirements,origin
 1128,storage.naip,enhancement,"Select county manifest, verify codec, retain raster externally.",Atlas review
 1129,storage.naip,enhancement,"Select county manifest, verify codec, retain raster externally.",Atlas review
 1130,boundaries.places,configuration,"Polygon. ID, Name, COUNTY, ChangeDate. Check court and annexation records against each effective date. Multi-party credits. Latest WKID 26916. JSON, geoJSON, PBF. Cap 2000, pagination false. Test FID list completeness and bounded ID batches before approval.",Atlas review
-1131,land.plss_sections,configuration,"Polygon. PLSSID and FRSTDIVID candidate keys. Compare survey plats, exceptions and fractional sections. Latest WKID 3814. JSON, geoJSON, PBF. Cap 1000, pagination false. Test FID list completeness and bounded ID batches before approval.",Atlas review
+1131,land.plss_sections,configuration,Anonymous count 49865. Verify complete ID batches and geometry. 2018 polygon index only. Verify fractional divisions against official records.,Atlas review
 1132,land.school_trust_lands,configuration,"Polygon. Own_Type and Own_Name. Credits PAD-US 2.1 (2020) and MARIS. Confirm trust status independently. Latest WKID 3814. JSON, geoJSON, PBF. Cap 1000, pagination false. Test FID list completeness and bounded ID batches before approval.",Atlas review
 1133,transportation.roads,configuration,"Polyline. MDOT local roads only. SRI, MP_START, MP_END, ROUTE_CLAS, ROAD_NAME, COUNTY. Preserve linear referencing and review classes 4–8 and 10 separately. Latest WKID 3814. JSON, geoJSON, PBF. Cap 2000, pagination false. Test FID list completeness and bounded ID batches before approval.",Atlas review
 1134,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Reconcile effective boundaries with issuing authorities.",Atlas review
@@ -335,6 +335,20 @@ method,destination,compatibility,requirements,origin
 1329,,manual,"Free network. Static downloads on demand, real time corrections separately. Confirm current stations, frame, epoch, antenna, session and reuse with USM.",Atlas review
 1330,,manual,"Check county refresh dates, fields and completeness. Request separate enterprise bulk/API terms. Do not assume team, client or perpetual rights.",Atlas review
 1331,,display,State airport context. Recheck current FAA restrictions and facility data independently of planning documents.,Atlas review
+1332,transportation.roads,configuration,"HTTP 206 ZIP tail, 39924033 bytes total. Verified SHP, DBF, PRJ and SHX names. November 10 update includes local and state roads. Confirm county-based measures. One nested shapefile.",Atlas qualification
+1333,land.harn_sites,configuration,"HTTP 206 ZIP tail, 546649 bytes total. Verified SHP, DBF, PRJ and SHX names. Historical monument leads only. Require current NGS datasheets and recovery.",Atlas qualification
+1334,environment.brownfields,configuration,"HTTP 206 ZIP tail, 341806 bytes total. Verified SHP, DBF, PRJ and SHX names. ACRES inventory. Confirm current status and location with EPA.",Atlas qualification
+1335,environment.npdes,configuration,"HTTP 206 ZIP tail, 1243200 bytes total. Verified SHP, DBF, PRJ and SHX names. Historical sites only. Recheck permit status before use.",Atlas qualification
+1336,cultural.cemetery_points,configuration,"HTTP 206 ZIP tail, 992561 bytes total. Verified SHP, DBF, PRJ and SHX names. Public structures only. No private inventories or inferred boundaries.",Atlas qualification
+1337,soils.geology_rock_units,configuration,"HTTP 206 ZIP tail, 1719297 bytes total. Verified SHP, DBF, PRJ and SHX names. 1969 context only. Confirm scale and current formation codes.",Atlas qualification
+1338,hydro.dam_safety_sites,configuration,"HTTP 206 ZIP tail, 813176 bytes total. Verified SHP, DBF, PRJ and SHX names. State safety program sites. Compare federal inventory by identifier. One nested shapefile.",Atlas qualification
+1339,hydro.stream_gages,configuration,"HTTP 206 ZIP tail, 561427 bytes total. Verified SHP, DBF, PRJ and SHX names. 100 m buffer. Clip to state. Locations only.",Atlas qualification
+1340,hydro.levees,configuration,"HTTP 206 ZIP tail, 713592 bytes total. Verified SHP, DBF, PRJ and SHX names. 2017 chart areas with ten mile buffer. Clip to state. Verify accreditation separately.",Atlas qualification
+1341,land.plss_second_divisions,configuration,Anonymous count 198701. Verify complete ID batches and geometry. 2018 polygon index only. Verify fractional divisions against official records.,Atlas qualification
+1342,land.plss_townships,configuration,Anonymous count 1552. Verify complete ID batches and geometry. 2018 polygon index only. Verify fractional divisions against official records.,Atlas qualification
+1343,energy.substations,configuration,Anonymous count 1064. Verify complete ID batches and geometry. 2015 points include taps. Validate with operator.,Atlas qualification
+1344,energy.natural_gas_pipelines,configuration,"Anonymous count 727. Verify complete ID batches and geometry. 2012 lines. No current location, excavation or crossing reliance.",Atlas qualification
+1345,utilities.water_wells,configuration,Anonymous count 181279. Verify complete ID batches and geometry. November 2024 point subset. Confirm well key and release rules.,Atlas qualification
 14,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
 15,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
 16,,manual,Research individually via cited channel,SurveyOS 3a53458
