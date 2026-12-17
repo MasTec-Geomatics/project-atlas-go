@@ -49,7 +49,10 @@ Failed attempts become eligible for rescanning with exponential backoff from
 five seconds up to five minutes. Completed changes are inspected every five
 minutes. Once the next inspection is due, status reports unknown access and
 clears the termination indicator until a fresh observation arrives, even if
-the queue itself is offline. Interrupted credential operations become eligible for inspection
+the queue itself is offline. A re-enable request can still be queued using
+the last successful termination receipt. The target checks the binding,
+catalog and drain status again before acting. Login remains disabled until
+fresh employee setup. Interrupted credential operations become eligible for inspection
 after one minute and trigger containment. An administrator must explicitly
 authorize a new setup after verified containment.
 

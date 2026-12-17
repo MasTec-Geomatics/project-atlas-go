@@ -342,16 +342,26 @@ func TestDatabaseTarget(t *testing.T) {
 	executor.Reset()
 	check(t, container.Snapshot(ctx))
 	apply(request(4, 6, "disable", ""))
+	// The original database still has its pinned OID. Losing the binding
+	// alone must block changes, even a normally permitted containment.
+	sql("DELETE FROM atlas_iam.binding")
+	reject(request(4, 7, "disable", ""))
 	admin.Reset()
 	executor.Reset()
 	check(t, container.Restore(ctx))
+	// The snapshot restores the binding. Containment tolerates login drift,
+	// so its refusal here isolates the changed database OID.
+	var changed bool
+	check(t, admin.QueryRow(ctx, "SELECT database_id<>oid FROM atlas_iam.binding,pg_database WHERE datname=current_database()").Scan(&changed))
+	if !changed {
+		t.Fatal("restore did not replace the database")
+	}
+	reject(request(4, 7, "disable", ""))
 	reject(request(4, 7, "reenable", reader))
 	check(t, admin.QueryRow(ctx, "SELECT rolcanlogin FROM pg_roles WHERE rolname='atlas_qgis_4'").Scan(&enabled))
 	if enabled {
 		t.Fatal("restore reopened login")
 	}
-	sql("DELETE FROM atlas_iam.binding")
-	reject(request(4, 6, "disable", ""))
 	logs, err := container.Logs(ctx)
 	check(t, err)
 	defer func() { _ = logs.Close() }()
