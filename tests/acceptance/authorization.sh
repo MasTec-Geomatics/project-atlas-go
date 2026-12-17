@@ -12,6 +12,17 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
+# The jq programs below need jq 1.6 or newer.
+jq_version="$(jq --version)" || { echo "FAIL: jq is required" >&2; exit 1; }
+jq_version="${jq_version#jq-}"
+jq_major="${jq_version%%.*}"
+jq_rest="${jq_version#*.}"
+jq_minor="${jq_rest%%[!0-9]*}"
+if ! [[ "$jq_major" =~ ^[0-9]+$ ]] || ! (( jq_major > 1 || (jq_major == 1 && ${jq_minor:-0} >= 6) )); then
+    echo "FAIL: jq >= 1.6 is required, found jq-$jq_version" >&2
+    exit 1
+fi
+
 # Every failed expectation is collected, so one run reports all of them.
 # -e also rejects an empty contract, which would otherwise produce no output.
 jq -e -f /dev/stdin "$root/contracts/openapi.json" >/dev/null <<'JQ'
@@ -58,7 +69,22 @@ def bearer($s):
 
 def is_public: .id | IN($public[]);
 
+# Resolve a local "#/..." reference, following chains. Anything else yields null.
+def deref($n):
+    if $n > 8 then null
+    elif type == "object" and has("$ref") then
+        (.["$ref"]) as $r
+        | if ($r | type) == "string" and ($r | startswith("#/")) then
+            ($r | ltrimstr("#/") | split("/") | map(gsub("~1"; "/") | gsub("~0"; "~"))) as $p
+            | ($root | getpath($p)) | deref($n + 1)
+          else null end
+    else . end;
+def deref: deref(0);
+
 [
+    (if (.openapi | type) == "string" and (.openapi | test("^3\\.1\\.[0-9]+$")) then empty
+     else "openapi must be 3.1.x, got \(.openapi | @json)" end),
+
     (($protected + $public)[] as $id
      | select(($ops | map(.id) | index($id)) == null)
      | "\($id): documented operation was removed"),
@@ -74,12 +100,12 @@ def is_public: .id | IN($public[]);
 
     ($ops[] | select(is_public | not) | . as $o
      | ["401", "403", "503"][]
-     | select($o.op.responses[.] == null)
+     | select(($o.op.responses[.] | deref | type) != "object")
      | "\($o.id): must declare a \(.) response"),
 
     # Missing credentials, denied permission and unavailable policy differ.
     ($ops[] | select(is_public | not)
-     | [.op.responses["401", "403", "503"].description?] as $d
+     | [.op.responses["401", "403", "503"] | deref | .description?] as $d
      | select(($d | length) != 3 or any($d[]; type != "string" or . == "") or ($d | unique | length) != 3)
      | "\(.id): 401, 403 and 503 must have distinct, nonempty descriptions"),
 
