@@ -76,6 +76,7 @@ func run() (result error) {
 	}
 	catalog := httpapi.CatalogAccess{
 		IAM: &httpapi.IAMAccess{
+			Denials: pools.Atlas,
 			Handoff: handoff,
 			DB:      pools.IAM, Verifier: verifier,
 			Provider: clerkadmin.New(os.Getenv("CLERK_ISSUER"), os.Getenv("CLERK_SECRET_KEY")),

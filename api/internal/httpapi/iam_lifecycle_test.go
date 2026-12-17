@@ -194,15 +194,24 @@ func TestIAMAdministration(t *testing.T) {
 		"SET ROLE atlas_iam",
 	)
 	requireIAMPrivilegeDenials(t, pools.IAM,
+		"SELECT audit.deny_policy(1,'fixture','admin',1,1,'assign_role','policy_denied')",
 		"UPDATE atlas_auth.external_effects SET state='confirmed' WHERE kind='database_suspension'",
 		"SELECT safe_changes FROM audit.iam_events",
 		"UPDATE audit.iam_events SET outcome='success' WHERE false",
 		"DELETE FROM audit.iam_events WHERE false",
 		"INSERT INTO atlas_auth.bootstrap(user_id) VALUES(4)",
 	)
+	if _, err := pools.Atlas.Exec(ctx, "SELECT audit.deny_policy(1,'fixture','admin',42,3,'success','success')"); err != nil {
+		t.Fatal(err)
+	}
+	var constrained bool
+	if err := db.QueryRow(ctx, `SELECT count(*)=1 AND bool_and(outcome='denied' AND action='policy_change' AND reason_code='policy_denied')
+		FROM audit.iam_events WHERE target_type='role' AND target_id='42'`).Scan(&constrained); err != nil || !constrained {
+		t.Fatal("ordinary denial routine accepted supplied audit content", err)
+	}
 	f := iamFixture{time.Now()}
 	auth := identity.NewAuthorizer(f, pools.Atlas)
-	server := httptest.NewServer(New("test", nil, CatalogAccess{Authorizer: auth, IAM: &IAMAccess{DB: pools.IAM, Verifier: f, Provider: f}}))
+	server := httptest.NewServer(New("test", nil, CatalogAccess{Authorizer: auth, IAM: &IAMAccess{DB: pools.IAM, Denials: pools.Atlas, Verifier: f, Provider: f}}))
 	defer server.Close()
 	client, err := NewClientWithResponses(server.URL, WithRequestEditorFn(asIAM("admin")))
 	if err != nil {
@@ -317,6 +326,16 @@ func TestIAMAdministration(t *testing.T) {
 	grant := IAMRoleChange{Action: AssignRole, RoleId: custom.RoleId, Version: edited.Version, UserId: id}
 	role("grant", grant, 403, asIAM("delegate"))
 	role("self-assign", IAMRoleChange{Action: AssignRole, RoleId: "1", Version: "1", UserId: "5"}, 403, asIAM("delegate"))
+	// A failed approval connection must not erase a denied policy decision.
+	savedAuthority := os.Getenv("ATLAS_IAM_AUTHORITY_PASSWORD")
+	t.Setenv("ATLAS_IAM_AUTHORITY_PASSWORD", "")
+	role("outage", IAMRoleChange{Action: AssignRole, RoleId: custom.RoleId, Version: edited.Version, UserId: "1"}, 403)
+	t.Setenv("ATLAS_IAM_AUTHORITY_PASSWORD", savedAuthority)
+	var policyDenied bool
+	if err := db.QueryRow(ctx, `SELECT count(*)=1 FROM audit.iam_events WHERE actor_id=1
+	    AND target_type='role' AND target_id=$1 AND action='assign_role' AND outcome='denied' AND reason_code='policy_denied'`, custom.RoleId).Scan(&policyDenied); err != nil || !policyDenied {
+		t.Fatal("missing policy denial during approval outage", err)
+	}
 	role("db-edit", edit, 403, asIAM("database"))
 	employee("db-link", IAMEmployeeChange{Action: Link, UserId: id, Version: active.Version, Issuer: "fixture", Subject: "other"}, 403, asIAM("database"))
 	var denials int

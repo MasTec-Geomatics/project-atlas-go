@@ -6,6 +6,7 @@ GRANT SELECT ON atlas_auth.effective_permissions, atlas_auth.policy_activation T
 -- Ordinary requests can resolve access and record only permission denials.
 GRANT SELECT (id, status, authentication_cutoff) ON atlas_auth.users TO atlas_api;
 GRANT SELECT (user_id, issuer, subject, retired_at) ON atlas_auth.external_identities TO atlas_api;
+GRANT EXECUTE ON FUNCTION audit.deny_policy(bigint,text,text,bigint,bigint,text,text) TO atlas_api;
 GRANT EXECUTE ON FUNCTION audit.deny_permission(bigint, text, text) TO atlas_api;
 
 -- IAM owns neither the tables nor the audit history. Only the filtered

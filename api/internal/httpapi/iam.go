@@ -20,6 +20,7 @@ import (
 )
 
 type IAMAccess struct {
+	Denials  *pgxpool.Pool
 	Handoff  *iamhandoff.Client
 	DB       *pgxpool.Pool
 	Provider lifecycle.Provider
@@ -273,11 +274,11 @@ func (s server) IAMChangeRole(w http.ResponseWriter, r *http.Request, params IAM
 		return
 	}
 	iam := s.catalog.IAM
-	if iam == nil || iam.DB == nil {
+	if iam == nil || iam.DB == nil || iam.Denials == nil {
 		iamResponse(w, nil, identity.ErrUnavailable)
 		return
 	}
-	result, err := policy.Apply(r.Context(), iam.DB, actor, policy.Change{
+	result, err := policy.Apply(r.Context(), iam.DB, iam.Denials, actor, policy.Change{
 		Action: string(body.Action), Key: params.IdempotencyKey, RoleID: roleID, Version: version,
 		Name: body.Name, Permissions: body.Permissions, UserID: userID, AssignmentID: body.AssignmentId,
 	})

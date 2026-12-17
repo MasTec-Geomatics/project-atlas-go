@@ -62,3 +62,7 @@ SELECT binding.actor, CASE WHEN binding.actor IS NULL THEN 'unauthenticated' ELS
 FROM (SELECT (SELECT i.user_id FROM atlas_auth.external_identities i
     WHERE i.user_id=sqlc.arg(actor)::bigint AND i.issuer=sqlc.arg(issuer)::text
     AND i.subject=sqlc.arg(subject)::text) AS actor) AS binding;
+
+-- name: DenyPolicy :exec
+SELECT audit.deny_policy(sqlc.arg(actor)::bigint,sqlc.arg(issuer)::text,sqlc.arg(subject)::text,
+    sqlc.arg(role_id)::bigint,sqlc.arg(user_id)::bigint,sqlc.arg(action)::text,sqlc.arg(reason)::text);

@@ -280,3 +280,22 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION atlas_auth.check_iam_login(name) FROM PUBLIC;
+
+-- Ordinary authorization may record a refusal even if the IAM approval
+-- service is down. No supplied outcome, success payload or service identity.
+-- +goose StatementBegin
+CREATE FUNCTION audit.deny_policy(employee bigint, provider text, external_id text,
+    role_id bigint, affected bigint, command text, reason text) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+    INSERT INTO audit.iam_events(actor_id,actor_kind,target_type,target_id,action,outcome,reason_code,safe_changes)
+    SELECT actor,CASE WHEN actor IS NULL THEN 'unauthenticated' ELSE 'employee' END,
+        'role',coalesce(role_id,0)::text,
+        CASE WHEN command IN ('create_role','edit_role','retire_role','assign_role','revoke_role')
+             THEN command ELSE 'policy_change' END,'denied',
+        CASE WHEN reason IN ('invalid_session','invalid_request','conflict') THEN reason ELSE 'policy_denied' END,
+        jsonb_build_object('user_id',nullif(affected,0),'before',null,'after',null)
+    FROM (SELECT (SELECT i.user_id FROM atlas_auth.external_identities i
+        WHERE i.user_id=employee AND i.issuer=provider AND i.subject=external_id) AS actor) AS binding;
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION audit.deny_policy(bigint,text,text,bigint,bigint,text,text) FROM PUBLIC;

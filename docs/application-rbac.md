@@ -93,7 +93,12 @@ on `audit.deny_permission(bigint,text,text)`. The function can write only
 denials. It accepts any existing employee ID, including an employee without
 an identity link. Zero records an unauthenticated actor. It records a
 registered permission or unknown marker, fixed reason code and correlation ID. It
-cannot record successful grants. Reference authorization requires no legacy or audit table
+cannot record successful grants. The same pool can execute
+`audit.deny_policy` to record a rejected role command after rollback.
+The function resolves the supplied employee and provider binding, restricts
+actions and reasons, and fixes the outcome to `denied`. Neither denial
+function confers authority or supplies evidence for worker execution.
+Reference authorization requires no legacy or audit table
 access. The [administration API](iam-administration.md#atlas-grants) uses
 a separate restricted login and connection pool. Never grant the ordinary
 login IAM writes, direct audit access or membership in the IAM role.

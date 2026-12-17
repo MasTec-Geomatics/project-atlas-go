@@ -61,17 +61,17 @@ type Result struct {
 
 // Apply requires a verified Atlas subject. Recheck that binding and all
 // permissions after locking, even on retries. No provider claim grants access.
-func Apply(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, req Change) (Result, error) {
+func Apply(ctx context.Context, db, denials *pgxpool.Pool, actor identity.Subject, req Change) (Result, error) {
 	tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return Result{}, req.failure(ctx, db, actor, err)
+		return Result{}, req.failure(ctx, db, denials, actor, err)
 	}
 	res, err := req.apply(ctx, tx, actor)
 	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		rollback := tx.Rollback(cleanup)
 		cancel()
-		failure := req.failure(ctx, db, actor, err)
+		failure := req.failure(ctx, db, denials, actor, err)
 		if rollback != nil {
 			return Result{}, errors.Join(failure, fmt.Errorf("policy rollback: %s", database.FailureKind(rollback)))
 		}
@@ -79,7 +79,7 @@ func Apply(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, req Ch
 	}
 	if err := tx.Commit(ctx); err != nil {
 		if database.CommitRejected(err) {
-			return Result{}, req.failure(ctx, db, actor, err)
+			return Result{}, req.failure(ctx, db, denials, actor, err)
 		}
 		return Result{}, fmt.Errorf("policy commit uncertain, reconcile by operation key: %s", database.FailureKind(err))
 	}
@@ -273,7 +273,7 @@ func (r Change) decision(actor identity.Subject) policydb.RecordDecisionParams {
 	return d
 }
 
-func (r Change) failure(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, cause error) error {
+func (r Change) failure(ctx context.Context, db, denials *pgxpool.Pool, actor identity.Subject, cause error) error {
 	audit, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	d := r.decision(actor)
@@ -293,6 +293,15 @@ func (r Change) failure(ctx context.Context, db *pgxpool.Pool, actor identity.Su
 	default:
 		cause = fmt.Errorf("policy change: %s", database.FailureKind(cause))
 		d.Outcome, d.Reason = "failed", "database_error"
+	}
+	if d.Outcome == "denied" {
+		if err := policydb.New(denials).DenyPolicy(audit, policydb.DenyPolicyParams{
+			Actor: d.Actor, Issuer: d.Issuer, Subject: d.Subject, RoleID: r.RoleID,
+			UserID: d.UserID, Action: d.Action, Reason: d.Reason,
+		}); err != nil {
+			return fmt.Errorf("record policy denial: %s", database.FailureKind(err))
+		}
+		return cause
 	}
 	if err := database.WithApproval(audit, db, database.Decision{Scope: "audit"}, func(tx pgx.Tx) error { return policydb.New(tx).RecordDecision(audit, d) }); err != nil {
 		return fmt.Errorf("record policy failure: %s", database.FailureKind(err))

@@ -154,7 +154,10 @@ release. Local evidence uses test adapters and loopback HTTP fixtures.
 
 Configure the API with distinct, non-owner PostgreSQL logins. The ordinary
 Atlas pool uses `ATLAS_DATABASE_URL` and the [authorization grants](application-rbac.md#database-access).
-It checks permissions and records denials through the restricted function.
+It checks permissions and records denials through restricted functions.
+A rejected role command uses `audit.deny_policy` on this pool even when
+the separate IAM approval login is unavailable. The function cannot
+record a successful mutation or change authorization state.
 Only the IAM administration handlers use the second Atlas pool. It reuses
 the Atlas endpoint and TLS settings with `ATLAS_IAM_USER` and
 `ATLAS_IAM_PASSWORD` from Doppler. Both are required and must differ from
@@ -165,7 +168,7 @@ Use `atlas_api` for ordinary access and `atlas_iam` for administration.
 Provide the separate `atlas_iam_authority` password through
 `ATLAS_IAM_AUTHORITY_PASSWORD`. Never reuse either runtime password.
 [Independent authorization](iam-control.md#independent-authorization)
-is required for writes, including policy, lifecycle and audit events. Do not grant membership between them or reuse a
+is required for IAM writer changes, including policy, lifecycle and audit events. Do not grant membership between them or reuse a
 migration, provisioning or owner account. Check existing grants and role
 memberships before rollout. GRANT statements do not remove older privileges.
 

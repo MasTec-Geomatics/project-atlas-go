@@ -55,6 +55,9 @@ func TestPolicyChanges(t *testing.T) {
 	}
 	exec(`
 CREATE ROLE policy_writer;
+CREATE ROLE policy_denials;
+GRANT USAGE ON SCHEMA audit TO policy_denials;
+GRANT EXECUTE ON FUNCTION audit.deny_policy(bigint,text,text,bigint,bigint,text,text) TO policy_denials;
 GRANT USAGE ON SCHEMA atlas_auth, audit TO policy_writer;
 GRANT SELECT ON atlas_auth.users, atlas_auth.external_identities, atlas_auth.permissions,
     atlas_auth.policy_activation, atlas_auth.effective_permissions TO policy_writer;
@@ -79,11 +82,18 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 		t.Fatal(err)
 	}
 	defer db.Close()
+	denialConfig := cfg.Copy()
+	denialConfig.ConnConfig.RuntimeParams["role"] = "policy_denials"
+	denials, err := pgxpool.NewWithConfig(ctx, denialConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer denials.Close()
 	deadline, _ := ctx.Deadline()
 	admin := identity.Subject{Issuer: "test", Subject: "user1", EmployeeID: 1, AuthenticatedAt: time.Now(), ExpiresAt: deadline}
 	change := func(actor identity.Subject, req Change, want error) Result {
 		t.Helper()
-		res, err := Apply(ctx, db, actor, req)
+		res, err := Apply(ctx, db, denials, actor, req)
 		if !errors.Is(err, want) || (want == nil && (res.RoleID < 1 || res.Version < 1 || res.OperationID == "")) ||
 			(want != nil && res != (Result{})) {
 			t.Fatalf("change %s: %+v %v, want %v", req.Action, res, err, want)
@@ -188,7 +198,7 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	for range 2 {
 		go func() {
 			<-start
-			res, err := Apply(ctx, db, admin, current)
+			res, err := Apply(ctx, db, denials, admin, current)
 			replies <- outcome{res, err}
 		}()
 	}
@@ -234,7 +244,7 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 		CREATE TRIGGER fail_receipt BEFORE INSERT ON atlas_auth.policy_receipts
 		FOR EACH ROW EXECUTE FUNCTION reject_receipt()`)
 	create.Key = "failure"
-	if _, err := Apply(ctx, db, admin, create); err == nil || strings.Contains(err.Error(), "canary") {
+	if _, err := Apply(ctx, db, denials, admin, create); err == nil || strings.Contains(err.Error(), "canary") {
 		t.Fatalf("unredacted or missing failure: %v", err)
 	}
 	assert(`SELECT NOT EXISTS(SELECT FROM atlas_auth.roles WHERE name='different') AND
@@ -266,7 +276,7 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 		blocked, stop := context.WithTimeout(ctx, 10*time.Second)
 		defer stop()
 		done := make(chan error, 1)
-		go func() { _, err := Apply(blocked, db, admin, create); done <- err }()
+		go func() { _, err := Apply(blocked, db, denials, admin, create); done <- err }()
 		for {
 			var waiting bool
 			if err := holder.QueryRow(blocked, `SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND objid=28004 AND NOT granted)`).Scan(&waiting); err != nil {

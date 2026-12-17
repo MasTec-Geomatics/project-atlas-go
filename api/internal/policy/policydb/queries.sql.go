@@ -120,6 +120,34 @@ func (q *Queries) CurrentRole(ctx context.Context, arg CurrentRoleParams) (Curre
 	return i, err
 }
 
+const denyPolicy = `-- name: DenyPolicy :exec
+SELECT audit.deny_policy($1::bigint,$2::text,$3::text,
+    $4::bigint,$5::bigint,$6::text,$7::text)
+`
+
+type DenyPolicyParams struct {
+	Actor   int64
+	Issuer  string
+	Subject string
+	RoleID  int64
+	UserID  int64
+	Action  string
+	Reason  string
+}
+
+func (q *Queries) DenyPolicy(ctx context.Context, arg DenyPolicyParams) error {
+	_, err := q.db.Exec(ctx, denyPolicy,
+		arg.Actor,
+		arg.Issuer,
+		arg.Subject,
+		arg.RoleID,
+		arg.UserID,
+		arg.Action,
+		arg.Reason,
+	)
+	return err
+}
+
 const dropPermissions = `-- name: DropPermissions :exec
 DELETE FROM atlas_auth.role_permissions WHERE role_id=$1
     AND NOT (permission=ANY(coalesce($2::text[], '{}'::text[])))
