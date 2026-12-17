@@ -49,6 +49,13 @@ owner or the separate executor is outside this single-credential guarantee.
 Isolate the affected service and rotate its secrets on compromise.
 A writer retains its documented reads and can disrupt availability.
 
+The ordinary `atlas_api` login has no direct IAM audit insert grant.
+Its denial-only routines run with restricted owner rights. The guard
+checks the session login, so these calls do not require an IAM writer
+ticket. A compromised ordinary login can misattribute or flood denial
+events. Treat them as reports of refusal, never as proof of employee
+identity, authorization or successful execution.
+
 ### Upgrade and restoration
 
 Migration 00018 switches the IAM write policy at commit. Follow

@@ -42,6 +42,15 @@ expect_denied() {
     fi
 }
 as_login atlas_api -d atlas -c 'SELECT id FROM atlas_auth.users LIMIT 0'
+# No IAM approval exists in this session. Only the constrained denial
+# routine may write on behalf of the ordinary API login.
+expect_denied atlas_api -d atlas -c "INSERT INTO audit.iam_events(actor_kind,target_type,target_id,action,outcome)
+    VALUES ('unauthenticated','role','48201','assign_role','success')"
+as_login atlas_api -d atlas -c "SELECT audit.deny_policy(0,'fixture','missing',48201,0,'assign_role','success')"
+psql -Xw -v ON_ERROR_STOP=1 -d atlas -Atc "SELECT count(*)=1 AND bool_and(
+    actor_kind='unauthenticated' AND outcome='denied' AND reason_code='policy_denied')
+    FROM audit.iam_events WHERE target_type='role' AND target_id='48201' AND action='assign_role'" | grep -x t >/dev/null
+expect_denied atlas_iam -d atlas -c "SELECT audit.deny_policy(0,'fixture','missing',48201,0,'assign_role','policy_denied')"
 for table in atlas_auth.external_identities atlas_auth.bootstrap audit.iam_events; do
     expect_denied atlas_api -d atlas -c "DELETE FROM $table WHERE false"
 done
