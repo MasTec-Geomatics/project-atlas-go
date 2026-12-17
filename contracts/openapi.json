@@ -916,6 +916,16 @@
           "status": {
             "type": "string"
           },
+          "database_suspension": {
+            "type": "string",
+            "description": "Any pending suspension takes priority. Otherwise shows the current deactivation outcome, or none when no current effect exists. not_applicable means Atlas has no managed account history for this employee.",
+            "enum": [
+              "none",
+              "pending",
+              "confirmed",
+              "not_applicable"
+            ]
+          },
           "pending_effects": {
             "type": "array",
             "items": {
@@ -929,6 +939,7 @@
           "name",
           "email",
           "status",
+          "database_suspension",
           "pending_effects"
         ],
         "additionalProperties": false
@@ -1543,6 +1554,22 @@
           },
           "terminated": {
             "type": "boolean"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "This operation is the current Atlas intent."
+          },
+          "termination_receipt": {
+            "type": "boolean",
+            "description": "Historical evidence of a successfully applied suspension, independent of observation freshness."
+          },
+          "verification": {
+            "type": "string",
+            "description": "Freshness of the last target observation."
+          },
+          "recovery": {
+            "type": "string",
+            "description": "Pending reconciliation or escalation reason, empty when no recovery is scheduled."
           }
         },
         "required": [
@@ -1556,7 +1583,11 @@
           "observed_group",
           "inherited",
           "drift",
-          "terminated"
+          "terminated",
+          "current",
+          "termination_receipt",
+          "verification",
+          "recovery"
         ],
         "additionalProperties": false,
         "description": "No version means no managed account. Desired access is independent of the last observation. Unknown or unverified access is never confirmation of revocation."

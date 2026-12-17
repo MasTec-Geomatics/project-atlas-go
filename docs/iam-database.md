@@ -85,3 +85,21 @@ and credential submissions, retain both histories and continue revocation
 coverage. Never restore login privileges by rolling back application code.
 Before release rehearse restore, client certificates, external audit
 coverage, real provider operations and QGIS access on authorized fixtures.
+
+## Reading enforcement status
+
+Use `current` to distinguish the latest intent from a superseded idempotency
+receipt. Compare `desired` and `group` with `observed` and `observed_group`.
+The operation `state` describes processing. An applied operation or historical
+`termination_receipt` alone cannot establish current access. Only rely on
+`terminated` with fresh verification for the current operation. Expired or
+unavailable verification reports unknown access. A queued re-enable requires
+a fresh inspection matching the previous applied suspension and its receipt.
+
+| Recovery status | Response |
+| --- | --- |
+| `inspect_grant`, `inspect_revoked` | Await target inspection. Revoked authority prohibits replay. |
+| `verify_suspension`, `verify_reenable` | Keep connectivity restricted and restore inspection before proceeding. |
+| `review_binding`, `generation_exhausted` | Isolate clients and escalate to the authorized database operator. |
+
+Follow the [recovery runbook](iam-control.md#independent-database-recovery).

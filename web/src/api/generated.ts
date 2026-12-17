@@ -498,6 +498,19 @@ export interface SourceImportResult {
 }
 
 /**
+ * Any pending suspension takes priority. Otherwise shows the current deactivation outcome, or none when no current effect exists. not_applicable means Atlas has no managed account history for this employee.
+ */
+export type IAMEmployeeDatabaseSuspension =
+  (typeof IAMEmployeeDatabaseSuspension)[keyof typeof IAMEmployeeDatabaseSuspension];
+
+export const IAMEmployeeDatabaseSuspension = {
+  none: "none",
+  pending: "pending",
+  confirmed: "confirmed",
+  not_applicable: "not_applicable",
+} as const;
+
+/**
  * Positive decimal string through 9223372036854775807. Preserve as text.
  * @pattern ^[1-9][0-9]{0,18}$
  */
@@ -509,6 +522,8 @@ export interface IAMEmployee {
   name: string;
   email: string;
   status: string;
+  /** Any pending suspension takes priority. Otherwise shows the current deactivation outcome, or none when no current effect exists. not_applicable means Atlas has no managed account history for this employee. */
+  database_suspension: IAMEmployeeDatabaseSuspension;
   pending_effects: string[];
 }
 
@@ -677,6 +692,14 @@ export interface IAMDatabaseStatus {
   inherited: string[];
   drift: boolean;
   terminated: boolean;
+  /** This operation is the current Atlas intent. */
+  current: boolean;
+  /** Historical evidence of a successfully applied suspension, independent of observation freshness. */
+  termination_receipt: boolean;
+  /** Freshness of the last target observation. */
+  verification: string;
+  /** Pending reconciliation or escalation reason, empty when no recovery is scheduled. */
+  recovery: string;
 }
 
 export type IAMDatabaseChangeAction =

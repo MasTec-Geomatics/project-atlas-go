@@ -10,7 +10,7 @@ import (
 )
 
 func databaseResponse(w http.ResponseWriter, v dbaccess.Status, err error) {
-	result := IAMDatabaseStatus{UserId: strconv.FormatInt(v.UserID, 10), OperationId: v.OperationID, Login: v.Login, Desired: v.Desired, Group: v.Group, State: v.State, Observed: v.Observed, ObservedGroup: v.ObservedGroup, Inherited: v.Inherited, Drift: v.Drift, Terminated: v.Terminated}
+	result := IAMDatabaseStatus{Current: v.Current, TerminationReceipt: v.TerminationReceipt, Verification: v.Verification, Recovery: v.Recovery, UserId: strconv.FormatInt(v.UserID, 10), OperationId: v.OperationID, Login: v.Login, Desired: v.Desired, Group: v.Group, State: v.State, Observed: v.Observed, ObservedGroup: v.ObservedGroup, Inherited: v.Inherited, Drift: v.Drift, Terminated: v.Terminated}
 	if v.Version > 0 {
 		result.Version = strconv.FormatInt(v.Version, 10)
 	}
