@@ -8,6 +8,7 @@ type Request struct {
 	Verifier                   string // transient SCRAM only, never log or persist
 }
 type Observation struct {
+	OperationID, Stage         string
 	Login, Group               string
 	Inherited                  []string
 	Enabled, Drift, Terminated bool

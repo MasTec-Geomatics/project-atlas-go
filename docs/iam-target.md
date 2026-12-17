@@ -73,6 +73,35 @@ still be disabled. Investigate and remove unexpected grants independently
 before explicit re-enablement. Never retry a verifier after uncertain setup
 or rotation. Reconcile actual access, reset and require fresh authentication.
 
+### Connections racing NOLOGIN
+
+The first drain runs in a separate read-committed transaction. The receipt
+records the issuing top-level transaction ID, so releasing a savepoint
+cannot authorize signaling before commit. Never use the receipt timestamp
+as the admission cutoff. A client can pass the LOGIN check between receipt
+creation and commit.
+
+In [PostgreSQL 18 startup](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/utils/init/postinit.c),
+the startup transaction spans the LOGIN check and publication of the
+session user. The first drain saves the [virtual transaction IDs](https://www.postgresql.org/docs/18/view-pg-locks.html)
+held after commit. This conservative boundary includes some newer
+connections. Each scan samples the remaining locks before refreshing
+activity. An unpublished backend still holding one of those transactions
+keeps the receipt pending. Later arrivals cannot extend that set on retry.
+An unrelated transaction without a published user can therefore delay
+completion until it publishes or exits. Never terminate an unidentified
+backend.
+
+Each call makes at most 16 scans, pausing 25 ms on unresolved identities.
+It [waits up to 250 ms for exit](https://www.postgresql.org/docs/18/functions-admin.html#FUNCTIONS-ADMIN-SIGNAL)
+per verified target PID and scans again. A timeout or exhausted retry
+budget leaves the receipt pending. Redeliver the same operation to continue.
+Only a fresh scan with no matching sessions or unresolved startup
+transactions from the boundary permits completion. Inspection, re-enable
+and setup independently check current sessions and unresolved startups
+to catch access restored outside Atlas. Recheck startup ordering and rerun
+the blocked-connection regression before changing PostgreSQL major versions.
+
 ## Audit evidence
 
 The protected append-only `atlas_iam.events` table records managed catalog

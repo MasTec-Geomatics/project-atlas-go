@@ -133,7 +133,7 @@ func TestDatabaseTarget(t *testing.T) {
 		}
 	}
 	for _, role := range []string{"api", "etl", "atlas_iam_executor"} {
-		for _, statement := range []string{"CREATE ROLE forbidden", "GRANT reference_reader TO api", "SET ROLE atlas_role_owner", "SET ROLE atlas_signal_owner", "SELECT * FROM layers.source", "UPDATE atlas_iam.accounts SET generation=0"} {
+		for _, statement := range []string{"CREATE ROLE forbidden", "GRANT reference_reader TO api", "SET ROLE atlas_role_owner", "SET ROLE atlas_signal_owner", "SELECT * FROM layers.source", "UPDATE atlas_iam.accounts SET generation=0", "UPDATE atlas_iam.receipts SET drain_wait='{}'"} {
 			deny(role, statement)
 		}
 		if role != "atlas_iam_executor" {
@@ -337,6 +337,92 @@ func TestDatabaseTarget(t *testing.T) {
 	}
 	apply(credential)
 	reject(reset)
+	sql("CREATE DATABASE pending")
+	sql("CREATE DATABASE later")
+	// Exercise the startup barrier across databases and independent calls.
+	func() {
+		apply(request(5, 1, "create", reader))
+		enable := request(5, 2, "setup", reader)
+		enable.Verifier = setup.Verifier
+		apply(enable)
+		cfg5 := login.Copy()
+		cfg5.User = "atlas_qgis_5"
+		suspend := request(5, 3, "disable", "")
+		tx, err := executor.Begin(ctx)
+		check(t, err)
+		defer func() { _ = tx.Rollback(ctx) }()
+		savepoint, err := tx.Begin(ctx)
+		check(t, err)
+		state, err := dbtargetdb.New(savepoint).ApplyChange(ctx, dbtargetdb.ApplyChangeParams{Employee: 5, Operation: suspend.OperationID, Generation: 3, Action: "disable"})
+		check(t, err)
+		check(t, savepoint.Commit(ctx))
+		if state != "drain" {
+			t.Fatal(state)
+		}
+		op := dbtargetdb.DrainParams{Employee: 5, Operation: suspend.OperationID}
+		ok, err := dbtargetdb.New(tx).Drain(ctx, op)
+		check(t, err)
+		if ok {
+			t.Fatal("drain ran before suspension commit")
+		}
+		// The backend starts after the receipt timestamp but before NOLOGIN commits.
+		publish, closeEarly := holdStartup(t, ctx, admin, cfg5, "pending")
+		defer closeEarly()
+		check(t, tx.Commit(ctx))
+		q := dbtargetdb.New(executor)
+		assertPending := func() {
+			t.Helper()
+			ok, err := q.Drain(ctx, op)
+			check(t, err)
+			var stage string
+			check(t, admin.QueryRow(ctx, "SELECT stage FROM atlas_iam.receipts WHERE operation=$1", suspend.OperationID).Scan(&stage))
+			if ok || stage != "drain" {
+				t.Fatalf("unpublished session escaped drain, receipt %s", stage)
+			}
+			if apply(request(5, 0, "inspect", "")).Terminated {
+				t.Fatal("unverified termination")
+			}
+		}
+		assertPending()
+		// A later, unrelated startup cannot grow the pending set indefinitely.
+		publishOther, closeOther := holdStartup(t, ctx, admin, login, "later")
+		defer closeOther()
+		assertPending()
+		client := publish()
+		check(t, client.Ping(ctx))
+		ok, err = q.Drain(ctx, op)
+		check(t, err)
+		if !ok || client.Ping(ctx) == nil {
+			t.Fatal("drain did not verify target exit")
+		}
+		check(t, publishOther().Ping(ctx))
+		if v := apply(suspend); !v.Terminated || v.Enabled {
+			t.Fatal(v)
+		}
+		// Simulate an administrator briefly restoring access outside Atlas.
+		sql(`DO $$ BEGIN
+            EXECUTE format('ALTER ROLE atlas_qgis_5 LOGIN PASSWORD %L',
+                (SELECT rolpassword FROM pg_authid WHERE rolname='atlas_qgis_4'));
+        END $$`)
+		restore, closeRestored := holdStartup(t, ctx, admin, cfg5, "pending")
+		defer closeRestored()
+		sql("ALTER ROLE atlas_qgis_5 NOLOGIN PASSWORD NULL")
+		if apply(request(5, 0, "inspect", "")).Terminated {
+			t.Fatal("unpublished restored session hidden")
+		}
+		reject(request(5, 4, "reenable", reader))
+		restored := restore()
+		check(t, restored.Ping(ctx))
+		if apply(request(5, 0, "inspect", "")).Terminated {
+			t.Fatal("restored session hidden")
+		}
+		reject(request(5, 4, "reenable", reader))
+		apply(request(5, 4, "disable", ""))
+		if restored.Ping(ctx) == nil {
+			t.Fatal("restored session survived")
+		}
+		apply(request(5, 5, "reenable", reader))
+	}()
 	deny("atlas_iam_executor", "DELETE FROM atlas_iam.events")
 	deny("atlas_role_owner", "UPDATE atlas_iam.events SET generation=1")
 	deny("atlas_signal_owner", "DELETE FROM atlas_iam.events")
@@ -382,4 +468,63 @@ func TestDatabaseTarget(t *testing.T) {
 	if !strings.Contains(string(output), "invalid input syntax for type uuid") || !strings.Contains(string(output), "apply_change") || strings.Contains(string(output), canary) || strings.Contains(string(output), setup.Verifier) {
 		t.Fatal("missing statement evidence or credential leaked")
 	}
+}
+
+// Hold the database's object lock through a reversible rename. PostgreSQL
+// takes the conflicting RowExclusiveLock after checking LOGIN and before it
+// publishes usesysid. Observe the actual blocked backend instead of sleeping.
+func holdStartup(t *testing.T, ctx context.Context, admin *pgxpool.Pool, cfg *pgx.ConnConfig, database string) (release func() *pgx.Conn, cleanup func()) {
+	t.Helper()
+	gate, err := admin.Begin(ctx)
+	check(t, err)
+	_, err = gate.Exec(ctx, "ALTER DATABASE "+pgx.Identifier{database}.Sanitize()+" RENAME TO "+pgx.Identifier{database + "_held"}.Sanitize())
+	if err != nil {
+		_ = gate.Rollback(ctx)
+		t.Fatal(err)
+	}
+	c := cfg.Copy()
+	c.Database = database
+	wait, stop := context.WithTimeout(ctx, 20*time.Second)
+	done := make(chan struct{})
+	var conn *pgx.Conn
+	var connectErr error
+	go func() { defer close(done); conn, connectErr = pgx.ConnectConfig(wait, c) }()
+	cleanup = func() {
+		stop()
+		_ = gate.Rollback(ctx)
+		<-done
+		if conn != nil {
+			_ = conn.Close(ctx)
+		}
+	}
+	defer func() {
+		if release == nil {
+			cleanup()
+		}
+	}()
+	for {
+		var paused bool
+		_, err = gate.Exec(wait, "SELECT pg_stat_clear_snapshot()")
+		check(t, err)
+		check(t, gate.QueryRow(wait, `SELECT EXISTS (SELECT FROM pg_stat_activity a
+ JOIN pg_locks l USING(pid) WHERE pg_backend_pid()=ANY(pg_blocking_pids(a.pid))
+ AND a.usesysid IS NULL AND l.locktype='virtualxid' AND l.granted)`).Scan(&paused))
+		if paused {
+			break
+		}
+		select {
+		case <-done:
+			t.Fatalf("startup passed lock: %v", connectErr)
+		case <-wait.Done():
+			t.Fatal(wait.Err())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	return func() *pgx.Conn {
+		t.Helper()
+		check(t, gate.Rollback(ctx))
+		<-done
+		check(t, connectErr)
+		return conn
+	}, cleanup
 }

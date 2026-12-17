@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS atlas_iam.receipts (
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     UNIQUE (employee,generation)
 );
+-- Top-level transaction identity also fences changes made in a savepoint.
+ALTER TABLE atlas_iam.receipts
+    ADD COLUMN IF NOT EXISTS issued_in xid8 NOT NULL DEFAULT pg_current_xact_id(),
+    ADD COLUMN IF NOT EXISTS drain_wait text[];
 -- A detection records the observer, not a purported out-of-band actor.
 CREATE TABLE IF NOT EXISTS atlas_iam.events (
     observed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -71,7 +75,7 @@ GRANT SELECT ON atlas_iam.binding TO atlas_role_owner;
 GRANT INSERT ON atlas_iam.events TO atlas_role_owner;
 GRANT INSERT,UPDATE ON atlas_iam.accounts TO atlas_role_owner;
 GRANT INSERT ON atlas_iam.receipts TO atlas_role_owner;
-GRANT UPDATE(stage) ON atlas_iam.receipts TO atlas_signal_owner;
+GRANT UPDATE(stage,drain_wait) ON atlas_iam.receipts TO atlas_signal_owner;
 
 -- Called by both routine owners, including before session signaling.
 CREATE OR REPLACE FUNCTION atlas_iam.trusted() RETURNS boolean
@@ -125,6 +129,8 @@ DECLARE
     a atlas_iam.accounts;
     b atlas_iam.binding;
     r pg_roles;
+    receipt atlas_iam.receipts;
+    active integer[];
     actual text := '';
     inherited text[] := '{}';
     drift boolean;
@@ -133,13 +139,16 @@ BEGIN
     PERFORM pg_advisory_xact_lock(person);
     SELECT * INTO a FROM atlas_iam.accounts WHERE employee=person;
     SELECT * INTO r FROM pg_roles WHERE rolname=login_name;
-    IF NOT atlas_iam.trusted() OR r.oid IS DISTINCT FROM a.role_id THEN
+    SELECT * INTO receipt FROM atlas_iam.receipts WHERE employee=person AND generation=a.generation;
+    IF NOT atlas_iam.trusted() OR r.oid IS DISTINCT FROM a.role_id
+        OR (a.employee IS NOT NULL AND receipt.operation IS NULL) THEN
         INSERT INTO atlas_iam.events(employee,generation,origin,action)
             VALUES(person,a.generation,'observed','binding');
         RETURN jsonb_build_object('Drift',true);
     END IF;
     IF r.oid IS NULL THEN
-        RETURN jsonb_build_object('Generation',coalesce(a.generation,0),'Terminated',true);
+        RETURN jsonb_build_object('Generation',coalesce(a.generation,0),'Terminated',true,
+            'OperationID',receipt.operation,'Stage',receipt.stage);
     END IF;
     SELECT * INTO STRICT b FROM atlas_iam.binding;
     IF EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid AND roleid=b.maintainer) THEN
@@ -170,9 +179,17 @@ BEGIN
         INSERT INTO atlas_iam.events(employee,generation,origin,action,expected_group,observed_group,expected_login,observed_login)
             VALUES(person,a.generation,'observed','privileges',a.member_of,actual,a.enabled,r.rolcanlogin);
     END IF;
+    -- Sample startup transactions before refreshing activity. A session
+    -- finishing startup between samples will have published its identity.
+    IF NOT r.rolcanlogin AND receipt.stage='applied' THEN
+        active:=ARRAY(SELECT pid FROM pg_locks WHERE locktype='virtualxid' AND granted);
+        PERFORM pg_stat_clear_snapshot();
+    END IF;
     RETURN jsonb_build_object('Login',login_name,'Group',actual,'Inherited',inherited,
+        'OperationID',receipt.operation,'Stage',receipt.stage,
         'Generation',a.generation,'Enabled',r.rolcanlogin,'Drift',drift,
-        'Terminated',NOT r.rolcanlogin AND NOT EXISTS (SELECT FROM pg_stat_activity WHERE usesysid=r.oid));
+        'Terminated',active IS NOT NULL AND NOT EXISTS (SELECT FROM pg_stat_activity
+            WHERE usesysid=r.oid OR (usesysid IS NULL AND pid=ANY(active))));
 END $$;
 
 CREATE OR REPLACE FUNCTION atlas_iam.apply_change(
@@ -210,6 +227,8 @@ BEGIN
         SELECT FROM atlas_iam.receipts WHERE employee=person AND generation=a.generation AND stage='drain'))
     THEN RETURN 'stale'; END IF;
 
+    IF command IN ('reenable','setup') AND (snapshot->>'Terminated')::boolean IS NOT TRUE
+    THEN RETURN 'invalid'; END IF;
     IF command='create' AND a.generation IS NOT NULL THEN RETURN 'invalid'; END IF;
     IF command='create' OR (command='reenable' AND a.role_id IS NULL AND a.generation IS NOT NULL) THEN
         EXECUTE format('CREATE ROLE %I NOLOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL',login_name);
@@ -273,31 +292,44 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE
     target oid;
     backend integer;
-    empty_passes integer := 0;
+    waiting text[];
+    unresolved boolean;
+    active integer[];
 BEGIN
     -- Session signals cannot be rolled back. Recheck the current receipt
     -- after acquiring the account lock, never a transaction-old snapshot.
     IF current_setting('transaction_isolation')<>'read committed' THEN RETURN false; END IF;
     PERFORM pg_advisory_xact_lock(person);
-    SELECT a.role_id INTO target FROM atlas_iam.accounts a
+    SELECT a.role_id,x.drain_wait INTO target,waiting FROM atlas_iam.accounts a
         JOIN atlas_iam.receipts x USING(employee,generation)
         JOIN pg_roles r ON r.oid=a.role_id
         WHERE a.employee=person AND x.operation=op AND x.stage='drain'
-            AND x.xmin<>pg_current_xact_id()::xid
+            AND x.issued_in<>pg_current_xact_id()
             AND NOT a.enabled AND NOT r.rolcanlogin AND r.rolname='atlas_qgis_'||person;
     IF NOT FOUND OR NOT atlas_iam.trusted() THEN RETURN false; END IF;
-    FOR attempt IN 1..10 LOOP
+    -- PostgreSQL 18 starts a transaction before checking LOGIN and only
+    -- releases its virtualxid after publishing usesysid. Freeze the first
+    -- post-commit set across retries so newer connections cannot extend it.
+    IF waiting IS NULL THEN
+        waiting:=ARRAY(SELECT virtualxid FROM pg_locks WHERE locktype='virtualxid' AND granted);
+        UPDATE atlas_iam.receipts SET drain_wait=waiting WHERE operation=op;
+    END IF;
+    FOR attempt IN 1..16 LOOP
+        active:=ARRAY(SELECT pid FROM pg_locks
+            WHERE locktype='virtualxid' AND granted AND virtualxid=ANY(waiting));
         PERFORM pg_stat_clear_snapshot();
-        FOR backend IN SELECT pid FROM pg_stat_activity WHERE usesysid=target LOOP
-            empty_passes:=0;
-            PERFORM pg_terminate_backend(backend,1000);
-        END LOOP;
-        IF NOT FOUND THEN empty_passes:=empty_passes+1; END IF;
-        IF empty_passes>=2 THEN
-            UPDATE atlas_iam.receipts SET stage='applied' WHERE operation=op;
+        SELECT min(pid) FILTER (WHERE usesysid=target),
+            bool_or(usesysid IS NULL AND pid=ANY(active))
+        INTO backend,unresolved FROM pg_stat_activity;
+        IF backend IS NOT NULL THEN
+            -- A positive timeout waits for actual exit. Always rescan.
+            IF NOT pg_terminate_backend(backend,250) THEN RETURN false; END IF;
+        ELSIF unresolved THEN
+            PERFORM pg_sleep(0.025);
+        ELSE
+            UPDATE atlas_iam.receipts SET stage='applied',drain_wait=NULL WHERE operation=op;
             RETURN true;
         END IF;
-        PERFORM pg_sleep(0.05);
     END LOOP;
     RETURN false;
 END $$;
