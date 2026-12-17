@@ -30,7 +30,7 @@ GRANT USAGE ON SEQUENCE atlas_iam_jobs.river_job_id_seq, atlas_iam_jobs.river_no
 -- Pinned catalog reads, stage and execution bookkeeping, scheduled checks.
 GRANT USAGE ON SCHEMA atlas_etl TO atlas_etl_worker;
 GRANT SELECT ON atlas_etl.datasets, atlas_etl.providers, atlas_etl.sources,
-    atlas_etl.source_revisions, atlas_etl.execution_sources TO atlas_etl_worker;
+    atlas_etl.source_revisions, atlas_etl.execution_sources, atlas_etl.stage_artifacts TO atlas_etl_worker;
 GRANT SELECT, UPDATE ON atlas_etl.executions TO atlas_etl_worker;
 GRANT SELECT, INSERT ON atlas_etl.artifacts, atlas_etl.publications, atlas_etl.publication_relations,
     atlas_etl.source_check_targets, atlas_etl.source_check_probes, atlas_etl.source_observations TO atlas_etl_worker;
@@ -56,8 +56,11 @@ BEGIN
     END LOOP;
     IF has_database_privilege('atlas_etl_worker', 'atlas', 'CONNECT')
         OR has_database_privilege('atlas_iam_executor', 'atlas', 'CONNECT')
-        OR has_schema_privilege('atlas_iam_worker', 'atlas_jobs', 'USAGE,CREATE')
-        OR has_schema_privilege('atlas_iam_worker', 'atlas_etl', 'USAGE,CREATE')
+        OR EXISTS (
+            SELECT FROM pg_roles WHERE rolname IN ('atlas_iam_worker','atlas_iam_executor')
+            AND (has_schema_privilege(oid, 'atlas_jobs', 'USAGE,CREATE')
+                OR has_schema_privilege(oid, 'atlas_etl', 'USAGE,CREATE'))
+        )
         OR EXISTS (
             SELECT FROM pg_roles WHERE rolname IN ('atlas_etl_worker','atlas_api','atlas_iam','atlas_iam_executor')
             AND has_schema_privilege(oid, 'atlas_iam_jobs', 'USAGE,CREATE')

@@ -63,10 +63,15 @@ as_login atlas_iam_worker -d reference -c "BEGIN;
     ROLLBACK"
 expect_denied atlas_iam_worker -d reference -c 'SELECT * FROM atlas_jobs.river_job'
 expect_denied atlas_iam_executor -d reference -c 'SELECT * FROM atlas_iam_jobs.river_job'
+for login in atlas_iam_worker atlas_iam_executor; do
+    expect_denied "$login" -d reference -c 'SELECT * FROM atlas_etl.staged_features'
+    expect_denied "$login" -d reference -c 'SELECT * FROM atlas_iam.accounts'
+done
 
 # Verify future publication grants without widening an existing projection.
 as_login atlas_etl_worker -d reference -c '
     SELECT id FROM atlas_etl.datasets LIMIT 0;
+    SELECT artifact_digest, stage_run_id FROM atlas_etl.stage_artifacts LIMIT 0;
     UPDATE atlas_etl.executions SET status=status WHERE false;
     CREATE TEMP TABLE stage(id int);
     CREATE TABLE hydro.fixture(id int, restricted text);
@@ -77,6 +82,15 @@ psql -Xw -v ON_ERROR_STOP=1 -d reference -Atc "SELECT has_table_privilege('refer
     AND NOT has_table_privilege('reference_reader','hydro.fixture','SELECT')
     AND has_table_privilege('reference_maintainer','hydro.fixture','UPDATE')
     AND NOT has_schema_privilege('reference_reader','atlas_etl','USAGE')" | grep -x t >/dev/null
+
+# Reject a reused runtime role that can already reach another worker's data.
+psql -Xw -v ON_ERROR_STOP=1 -d reference -c 'GRANT USAGE ON SCHEMA atlas_etl TO atlas_iam_executor'
+if result=$(sh /setup/api-logins.sh 2>&1); then
+    echo "Accepted an executor with private ETL access" >&2
+    exit 1
+fi
+grep -q 'unexpected cross-database or worker privileges' <<<"$result"
+psql -Xw -v ON_ERROR_STOP=1 -d reference -c 'REVOKE USAGE ON SCHEMA atlas_etl FROM atlas_iam_executor'
 
 # A prior column grant would survive GRANT-only setup. Refuse that login.
 psql -Xw -v ON_ERROR_STOP=1 -d atlas -c 'GRANT UPDATE(email) ON atlas_auth.users TO atlas_api'
