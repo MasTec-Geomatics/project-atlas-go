@@ -3,6 +3,7 @@ package lifecycle
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -490,6 +491,79 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 		ON u.id=r.user_id AND u.deactivation_id=r.operation_id
 		WHERE u.id=4 AND r.state='pending' AND r.operation_id<>$1::text::uuid)`, deactivation.OperationID)
 
+	// IAM-6-R06. Run as the worker against the original, superseded address.
+	grants, err := os.ReadFile("../../../deploy/local/iam-provider.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec("CREATE ROLE atlas_iam_worker")
+	exec(string(grants))
+	cfg = cfg.Copy()
+	cfg.ConnConfig.RuntimeParams["role"] = "atlas_iam_worker"
+	worker, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer worker.Close()
+	recovery := &recoveryProvider{providerFixture: &providerFixture{revokeErr: context.DeadlineExceeded}}
+	scan := func() {
+		t.Helper()
+		if err := Reconcile(ctx, worker, recovery); err != nil {
+			t.Fatal(err)
+		}
+	}
+	advance := func() { exec("UPDATE atlas_auth.provider_retries SET due_at=now() WHERE due_at IS NOT NULL") }
+	advance()
+	// An interrupted worker's claim must exclude duplicate processing and
+	// become eligible again after rollback. Other due work can proceed.
+	claim, err := worker.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = claim.Rollback(ctx) }()
+	job, err := lifecycledb.New(claim).NextProviderRetry(ctx)
+	if err != nil || job.UserID != 4 || job.EnrollmentID != "" {
+		t.Fatalf("session revocation not prioritized: %v", err)
+	}
+	scan()
+	if recovery.revoked.Load() != 0 || len(recovery.cancelled) != 1 {
+		t.Fatal("claim did not isolate one target")
+	}
+	if err := claim.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	scan()
+	scan()
+	if recovery.revoked.Load() != 1 || len(recovery.cancelled) != 1 || recovery.cancelled[0].ID != expired.EnrollmentID || recovery.cancelled[0].Email != create.Email {
+		t.Fatal("stale, premature or misdirected provider retry")
+	}
+	assert("SELECT count(*)=1 FROM audit.iam_events WHERE correlation_id=$1::text::uuid AND action='invitation_revocation' AND outcome='ambiguous'", expired.OperationID)
+	assert("SELECT count(*)=1 FROM audit.iam_events WHERE target_id='4' AND action='provider_revocation' AND outcome='pending'")
+	exec("UPDATE atlas_auth.users SET email='new@example.org' WHERE id=4")
+	recovery.revokeErr = nil
+	advance()
+	scan()
+	advance()
+	scan()
+	if recovery.revoked.Load() != 2 || len(recovery.cancelled) != 2 || recovery.sends.Load() != 0 || change(a, invite, nil) != expired {
+		t.Fatal("lost retry, replayed delivery or revived challenge")
+	}
+	assert("SELECT count(*)=1 FROM audit.iam_events WHERE correlation_id=$1::text::uuid AND action='invitation_revocation' AND outcome='success'", expired.OperationID)
+	assert("SELECT state='confirmed' FROM atlas_auth.provider_revocations WHERE operation_id=(SELECT deactivation_id FROM atlas_auth.users WHERE id=4)")
+	assert("SELECT NOT EXISTS(SELECT FROM atlas_auth.provider_retries WHERE recipient IS NOT NULL)")
+	exec("UPDATE atlas_auth.users SET status='active' WHERE id=4")
+	exec("UPDATE atlas_auth.users SET status='inactive' WHERE id=4")
+	recovery.revokeErr = context.DeadlineExceeded
+	for range 7 {
+		advance()
+		scan()
+	}
+	if recovery.revoked.Load() != 7 {
+		t.Fatal("unbounded or incomplete retry")
+	}
+	assert("SELECT state='pending' FROM atlas_auth.provider_revocations WHERE operation_id=(SELECT deactivation_id FROM atlas_auth.users WHERE id=4)")
+	assert("SELECT count(*)=1 FROM audit.iam_events WHERE target_id='4' AND action='provider_revocation' AND outcome='failed'")
+
 	// Retire the admitted binding while a writer waits on the policy lock.
 	// Another active link keeps the actor's full_admin check true.
 	exec("INSERT INTO atlas_auth.external_identities(user_id,issuer,subject) VALUES (1,'fixture','alternate')")
@@ -527,4 +601,14 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	change(proof(1, "user1"), create, ErrDenied)
 	assert("SELECT NOT EXISTS(SELECT FROM atlas_auth.users WHERE name='blocked')")
 	change(proof(1, "alternate"), create, nil)
+}
+
+type recoveryProvider struct {
+	*providerFixture
+	cancelled []Invitation
+}
+
+func (p *recoveryProvider) RevokeInvitation(_ context.Context, inv Invitation) error {
+	p.cancelled = append(p.cancelled, inv)
+	return p.revokeErr
 }

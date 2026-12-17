@@ -230,6 +230,22 @@ func (q *Queries) Employee(ctx context.Context, id int64) (EmployeeRow, error) {
 	return i, err
 }
 
+const finishProviderRetry = `-- name: FinishProviderRetry :exec
+UPDATE atlas_auth.provider_retries SET confirmed=$1
+WHERE operation_id=$3::text::uuid AND user_id=$2
+`
+
+type FinishProviderRetryParams struct {
+	Confirmed bool
+	UserID    int64
+	Operation string
+}
+
+func (q *Queries) FinishProviderRetry(ctx context.Context, arg FinishProviderRetryParams) error {
+	_, err := q.db.Exec(ctx, finishProviderRetry, arg.Confirmed, arg.UserID, arg.Operation)
+	return err
+}
+
 const invitation = `-- name: Invitation :one
 SELECT e.issuer,e.subject,u.email,e.expires_at
 FROM atlas_auth.enrollments e JOIN atlas_auth.users u ON e.user_id=u.id
@@ -293,6 +309,43 @@ SELECT pg_advisory_xact_lock(28004)
 func (q *Queries) LockPolicy(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockPolicy)
 	return err
+}
+
+const nextProviderRetry = `-- name: NextProviderRetry :one
+SELECT r.operation_id::text AS operation_id,r.user_id,r.link_ids,
+    coalesce(r.enrollment_id::text,'')::text AS enrollment_id,
+    coalesce(r.issuer,'')::text AS issuer,coalesce(r.recipient,'')::text AS recipient
+FROM atlas_auth.provider_retries r
+WHERE r.due_at<=now() AND (r.enrollment_id IS NOT NULL OR EXISTS(
+    SELECT FROM atlas_auth.users u JOIN atlas_auth.provider_revocations v
+        ON v.user_id=u.id AND v.operation_id=u.deactivation_id
+    WHERE u.id=r.user_id AND u.status='inactive' AND v.operation_id=r.operation_id AND v.state='pending'
+))
+ORDER BY r.enrollment_id IS NOT NULL,r.due_at
+LIMIT 1 FOR UPDATE OF r SKIP LOCKED
+`
+
+type NextProviderRetryRow struct {
+	OperationID  string
+	UserID       int64
+	LinkIds      []int64
+	EnrollmentID string
+	Issuer       string
+	Recipient    string
+}
+
+func (q *Queries) NextProviderRetry(ctx context.Context) (NextProviderRetryRow, error) {
+	row := q.db.QueryRow(ctx, nextProviderRetry)
+	var i NextProviderRetryRow
+	err := row.Scan(
+		&i.OperationID,
+		&i.UserID,
+		&i.LinkIds,
+		&i.EnrollmentID,
+		&i.Issuer,
+		&i.Recipient,
+	)
+	return i, err
 }
 
 const openEnrollment = `-- name: OpenEnrollment :one
@@ -478,6 +531,41 @@ func (q *Queries) RetireLink(ctx context.Context, arg RetireLinkParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const revocationAccounts = `-- name: RevocationAccounts :many
+SELECT issuer,subject FROM atlas_auth.external_identities
+WHERE user_id=$1 AND id=ANY($2::bigint[])
+`
+
+type RevocationAccountsParams struct {
+	UserID int64
+	Links  []int64
+}
+
+type RevocationAccountsRow struct {
+	Issuer  string
+	Subject string
+}
+
+func (q *Queries) RevocationAccounts(ctx context.Context, arg RevocationAccountsParams) ([]RevocationAccountsRow, error) {
+	rows, err := q.db.Query(ctx, revocationAccounts, arg.UserID, arg.Links)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RevocationAccountsRow
+	for rows.Next() {
+		var i RevocationAccountsRow
+		if err := rows.Scan(&i.Issuer, &i.Subject); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const revocationResult = `-- name: RevocationResult :exec

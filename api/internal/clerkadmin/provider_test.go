@@ -157,3 +157,58 @@ func TestInvitationRejectsRedirectEvidence(t *testing.T) {
 		t.Errorf("redirect proved invitation: %v %v", ok, err)
 	}
 }
+
+func TestRevokeInvitation(t *testing.T) {
+	const item = `{"id":"inv_123","status":"pending","email_address":"before@example.org","public_metadata":{"atlas_enrollment":"old"}}`
+	const revoked = `{"id":"inv_123","status":"revoked","revoked":true,"email_address":"before@example.org","public_metadata":{"atlas_enrollment":"old"}}`
+	for _, tc := range []struct {
+		name, data, response string
+		total                int
+		post, ok             bool
+	}{
+		{"pending", item, revoked, 1, true, true},
+		{"already revoked", revoked, "", 1, false, true},
+		{"optional revoked flag", strings.Replace(revoked, `"revoked":true,`, "", 1), "", 1, false, true},
+		{"expired", strings.Replace(item, "pending", "expired", 1), "", 1, false, true},
+		{"timeout", item, "", 1, true, false},
+		{"wrong confirmation", item, strings.Replace(revoked, "inv_123", "inv_456", 1), 1, true, false},
+		{"accepted", strings.Replace(item, "pending", "accepted", 1), "", 1, false, false},
+		{"absent", "", "", 0, false, false},
+		{"partial", item, "", 2, false, false},
+		{"duplicate", item + "," + item, "", 2, false, false},
+		{"unrelated", strings.Replace(item, "old", "new", 1), "", 1, false, false},
+		{"wrong recipient", strings.Replace(item, "before", "after", 1), "", 1, false, false},
+		{"malformed id", strings.Replace(item, "inv_123", "../", 1), "", 1, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			posted := false
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.Method + " " + r.URL.Path {
+				case "GET /invitations":
+					if r.URL.Query().Get("query") != "before@example.org" {
+						t.Error("missing original recipient")
+					}
+					_, _ = fmt.Fprintf(w, `{"data":[%s],"total_count":%d}`, tc.data, tc.total)
+				case "POST /invitations/inv_123/revoke":
+					posted = true
+					if tc.response == "" {
+						w.WriteHeader(http.StatusGatewayTimeout)
+						_, _ = fmt.Fprint(w, `{"errors":[{"message":"canary"}]}`)
+						return
+					}
+					_, _ = fmt.Fprint(w, tc.response)
+				default:
+					t.Error("unexpected request")
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			p := newProvider("issuer", &clerk.ClientConfig{BackendConfig: clerk.BackendConfig{URL: &server.URL, Key: clerk.String("fixture"), HTTPClient: server.Client()}})
+			err := p.RevokeInvitation(t.Context(), lifecycle.Invitation{ID: "old", Issuer: "issuer", Email: "before@example.org"})
+			if (err == nil) != tc.ok || posted != tc.post || (err != nil && err != errUnavailable) {
+				t.Fatalf("posted %v, error %v", posted, err)
+			}
+		})
+	}
+}

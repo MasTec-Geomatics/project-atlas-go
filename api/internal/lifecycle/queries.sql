@@ -140,3 +140,24 @@ SELECT binding.actor,
 FROM (SELECT (SELECT i.user_id FROM atlas_auth.external_identities i
     WHERE i.user_id=sqlc.arg(actor)::bigint AND i.issuer=sqlc.arg(issuer)::text
     AND i.subject=sqlc.arg(subject)::text) AS actor) AS binding;
+
+-- name: NextProviderRetry :one
+SELECT r.operation_id::text AS operation_id,r.user_id,r.link_ids,
+    coalesce(r.enrollment_id::text,'')::text AS enrollment_id,
+    coalesce(r.issuer,'')::text AS issuer,coalesce(r.recipient,'')::text AS recipient
+FROM atlas_auth.provider_retries r
+WHERE r.due_at<=now() AND (r.enrollment_id IS NOT NULL OR EXISTS(
+    SELECT FROM atlas_auth.users u JOIN atlas_auth.provider_revocations v
+        ON v.user_id=u.id AND v.operation_id=u.deactivation_id
+    WHERE u.id=r.user_id AND u.status='inactive' AND v.operation_id=r.operation_id AND v.state='pending'
+))
+ORDER BY r.enrollment_id IS NOT NULL,r.due_at
+LIMIT 1 FOR UPDATE OF r SKIP LOCKED;
+
+-- name: RevocationAccounts :many
+SELECT issuer,subject FROM atlas_auth.external_identities
+WHERE user_id=$1 AND id=ANY(sqlc.arg(links)::bigint[]);
+
+-- name: FinishProviderRetry :exec
+UPDATE atlas_auth.provider_retries SET confirmed=$1
+WHERE operation_id=sqlc.arg(operation)::text::uuid AND user_id=$2;

@@ -111,12 +111,7 @@ func (op *operation) revoke(ctx context.Context, db *pgxpool.Pool, p Provider, r
 	defer stop()
 	err := pgx.BeginTxFunc(cleanup, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		q := lifecycledb.New(tx)
-		acquired, err := q.TryRevocationLock(bounded, r.UserID)
-		if err != nil || !acquired {
-			return err
-		}
-		// Contact edits advance the employee version without ending deactivation.
-		current, err := q.CurrentRevocation(bounded, lifecycledb.CurrentRevocationParams{Employee: r.UserID, Operation: r.OperationID})
+		current, err := lockRevocation(bounded, q, r.UserID, r.OperationID)
 		if err != nil || !current {
 			return err
 		}
@@ -132,4 +127,13 @@ func (op *operation) revoke(ctx context.Context, db *pgxpool.Pool, p Provider, r
 		return fmt.Errorf("record revocation result: %s", database.FailureKind(err))
 	}
 	return nil
+}
+
+func lockRevocation(ctx context.Context, q *lifecycledb.Queries, employee int64, operationID string) (bool, error) {
+	acquired, err := q.TryRevocationLock(ctx, employee)
+	if err != nil || !acquired {
+		return false, err
+	}
+	// Contact edits advance the employee version without ending deactivation.
+	return q.CurrentRevocation(ctx, lifecycledb.CurrentRevocationParams{Employee: employee, Operation: operationID})
 }
