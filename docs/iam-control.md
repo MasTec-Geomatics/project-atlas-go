@@ -26,7 +26,7 @@ cannot approve its own transaction. An owner-controlled trigger checks
 the approval against the session login, transaction ID, backend PID,
 scope and digest of a fresh transaction-local nonce. A session setting
 by itself confers no authority. Tickets expire in 90 seconds, are replaced
-on backend reuse and are discarded on crash recovery. The connection
+on backend reuse within the same writer login and are discarded on crash recovery. The connection
 used to issue each ticket closes immediately. Budget one extra connection
 per simultaneous approval and use authenticated TLS and distinct Doppler
 secrets. The 5-second approval timeout fails closed.
@@ -83,7 +83,9 @@ evidence before resuming services. Never replay unreviewed provider work.
 Connect as the exact Atlas migration owner login. An assumed role does
 not change the session identity. For each restored managed account call
 `atlas_auth.hold_restored(employee, intent)` with the reviewed current UUID
-under isolation. This appends a disable only. Follow the
+under isolation. Include pending removals. The worker rejects unsealed
+legacy requests, so verify the replacement suspension and its live
+result before reopening connectivity. This appends a disable only. Follow the
 [recovery procedure](#independent-database-recovery) and require new
 authenticated grants. Never edit an authorization record to bless a restore.
 

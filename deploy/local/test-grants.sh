@@ -160,6 +160,17 @@ fi
 grep -q 'unexpected cross-database or worker privileges' <<<"$result"
 psql -Xw -v ON_ERROR_STOP=1 -d reference -c 'REVOKE USAGE ON SCHEMA atlas_etl FROM atlas_iam_executor'
 
+# A direct database grant survives revocation from PUBLIC.
+for login in atlas_iam_authority atlas_iam_worker_authority; do
+    psql -Xw -v ON_ERROR_STOP=1 -d reference -c "GRANT CONNECT ON DATABASE reference TO $login"
+    if result=$(sh /setup/api-logins.sh 2>&1); then
+        echo "Accepted an approval login with Reference access" >&2
+        exit 1
+    fi
+    grep -q 'unexpected cross-database or worker privileges' <<<"$result"
+    psql -Xw -v ON_ERROR_STOP=1 -d reference -c "REVOKE CONNECT ON DATABASE reference FROM $login"
+done
+
 # A prior column grant would survive GRANT-only setup. Refuse that login.
 psql -Xw -v ON_ERROR_STOP=1 -d atlas -c 'GRANT UPDATE(email) ON atlas_auth.users TO atlas_api'
 if result=$(sh /setup/api-logins.sh 2>&1); then

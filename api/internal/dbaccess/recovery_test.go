@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,6 +156,19 @@ func TestIAMRecovery(t *testing.T) {
 			deny(runtime, statement)
 		}
 	}
+	// The other authority must not be able to evict a live approval by
+	// reusing its backend PID. Exercise both authenticated connections.
+	for _, login := range []string{"atlas_iam_authority", "atlas_iam_worker_authority"} {
+		config := api.Config()
+		config.ConnConfig.User = login
+		config.ConnConfig.Password = os.Getenv(strings.ToUpper(login) + "_PASSWORD")
+		authority, err := pgxpool.NewWithConfig(ctx, config)
+		must(err)
+		_, err = authority.Exec(ctx, `SELECT atlas_auth.approve_transaction('test',123456789,sha256('fixture'),jsonb_build_object('Scope','audit'))`)
+		authority.Close()
+		must(err)
+	}
+	check(owner, "SELECT count(DISTINCT login)=2 FROM atlas_auth.transaction_approvals WHERE backend=123456789")
 	// Changing a sealed command or losing its approval during restore
 	// must stop the real worker before it contacts Reference.
 	actions = nil

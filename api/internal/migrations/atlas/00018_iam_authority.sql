@@ -2,12 +2,13 @@
 -- One independent login attests one live transaction. Losing this cache
 -- on restart fails closed. Never restore approvals from an operation row.
 CREATE UNLOGGED TABLE atlas_auth.transaction_approvals (
-    backend integer PRIMARY KEY,
+    backend integer NOT NULL,
     xid text NOT NULL,
     digest bytea NOT NULL,
     login name NOT NULL,
     decision jsonb NOT NULL,
-    expires_at timestamptz NOT NULL
+    expires_at timestamptz NOT NULL,
+    PRIMARY KEY (login,backend)
 );
 CREATE INDEX transaction_expiry ON atlas_auth.transaction_approvals(expires_at);
 
@@ -27,8 +28,8 @@ BEGIN
     DELETE FROM atlas_auth.transaction_approvals WHERE expires_at<clock_timestamp();
     INSERT INTO atlas_auth.transaction_approvals(backend,xid,digest,login,decision,expires_at)
         VALUES(pid,tx,proof,principal,command,clock_timestamp()+interval '90 seconds')
-        ON CONFLICT (backend) DO UPDATE SET xid=excluded.xid,digest=excluded.digest,
-            login=excluded.login,decision=excluded.decision,expires_at=excluded.expires_at;
+        ON CONFLICT (login,backend) DO UPDATE SET xid=excluded.xid,digest=excluded.digest,
+            decision=excluded.decision,expires_at=excluded.expires_at;
 END $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION atlas_auth.approve_transaction(text,integer,bytea,jsonb) FROM PUBLIC;

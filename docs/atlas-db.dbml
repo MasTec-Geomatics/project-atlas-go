@@ -162,12 +162,15 @@ Table atlas_auth.database_operations {
 }
 
 Table atlas_auth.transaction_approvals {
-  backend integer [pk]
+  backend integer [not null]
   xid text [not null]
   digest bytea [not null]
   login name [not null]
   decision jsonb [not null]
   expires_at timestamptz [not null]
+  indexes {
+    (login, backend) [pk]
+  }
   Note: 'Transient unlogged transaction authorization. Never a durable command.'
 }
 
