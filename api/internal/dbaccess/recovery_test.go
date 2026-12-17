@@ -322,7 +322,7 @@ func TestIAMRecovery(t *testing.T) {
 	check(ref, "SELECT enabled AND member_of='reference_reader' FROM atlas_iam.accounts WHERE employee=3")
 	var version int64
 	must(owner.QueryRow(ctx, "SELECT version FROM atlas_auth.users WHERE id=3").Scan(&version))
-	_, err = lifecycle.Apply(ctx, api, nil, manager, lifecycle.Change{Key: "offboard", Action: "deactivate", UserID: 3, Version: version})
+	inactive, err := lifecycle.Apply(ctx, api, nil, manager, lifecycle.Change{Key: "offboard", Action: "deactivate", UserID: 3, Version: version})
 	must(err)
 	off := latest()
 	if off.Desired != "disabled" || off.State != "pending" {
@@ -337,6 +337,10 @@ func TestIAMRecovery(t *testing.T) {
 	check(owner, "SELECT state='confirmed' FROM atlas_auth.database_suspensions WHERE user_id=3")
 	check(ref, "SELECT NOT enabled AND member_of='' FROM atlas_iam.accounts WHERE employee=3")
 
+	_, err = lifecycle.Apply(ctx, api, nil, manager, lifecycle.Change{Key: "reactivate", Action: "reactivate", UserID: 3, Version: inactive.Version})
+	must(err)
+	exec(owner, "INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES(3,1)")
+	employee.AuthenticatedAt = time.Now()
 	// Simulate a restored pre-approval ledger using the fixture owner. Neither
 	// plausible attribution nor a service flag may authorize even inspection.
 	for _, row := range []string{
@@ -359,4 +363,29 @@ func TestIAMRecovery(t *testing.T) {
 	exec(owner, "SELECT atlas_auth.hold_restored(user_id,operation_id) FROM atlas_auth.database_operations WHERE current_intent")
 	process(latest())
 	check(owner, "SELECT source='operator' FROM atlas_auth.database_authorizations JOIN atlas_auth.database_operations USING(operation_id) WHERE current_intent")
+
+	// Reproduce a sequential scan over legacy applied history. Verify only
+	// the selected predecessor, and never fall back from an unsealed one.
+	exec(owner, `UPDATE atlas_auth.database_operations d SET state='applied'
+ WHERE NOT EXISTS (SELECT FROM atlas_auth.database_authorizations a WHERE a.operation_id=d.operation_id)`)
+	worker.Close()
+	slow := worker.Config()
+	slow.ConnConfig.RuntimeParams["enable_indexscan"] = "off"
+	slow.ConnConfig.RuntimeParams["enable_bitmapscan"] = "off"
+	worker, err = pgxpool.NewWithConfig(ctx, slow)
+	must(err)
+	renewed := request("reenable", reader)
+	process(renewed)
+	_, err = Redeem(ctx, worker, employee, Redemption{Action: "setup", Version: renewed.Version, OperationID: renewed.OperationID, Key: "after-recovery"}, verifier, run)
+	must(err)
+	check(ref, "SELECT enabled AND member_of='reference_reader' FROM atlas_iam.accounts WHERE employee=3")
+	process(request("disable", ""))
+	blocked := request("reenable", reader)
+	exec(owner, `DELETE FROM atlas_auth.database_authorizations WHERE operation_id=(
+ SELECT operation_id FROM atlas_auth.database_operations WHERE state='applied' ORDER BY generation DESC LIMIT 1)`)
+	actions = nil
+	if err := Process(ctx, worker, blocked.OperationID, run); err == nil || len(actions) != 1 || actions[0] != "inspect" {
+		t.Fatal("unapproved predecessor accepted", actions)
+	}
+	check(ref, "SELECT NOT enabled AND member_of='' FROM atlas_iam.accounts WHERE employee=3")
 }

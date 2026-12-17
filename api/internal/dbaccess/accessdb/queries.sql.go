@@ -176,9 +176,15 @@ func (q *Queries) Contain(ctx context.Context, arg ContainParams) error {
 }
 
 const current = `-- name: Current :one
-SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE user_id=$1 AND current_intent AND atlas_auth.authorized_operation(operation_id)
+WITH candidate AS MATERIALIZED (
+    SELECT d.operation_id FROM atlas_auth.database_operations d WHERE d.user_id=$1 AND d.current_intent
+)
+SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE operation_id=(
+    SELECT operation_id FROM candidate WHERE atlas_auth.authorized_operation(operation_id)
+)
 `
 
+// Select first. The raising authorization check must never evaluate unrelated history.
 func (q *Queries) Current(ctx context.Context, userID int64) (AtlasAuthDatabaseOperation, error) {
 	row := q.db.QueryRow(ctx, current, userID)
 	var i AtlasAuthDatabaseOperation
@@ -256,9 +262,15 @@ func (q *Queries) Eligible(ctx context.Context, employee int64) (bool, error) {
 }
 
 const lastApplied = `-- name: LastApplied :one
-SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE user_id=$1 AND state='applied' AND atlas_auth.authorized_operation(operation_id) ORDER BY generation DESC LIMIT 1
+WITH candidate AS MATERIALIZED (
+    SELECT d.operation_id FROM atlas_auth.database_operations d WHERE d.user_id=$1 AND d.state='applied' ORDER BY d.generation DESC LIMIT 1
+)
+SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE operation_id=(
+    SELECT operation_id FROM candidate WHERE atlas_auth.authorized_operation(operation_id)
+)
 `
 
+// Select first. The raising authorization check must never evaluate unrelated history.
 func (q *Queries) LastApplied(ctx context.Context, userID int64) (AtlasAuthDatabaseOperation, error) {
 	row := q.db.QueryRow(ctx, lastApplied, userID)
 	var i AtlasAuthDatabaseOperation
@@ -341,7 +353,12 @@ func (q *Queries) MarkGrant(ctx context.Context, operationID pgtype.UUID) error 
 }
 
 const receipt = `-- name: Receipt :one
-SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE actor_id=$2::bigint AND key_hash=$1 AND atlas_auth.authorized_operation(operation_id)
+WITH candidate AS MATERIALIZED (
+    SELECT d.operation_id FROM atlas_auth.database_operations d WHERE d.actor_id=$2::bigint AND d.key_hash=$1
+)
+SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE operation_id=(
+    SELECT operation_id FROM candidate WHERE atlas_auth.authorized_operation(operation_id)
+)
 `
 
 type ReceiptParams struct {
@@ -349,6 +366,7 @@ type ReceiptParams struct {
 	Actor   int64  `json:"actor"`
 }
 
+// Select first. The raising authorization check must never evaluate unrelated history.
 func (q *Queries) Receipt(ctx context.Context, arg ReceiptParams) (AtlasAuthDatabaseOperation, error) {
 	row := q.db.QueryRow(ctx, receipt, arg.KeyHash, arg.Actor)
 	var i AtlasAuthDatabaseOperation

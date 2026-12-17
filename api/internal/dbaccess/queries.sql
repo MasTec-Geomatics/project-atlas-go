@@ -18,10 +18,22 @@ SELECT EXISTS(SELECT FROM atlas_auth.users u JOIN atlas_auth.external_identities
     AND (u.authentication_cutoff IS NULL OR u.authentication_cutoff<=clock_timestamp()));
 
 -- name: Current :one
-SELECT * FROM atlas_auth.database_operations WHERE user_id=$1 AND current_intent AND atlas_auth.authorized_operation(operation_id);
+-- Select first. The raising authorization check must never evaluate unrelated history.
+WITH candidate AS MATERIALIZED (
+    SELECT d.operation_id FROM atlas_auth.database_operations d WHERE d.user_id=$1 AND d.current_intent
+)
+SELECT * FROM atlas_auth.database_operations WHERE operation_id=(
+    SELECT operation_id FROM candidate WHERE atlas_auth.authorized_operation(operation_id)
+);
 
 -- name: Receipt :one
-SELECT * FROM atlas_auth.database_operations WHERE actor_id=sqlc.arg(actor)::bigint AND key_hash=$1 AND atlas_auth.authorized_operation(operation_id);
+-- Select first. The raising authorization check must never evaluate unrelated history.
+WITH candidate AS MATERIALIZED (
+    SELECT d.operation_id FROM atlas_auth.database_operations d WHERE d.actor_id=sqlc.arg(actor)::bigint AND d.key_hash=$1
+)
+SELECT * FROM atlas_auth.database_operations WHERE operation_id=(
+    SELECT operation_id FROM candidate WHERE atlas_auth.authorized_operation(operation_id)
+);
 
 -- name: Lookup :one
 SELECT user_id FROM atlas_auth.database_operations WHERE operation_id=sqlc.arg(operation)::text::uuid;
@@ -87,7 +99,13 @@ SELECT CASE WHEN sqlc.arg(worker)::boolean THEN 'service' WHEN actor.id IS NULL 
 FROM (SELECT (SELECT id FROM atlas_auth.users WHERE id=sqlc.arg(employee)::bigint) AS id) actor;
 
 -- name: LastApplied :one
-SELECT * FROM atlas_auth.database_operations WHERE user_id=$1 AND state='applied' AND atlas_auth.authorized_operation(operation_id) ORDER BY generation DESC LIMIT 1;
+-- Select first. The raising authorization check must never evaluate unrelated history.
+WITH candidate AS MATERIALIZED (
+    SELECT d.operation_id FROM atlas_auth.database_operations d WHERE d.user_id=$1 AND d.state='applied' ORDER BY d.generation DESC LIMIT 1
+)
+SELECT * FROM atlas_auth.database_operations WHERE operation_id=(
+    SELECT operation_id FROM candidate WHERE atlas_auth.authorized_operation(operation_id)
+);
 
 -- name: SharePolicy :exec
 SELECT pg_advisory_xact_lock_shared(28004);

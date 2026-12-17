@@ -60,7 +60,8 @@ Old operation rows cannot establish authorization and receive no automatic
 approval. Preserve them for investigation. Compare employee identities,
 links, roles, deactivations and provider retry records against trusted
 evidence before resuming services. Never replay unreviewed provider work.
-For each restored managed account the Atlas owner calls
+Connect as the exact Atlas migration owner login. An assumed role does
+not change the session identity. For each restored managed account call
 `atlas_auth.hold_restored(employee, intent)` with the reviewed current UUID
 under isolation. This appends a disable only. Follow the
 [recovery procedure](#independent-database-recovery) and require new
