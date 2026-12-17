@@ -1,0 +1,286 @@
+// Package dbaccess records the desired state and evidence for managed
+// reference logins. Only the isolated worker can record target outcomes.
+package dbaccess
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/database"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbaccess/accessdb"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/provision"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var (
+	ErrInvalid  = errors.New("invalid database access request")
+	ErrDenied   = errors.New("database access denied")
+	ErrConflict = errors.New("database access conflict")
+)
+
+type operation = accessdb.AtlasAuthDatabaseOperation
+
+func status(o operation) Status {
+	if o.Generation == 0 {
+		return Status{UserID: o.UserID, Observed: "unknown"}
+	}
+	return Status{UserID: o.UserID, Version: o.Generation, OperationID: o.OperationID.String(), Login: o.Login, Desired: o.Desired, Group: o.DesiredGroup, State: o.State, Observed: o.Observed, ObservedGroup: o.ObservedGroup, Inherited: o.Inherited, Drift: o.Drift, Terminated: o.Terminated}
+}
+
+func authority(ctx context.Context, q *accessdb.Queries, actor identity.Subject, self, credential bool) (int64, error) {
+	row, err := q.Authority(ctx, accessdb.AuthorityParams{Issuer: actor.Issuer, Subject: actor.Subject, ID: actor.EmployeeID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrDenied
+	}
+	if err != nil {
+		return 0, err
+	}
+	now := time.Now()
+	if !now.Before(actor.ExpiresAt) || !identity.SessionCurrent(actor.AuthenticatedAt, row.AuthenticationCutoff) || credential && !provision.Fresh(actor, now) {
+		return 0, identity.ErrUnauthenticated
+	}
+	if self && !row.Employee || !self && !row.Manager {
+		return 0, ErrDenied
+	}
+	return row.Link, nil
+}
+
+func current(ctx context.Context, q *accessdb.Queries, id int64) (operation, error) {
+	op, err := q.Current(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return operation{UserID: id}, nil
+	}
+	return op, err
+}
+
+func Read(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, id int64) (Status, error) {
+	if id == 0 {
+		id = actor.EmployeeID
+	}
+	var op operation
+	err := transaction(ctx, db, actor.EmployeeID, id, "read", func(q *accessdb.Queries) error {
+		if err := q.LockPolicy(ctx); err != nil {
+			return err
+		}
+		if _, err := authority(ctx, q, actor, id == actor.EmployeeID, false); err != nil {
+			return err
+		}
+		var err error
+		op, err = current(ctx, q, id)
+		return err
+	})
+	if err != nil {
+		return Status{}, err
+	}
+	return status(op), nil
+}
+
+func audit(ctx context.Context, q *accessdb.Queries, actor int64, action, outcome, reason string, prior, op operation) error {
+	changes, err := json.Marshal(map[string]Status{"before": status(prior), "after": status(op)})
+	if err != nil {
+		return err
+	}
+	return q.Audit(ctx, accessdb.AuditParams{Worker: actor < 0, Employee: actor, Target: strconv.FormatInt(op.UserID, 10), Action: "database_" + action, Outcome: outcome, Reason: reason, Operation: op.OperationID, Changes: changes})
+}
+
+// Record failures outside the failed transaction. A lost commit response
+// cannot establish failure, so preserve the original receipt for reconciliation.
+func transaction(ctx context.Context, db *pgxpool.Pool, actor, id int64, action string, run func(*accessdb.Queries) error) error {
+	if db == nil {
+		return identity.ErrUnavailable
+	}
+	tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err == nil {
+		err = run(accessdb.New(tx))
+		if err == nil {
+			err = tx.Commit(ctx)
+			if err == nil {
+				return nil
+			}
+			if !database.CommitRejected(err) {
+				return errors.New("database access commit uncertain, reconcile by operation")
+			}
+		} else {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			rollback := tx.Rollback(cleanup)
+			cancel()
+			if rollback != nil {
+				err = identity.ErrUnavailable
+			}
+		}
+	}
+	outcome, reason := "denied", "rejected"
+	if !errors.Is(err, ErrInvalid) && !errors.Is(err, ErrDenied) && !errors.Is(err, ErrConflict) && !errors.Is(err, identity.ErrUnauthenticated) {
+		outcome, reason = "failed", "unavailable"
+		err = fmt.Errorf("database control %s: %w", database.FailureKind(err), identity.ErrUnavailable)
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if audit(cleanup, accessdb.New(db), actor, action, outcome, reason, operation{}, operation{UserID: id}) != nil {
+		return identity.ErrUnavailable
+	}
+	return err
+}
+
+func Request(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, c Change) (Status, error) {
+	op, err := admit(ctx, db, actor, c, "", false)
+	if err != nil {
+		return Status{}, err
+	}
+	return status(op), nil
+}
+
+func admit(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, c Change, setup string, credential bool) (operation, error) {
+	var result operation
+	err := transaction(ctx, db, actor.EmployeeID, c.UserID, "request", func(q *accessdb.Queries) error {
+		if c.UserID < 1 || c.Version < 0 || len(c.Key) > 128 || strings.TrimSpace(c.Key) == "" || !utf8.ValidString(c.Key) {
+			return ErrInvalid
+		}
+		if err := q.LockPolicy(ctx); err != nil {
+			return err
+		}
+		if err := q.LockAccount(ctx, c.UserID); err != nil {
+			return err
+		}
+		link, err := authority(ctx, q, actor, credential, credential)
+		if err != nil {
+			return err
+		}
+		if credential != (actor.EmployeeID == c.UserID) {
+			return ErrDenied
+		}
+
+		key := sha256.Sum256([]byte(c.Key))
+		hash := sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%q/%q/%q", c.UserID, c.Version, c.Action, c.Group, setup)))
+		old, err := q.Receipt(ctx, accessdb.ReceiptParams{Actor: actor.EmployeeID, KeyHash: key[:]})
+		if err == nil {
+			if credential || !bytes.Equal(hash[:], old.RequestHash) {
+				return ErrConflict
+			}
+			result = old
+			return nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		prior, err := current(ctx, q, c.UserID)
+		if err != nil {
+			return err
+		}
+		if c.Version != prior.Generation {
+			return ErrConflict
+		}
+		p := accessdb.StartParams{UserID: c.UserID, Generation: c.Version + 1, Actor: actor.EmployeeID, Link: link, KeyHash: key[:], RequestHash: hash[:], Action: c.Action, DesiredGroup: c.Group}
+		if err := plan(ctx, q, prior, setup, credential, &p); err != nil {
+			return err
+		}
+		if err := q.Supersede(ctx, c.UserID); err != nil {
+			return err
+		}
+		result, err = q.Start(ctx, p)
+		if err == nil && credential {
+			result, err = q.Consume(ctx, result.OperationID)
+		}
+		if err != nil {
+			return err
+		}
+		return audit(ctx, q, actor.EmployeeID, c.Action, result.State, "accepted", prior, result)
+	})
+	return result, err
+}
+
+func plan(ctx context.Context, q *accessdb.Queries, o operation, setup string, credential bool, p *accessdb.StartParams) error {
+	if credential {
+		if o.State != "applied" || o.Drift || o.DesiredGroup == "" {
+			return ErrConflict
+		}
+		switch p.Action {
+		case "setup":
+			if setup != o.OperationID.String() || o.Desired != "setup" || o.Observed != "disabled" {
+				return ErrConflict
+			}
+			valid, err := authorizedSetup(ctx, q, o.OperationID)
+			if err != nil {
+				return err
+			}
+			if !valid {
+				return ErrConflict
+			}
+		case "rotate":
+			if setup != "" || o.Desired != "enabled" || o.Observed != "enabled" {
+				return ErrConflict
+			}
+		default:
+			return ErrInvalid
+		}
+		p.Want, p.DesiredGroup = "enabled", o.DesiredGroup
+		return nil
+	}
+	if p.DesiredGroup != "" && p.DesiredGroup != "reference_reader" && p.DesiredGroup != "reference_maintainer" {
+		return ErrInvalid
+	}
+	if (p.Action == "create") != (o.Generation == 0) {
+		return ErrConflict
+	}
+	p.Want = "setup"
+	switch p.Action {
+	case "disable", "remove":
+		if p.DesiredGroup != "" {
+			return ErrInvalid
+		}
+		p.Want, p.Urgent = "disabled", true
+		return nil
+	case "reset":
+		if p.DesiredGroup != "" {
+			return ErrInvalid
+		}
+		if o.Desired == "disabled" || o.State != "applied" || o.Drift {
+			return ErrConflict
+		}
+		p.Urgent, p.DesiredGroup = true, o.DesiredGroup
+	case "create":
+	case "assign":
+		if o.State != "applied" || o.Desired == "disabled" || o.Drift {
+			return ErrConflict
+		}
+		p.Urgent = p.DesiredGroup == "" || o.DesiredGroup == "reference_maintainer" && p.DesiredGroup == "reference_reader"
+		if !p.Urgent {
+			p.Want = o.Desired
+		}
+	case "reenable":
+		if o.State != "applied" || o.Desired != "disabled" || o.Drift || !o.Terminated {
+			return ErrConflict
+		}
+	default:
+		return ErrInvalid
+	}
+	if !p.Urgent {
+		eligible, err := q.Eligible(ctx, p.UserID)
+		if err != nil {
+			return err
+		}
+		if !eligible {
+			return ErrDenied
+		}
+	}
+	return nil
+}
+
+func authorizedSetup(ctx context.Context, q *accessdb.Queries, id pgtype.UUID) (bool, error) {
+	allowed, err := q.CanGrant(ctx, id)
+	if err != nil || !allowed {
+		return false, err
+	}
+	return q.CanRedeem(ctx, id)
+}

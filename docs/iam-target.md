@@ -1,0 +1,92 @@
+# Reference database IAM target
+
+[ADR 0028](adr/0028-centralized-identity-and-access-management.md) assigns direct QGIS login
+changes to a dedicated IAM worker. Its executor connection is separate from
+both River and the Atlas authorization connection. The worker checks the
+committed intent, employee, initiator and any one-use credential authorization
+in Atlas before calling the reference target. Possession of the executor
+credential permits these fixed operations, so keep it out of API, ETL, queue
+and ordinary migration environments.
+
+## Install and verify
+
+1. In the intended PostgreSQL 18 cluster, provision the existing
+   `reference_reader` and `reference_maintainer` groups as NOLOGIN and a
+   dedicated `atlas_iam_executor` login. Grant the executor CONNECT on
+   `reference` only. Remove PUBLIC database privileges on `atlas` and
+   `reference`, PUBLIC schema CREATE and access to private loading schemas.
+   Rehearse publication and default grants with the actual loader. This
+   installation leaves publication, QGIS styles and restricted views alone.
+2. Have the cluster administrator execute
+   [iam-target.sql](../deploy/local/iam-target.sql) on `reference` with
+   `psql -X -v ON_ERROR_STOP=1`. This opt-in transaction manages cluster roles
+   outside normal migrations. The same administrator may rerun it. A fresh
+   install refuses existing owner roles. Reruns retain pins and receipts.
+   Reconnect executor sessions after installation.
+3. Require `hostssl` and `scram-sha-256` in the first matching HBA rules,
+   denying plaintext and alternate authentication for executor and managed
+   logins. Restrict access to other databases too. Use a single host with
+   `sslmode=verify-full` and a trusted root CA for the worker and QGIS.
+   Server TLS alone cannot verify the client's hostname checks.
+4. Inspect `atlas_iam.trusted()` as the installer and the grants under
+   actual service identities. Do not provision if any check fails. Run
+   `go test -race ./internal/dbtarget -run TestDatabaseTarget` from `api/`
+   against disposable Testcontainers fixtures to exercise the boundary.
+
+The installer owns the schema, pins, account registry and receipts.
+`atlas_role_owner` is a non-login [role manager](https://www.postgresql.org/docs/18/sql-createrole.html)
+with CREATEROLE and ADMIN on the two reference groups and managed accounts.
+Its memberships deny SET and inheritance. `atlas_signal_owner` is a separate
+non-login member of `pg_signal_backend` with no role administration rights.
+Only its fixed drain function can signal on behalf of the worker. The
+[definer routines](https://www.postgresql.org/docs/18/sql-createfunction.html)
+pin the catalog search path with temporary objects last. PUBLIC has no
+execution rights. Neither worker nor owner needs superuser.
+
+Credential requests use extended protocol binds on an authenticated TLS
+session. The target requires SCRAM authentication, zero
+[parameter logging limits](https://www.postgresql.org/docs/18/runtime-config-logging.html)
+including on errors, and no pgx tracer. Keep proxy, tracing and database
+extensions that capture bind parameters or generated utility SQL off this
+path. Only a transient SCRAM verifier reaches PostgreSQL. The reference
+target stores no credential in its registry or receipts.
+
+## Reconciliation
+
+An employee ID determines the fixed ASCII login name. A cluster identifier,
+database and group OIDs, and the registered login OID bind that name to the
+installation. A collision or replaced OID is an incident. Stop changes,
+verify ownership independently and quarantine the binding until reviewed.
+After restore, keep access closed while revalidating pins, employee identity
+allocation, roles and grants. Replay outstanding revocations first and expire
+old setup authorizations before allowing fresh provisioning.
+
+A transaction lock serializes changes per employee. The same operation UUID,
+generation, action and group resume a pending drain or return the observed
+outcome. Older requests cannot overwrite a newer result. A reset,
+downgrade or removal commits NOLOGIN, credential invalidation and membership
+changes before signaling across databases. A pending drain blocks setup and
+new grants. Failed termination or unknown identity requires immediate
+operator escalation. Check the registered OID and active sessions before
+declaring offboarding complete. A known account with privilege drift may
+still be disabled. Investigate and remove unexpected grants independently
+before explicit re-enablement. Never retry a verifier after uncertain setup
+or rotation. Reconcile actual access, reset and require fresh authentication.
+
+## Audit evidence
+
+The protected append-only `atlas_iam.events` table records managed catalog
+changes in their committing transaction, keyed by operation UUID. Join this
+with Atlas for the authenticated actor and with `atlas_iam.receipts` for drain
+completion. The expected fields show the intended result and the observed
+fields show the prior catalog state. Inspection also records unexpected
+bindings and observed privilege drift, including changed group membership,
+direct grants, ownership and unsafe login attributes. Each detection names
+the observer. That identity cannot establish who made an out-of-band edit.
+
+Catalog reconciliation can miss transient edits between checks. For a
+complete out-of-band history, obtain protected hosting audit evidence for
+cluster role, membership and object privilege changes across databases,
+including the acting principal, target, timestamp, action and outcome.
+Verify retention and redaction with the host before rollout. Exclude raw SQL,
+bind parameters, passwords and verifiers from that evidence.

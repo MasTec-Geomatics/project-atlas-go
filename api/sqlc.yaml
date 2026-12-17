@@ -89,3 +89,26 @@ sql:
         out: internal/lifecycle/lifecycledb
         sql_package: pgx/v5
         omit_unused_structs: true
+  - engine: postgresql
+    schema: internal/migrations/atlas
+    queries: internal/dbaccess/queries.sql
+    gen:
+      go:
+        package: accessdb
+        out: internal/dbaccess/accessdb
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_json_tags: true
+        emit_empty_slices: true
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+  - engine: postgresql
+    schema: internal/migrations/reference
+    queries: internal/dbtarget/queries.sql
+    gen:
+      go:
+        package: dbtargetdb
+        out: internal/dbtarget/dbtargetdb
+        sql_package: pgx/v5
+        omit_unused_structs: true

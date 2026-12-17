@@ -1,0 +1,353 @@
+package dbtarget
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbtarget/dbtargetdb"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+)
+
+func check(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func startTarget(t *testing.T, ctx context.Context) (*postgres.PostgresContainer, *pgxpool.Config) {
+	t.Helper()
+	dir := t.TempDir()
+	write := func(name string, b []byte) string {
+		path := filepath.Join(dir, name)
+		check(t, os.WriteFile(path, b, 0o600))
+		return path
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	check(t, err)
+	der, err := x509.MarshalECPrivateKey(key)
+	check(t, err)
+	keyPath := write("test.key", pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}))
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"localhost"}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign}
+	der, err = x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	check(t, err)
+	certPath := write("test.crt", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	conf := write("postgresql.conf", []byte(`listen_addresses='*'
+ssl=on
+ssl_cert_file='/tmp/testcontainers-go/postgres/server.cert'
+ssl_key_file='/tmp/testcontainers-go/postgres/server.key'
+log_statement='all'
+`))
+	hba := write("hostssl.sh", []byte(`printf 'local all all trust\nhostssl all all all scram-sha-256\n' > "$PGDATA/pg_hba.conf"`))
+	c, err := postgres.Run(ctx, "postgis/postgis:18-3.6", postgres.WithDatabase("reference"), postgres.WithConfigFile(conf), postgres.WithSSLCert(certPath, certPath, keyPath), postgres.WithInitScripts(hba), postgres.BasicWaitStrategies())
+	if c != nil {
+		t.Cleanup(func() {
+			cleanup, stop := context.WithTimeout(context.Background(), 20*time.Second)
+			defer stop()
+			check(t, c.Terminate(cleanup))
+		})
+	}
+	check(t, err)
+	dsn, err := c.ConnectionString(ctx, "sslmode=verify-full", "sslrootcert="+certPath)
+	check(t, err)
+	cfg, err := pgxpool.ParseConfig(dsn)
+	check(t, err)
+	return c, cfg
+}
+
+func verifier(t *testing.T, password string) string {
+	salt := make([]byte, 16)
+	rand.Read(salt)
+	k, err := pbkdf2.Key(sha256.New, password, salt, 32768, 32)
+	check(t, err)
+	mac := func(s string) []byte { h := hmac.New(sha256.New, k); h.Write([]byte(s)); return h.Sum(nil) }
+	stored := sha256.Sum256(mac("Client Key"))
+	enc := base64.StdEncoding.EncodeToString
+	return "SCRAM-SHA-256$32768:" + enc(salt) + "$" + enc(stored[:]) + ":" + enc(mac("Server Key"))
+}
+
+func TestDatabaseTarget(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	container, cfg := startTarget(t, ctx)
+	admin, err := pgxpool.NewWithConfig(ctx, cfg)
+	check(t, err)
+	defer admin.Close()
+	sql := func(q string) { t.Helper(); _, err := admin.Exec(ctx, q); check(t, err) }
+	sql("CREATE DATABASE atlas")
+	sql(`REVOKE ALL ON DATABASE atlas,reference FROM PUBLIC;
+ CREATE ROLE reference_reader;
+ CREATE ROLE reference_maintainer;
+ GRANT reference_reader TO reference_maintainer;
+ CREATE ROLE atlas_iam_executor LOGIN PASSWORD 'fixture';
+ CREATE ROLE loader;
+ CREATE ROLE api;
+ CREATE ROLE etl;
+ GRANT CONNECT ON DATABASE reference TO reference_reader,reference_maintainer,atlas_iam_executor;
+ CREATE SCHEMA layers AUTHORIZATION loader;
+ CREATE SCHEMA atlas_etl;
+ SET ROLE loader;
+ CREATE TABLE layers.source AS SELECT 1 id, 'private' metadata;
+ CREATE VIEW layers.published AS SELECT id FROM layers.source;
+ CREATE TABLE layers.layer_styles(id int);
+ GRANT USAGE ON SCHEMA layers TO reference_reader;
+ GRANT SELECT ON layers.published, layers.layer_styles TO reference_reader;
+ ALTER DEFAULT PRIVILEGES IN SCHEMA layers GRANT SELECT ON TABLES TO reference_reader;
+ RESET ROLE;`)
+	script, err := os.ReadFile("../../../deploy/local/iam-target.sql")
+	check(t, err)
+	sql(string(script))
+	sql(string(script))
+	config := cfg.Copy()
+	config.ConnConfig.User = "atlas_iam_executor"
+	config.ConnConfig.Password = "fixture"
+	executor, err := pgxpool.NewWithConfig(ctx, config)
+	check(t, err)
+	defer executor.Close()
+	check(t, executor.Ping(ctx))
+	deny := func(role, statement string) {
+		t.Helper()
+		tx, err := admin.Begin(ctx)
+		check(t, err)
+		defer func() { _ = tx.Rollback(ctx) }()
+		_, err = tx.Exec(ctx, "SET LOCAL SESSION AUTHORIZATION "+pgx.Identifier{role}.Sanitize())
+		check(t, err)
+		if _, err = tx.Exec(ctx, statement); err == nil {
+			t.Fatalf("%s could %s", role, statement)
+		}
+	}
+	for _, role := range []string{"api", "etl", "atlas_iam_executor"} {
+		for _, statement := range []string{"CREATE ROLE forbidden", "GRANT reference_reader TO api", "SET ROLE atlas_role_owner", "SET ROLE atlas_signal_owner", "SELECT * FROM layers.source", "UPDATE atlas_iam.accounts SET generation=0"} {
+			deny(role, statement)
+		}
+		if role != "atlas_iam_executor" {
+			deny(role, "SET ROLE atlas_iam_executor")
+			deny(role, "SELECT atlas_iam.inspect(1)")
+		}
+	}
+	deny("atlas_signal_owner", "CREATE ROLE forbidden")
+	const reader = "reference_reader"
+	const maintainer = "reference_maintainer"
+	request := func(id, g int64, a, group string) Request {
+		return Request{EmployeeID: id, Generation: g, OperationID: fmt.Sprintf("11111111-1111-1111-%04d-%012d", id, g), Action: a, Group: group}
+	}
+	apply := func(r Request) Observation {
+		t.Helper()
+		v, err := Apply(ctx, executor, r)
+		check(t, err)
+		if r.Action != "inspect" && v.Generation != r.Generation {
+			t.Fatalf("generation %+v", v)
+		}
+		return v
+	}
+	reject := func(r Request) {
+		t.Helper()
+		if _, err := Apply(ctx, executor, r); err == nil {
+			t.Fatalf("accepted %s", r.Action)
+		}
+	}
+	for _, group := range []string{"postgres", "reference_reader;", "r'", "å", strings.Repeat("a", 80)} {
+		reject(request(1, 1, "create", group))
+	}
+	sql("CREATE ROLE atlas_qgis_2")
+	reject(request(2, 1, "create", reader))
+	if v := apply(request(3, 1, "disable", "")); !v.Terminated || v.Login != "" {
+		t.Fatal(v)
+	}
+	reject(request(3, 1, "create", reader))
+	reject(request(3, 2, "create", reader))
+	if v := apply(request(3, 2, "reenable", "")); v.Login != "atlas_qgis_3" || v.Enabled || v.Group != "" {
+		t.Fatal(v)
+	}
+	apply(request(3, 3, "assign", reader))
+	if v := apply(request(3, 4, "assign", "")); v.Enabled || !v.Terminated || v.Group != "" {
+		t.Fatal(v)
+	}
+	create := request(1, 1, "create", reader)
+	for range 2 {
+		if v := apply(create); v.Enabled || v.Login != "atlas_qgis_1" || v.Group != reader || v.Drift {
+			t.Fatal(v)
+		}
+	}
+	deny("atlas_iam_executor", "ALTER ROLE atlas_qgis_1 LOGIN")
+	sql("SET ROLE loader; CREATE TABLE layers.future(id int); RESET ROLE")
+	canary := "canary-" + rand.Text()
+	setup := request(1, 2, "setup", reader)
+	setup.Verifier = canary
+	reject(setup)
+	setup.Verifier = verifier(t, canary)
+	malformed := setup
+	malformed.OperationID = "invalid-operation"
+	reject(malformed)
+	if !apply(setup).Enabled {
+		t.Fatal("setup")
+	}
+	reject(setup)
+	login := cfg.ConnConfig.Copy()
+	login.User = "atlas_qgis_1"
+	login.Password = canary
+	refused := func(c *pgx.ConnConfig) {
+		t.Helper()
+		if conn, err := pgx.ConnectConfig(ctx, c); err == nil {
+			_ = conn.Close(ctx)
+			t.Fatal("accepted invalid credentials or TLS")
+		}
+	}
+	bad := login.Copy()
+	bad.TLSConfig = login.TLSConfig.Clone()
+	bad.TLSConfig.ServerName = "invalid.example"
+	refused(bad)
+	bad = login.Copy()
+	bad.TLSConfig = login.TLSConfig.Clone()
+	bad.TLSConfig.RootCAs = x509.NewCertPool()
+	refused(bad)
+	user, err := pgx.ConnectConfig(ctx, login)
+	check(t, err)
+	defer func() { _ = user.Close(ctx) }()
+	_, err = user.Exec(ctx, "SELECT * FROM layers.published, layers.layer_styles, layers.future")
+	check(t, err)
+	if _, err = user.Exec(ctx, "SELECT * FROM layers.source"); err == nil {
+		t.Fatal("source visible")
+	}
+	for _, r := range []string{"atlas_iam_executor", "atlas_role_owner", "etl", "api"} {
+		deny(r, fmt.Sprintf("SELECT pg_terminate_backend(%d)", user.PgConn().PID()))
+	}
+	rotate := request(1, 3, "rotate", reader)
+	rotate.Verifier = verifier(t, rand.Text())
+	apply(rotate)
+	refused(login)
+	upgrade := request(1, 4, "assign", maintainer)
+	if v := apply(upgrade); !v.Enabled || v.Group != maintainer || len(v.Inherited) != 1 || v.Inherited[0] != reader {
+		t.Fatal(v)
+	}
+	reject(create)
+	if v := apply(request(1, 5, "assign", reader)); v.Enabled || !v.Terminated || v.Group != reader {
+		t.Fatal(v)
+	}
+	if err = user.Ping(ctx); err == nil {
+		t.Fatal("session survived downgrade")
+	}
+	reject(setup)
+	sql("GRANT etl TO atlas_qgis_1")
+	reject(request(1, 6, "reenable", reader))
+	if v := apply(request(1, 6, "remove", "")); !v.Terminated || !v.Drift {
+		t.Fatal(v)
+	}
+	sql("REVOKE etl FROM atlas_qgis_1")
+	apply(request(1, 7, "reenable", reader))
+	for _, entry := range [][2]string{
+		{"GRANT SELECT ON layers.source TO atlas_qgis_1", "REVOKE SELECT ON layers.source FROM atlas_qgis_1"},
+		{"CREATE SCHEMA own AUTHORIZATION atlas_qgis_1", "DROP SCHEMA own"},
+		{"GRANT CONNECT ON DATABASE atlas TO PUBLIC", "REVOKE CONNECT ON DATABASE atlas FROM PUBLIC"},
+		{"ALTER ROLE atlas_qgis_1 CREATEDB", "ALTER ROLE atlas_qgis_1 NOCREATEDB"},
+		{"GRANT INSERT ON atlas_iam.accounts TO etl", "REVOKE INSERT ON atlas_iam.accounts FROM etl"},
+		{"GRANT CREATE ON SCHEMA atlas_iam TO api", "REVOKE CREATE ON SCHEMA atlas_iam FROM api"},
+		{"ALTER FUNCTION atlas_iam.drain(bigint,uuid) SET search_path=public", "ALTER FUNCTION atlas_iam.drain(bigint,uuid) SET search_path=pg_catalog,pg_temp"},
+		{"GRANT EXECUTE ON FUNCTION atlas_iam.inspect(bigint) TO PUBLIC", "REVOKE EXECUTE ON FUNCTION atlas_iam.inspect(bigint) FROM PUBLIC"},
+	} {
+		sql(entry[0])
+		reject(request(1, 8, "assign", maintainer))
+		sql(entry[1])
+	}
+	apply(request(1, 8, "assign", maintainer))
+	sql("DROP ROLE atlas_qgis_1;CREATE ROLE atlas_qgis_1 LOGIN")
+	reject(request(1, 9, "disable", ""))
+	var enabled bool
+	check(t, admin.QueryRow(ctx, "SELECT rolcanlogin FROM pg_roles WHERE rolname='atlas_qgis_1'").Scan(&enabled))
+	if !enabled {
+		t.Fatal("replacement touched")
+	}
+	// A competing operation waits on the account lock until the first
+	// catalog mutation and its receipt commit together.
+	tx, err := executor.Begin(ctx)
+	check(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	create4 := request(4, 1, "create", reader)
+	state, err := dbtargetdb.New(tx).ApplyChange(ctx, dbtargetdb.ApplyChangeParams{
+		Employee: 4, Operation: create4.OperationID, Generation: 1, Action: "create", TargetGroup: reader,
+	})
+	check(t, err)
+	if state != "applied" {
+		t.Fatal(state)
+	}
+	blocked, cancelWait := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancelWait()
+	if _, err = Apply(blocked, executor, request(4, 2, "assign", maintainer)); err == nil || blocked.Err() == nil {
+		t.Fatal("assignment raced create")
+	}
+	check(t, tx.Commit(ctx))
+	apply(request(4, 2, "assign", maintainer))
+	credential := request(4, 3, "setup", maintainer)
+	credential.Verifier = setup.Verifier
+	apply(credential)
+	login.User = "atlas_qgis_4"
+	qgis, err := pgx.ConnectConfig(ctx, login)
+	check(t, err)
+	defer func() { _ = qgis.Close(ctx) }()
+	// Stop between commit of NOLOGIN and signaling. A redelivery must
+	// complete the exact pending drain and leave only one receipt.
+	reset := request(4, 4, "reset", maintainer)
+	state, err = dbtargetdb.New(executor).ApplyChange(ctx, dbtargetdb.ApplyChangeParams{
+		Employee: 4, Operation: reset.OperationID, Generation: 4, Action: "reset", TargetGroup: maintainer,
+	})
+	check(t, err)
+	if state != "drain" {
+		t.Fatal(state)
+	}
+	refused(login)
+	check(t, qgis.Ping(ctx))
+	credential = request(4, 5, "setup", maintainer)
+	credential.Verifier = setup.Verifier
+	reject(credential)
+	for range 2 {
+		if v := apply(reset); !v.Terminated || v.Enabled || v.Drift {
+			t.Fatal(v)
+		}
+	}
+	if err = qgis.Ping(ctx); err == nil {
+		t.Fatal("session survived reset")
+	}
+	apply(credential)
+	reject(reset)
+	deny("atlas_iam_executor", "DELETE FROM atlas_iam.events")
+	deny("atlas_role_owner", "UPDATE atlas_iam.events SET generation=1")
+	deny("atlas_signal_owner", "DELETE FROM atlas_iam.events")
+	var managed, observed int
+	var audit string
+	check(t, admin.QueryRow(ctx, `SELECT count(*) FILTER (WHERE operation=$1),
+        count(*) FILTER (WHERE origin='observed' AND employee=1),
+        jsonb_agg(e)::text FROM atlas_iam.events e`, reset.OperationID).Scan(&managed, &observed, &audit))
+	if managed != 1 || observed < 4 || strings.Contains(audit, canary) || strings.Contains(audit, setup.Verifier) || strings.Contains(audit, "GRANT") {
+		t.Fatal("unsafe or incomplete reference audit")
+	}
+	sql("DELETE FROM atlas_iam.binding")
+	reject(request(4, 6, "disable", ""))
+	logs, err := container.Logs(ctx)
+	check(t, err)
+	defer func() { _ = logs.Close() }()
+	output, err := io.ReadAll(logs)
+	check(t, err)
+	if !strings.Contains(string(output), "invalid input syntax for type uuid") || !strings.Contains(string(output), "apply_change") || strings.Contains(string(output), canary) || strings.Contains(string(output), setup.Verifier) {
+		t.Fatal("missing statement evidence or credential leaked")
+	}
+}

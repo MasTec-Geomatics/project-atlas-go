@@ -14,6 +14,38 @@ type AtlasAuthBootstrap struct {
 	SealedAt  pgtype.Timestamptz
 }
 
+type AtlasAuthDatabaseOperation struct {
+	OperationID   pgtype.UUID
+	UserID        int64
+	Generation    int64
+	CurrentIntent bool
+	RequestedAt   pgtype.Timestamptz
+	ActorID       pgtype.Int8
+	ActorLink     pgtype.Int8
+	KeyHash       []byte
+	RequestHash   []byte
+	Action        string
+	Urgent        bool
+	Desired       string
+	DesiredGroup  string
+	SetupUntil    pgtype.Timestamptz
+	State         string
+	NextCheck     pgtype.Timestamptz
+	Attempts      int32
+	Login         string
+	Observed      string
+	ObservedGroup string
+	Inherited     []string
+	Drift         bool
+	Terminated    bool
+}
+
+type AtlasAuthDatabaseSuspension struct {
+	OperationID pgtype.UUID
+	UserID      int64
+	State       string
+}
+
 type AtlasAuthEffectivePermission struct {
 	UserID     int64
 	Permission string
@@ -79,6 +111,18 @@ type AtlasAuthPolicyReceipt struct {
 	RoleID      int64
 	Version     int64
 	OperationID pgtype.UUID
+}
+
+type AtlasAuthProviderRetry struct {
+	OperationID  pgtype.UUID
+	UserID       int64
+	LinkIds      []int64
+	EnrollmentID pgtype.UUID
+	Issuer       pgtype.Text
+	Recipient    pgtype.Text
+	Attempts     int32
+	DueAt        pgtype.Timestamptz
+	Confirmed    bool
 }
 
 type AtlasAuthProviderRevocation struct {
