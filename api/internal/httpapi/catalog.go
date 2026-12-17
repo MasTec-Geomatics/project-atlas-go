@@ -23,6 +23,7 @@ type Authorizer interface {
 }
 
 type CatalogAccess struct {
+	IAM        *IAMAccess
 	Reader     Catalog
 	Authorizer Authorizer
 	Loads      LoadAccess

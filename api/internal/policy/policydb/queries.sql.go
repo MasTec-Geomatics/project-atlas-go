@@ -57,10 +57,11 @@ func (q *Queries) CreateRole(ctx context.Context, name string) (int64, error) {
 
 const currentActor = `-- name: CurrentActor :one
 SELECT u.authentication_cutoff,
+    (i.retired_at IS NULL AND atlas_auth.full_admin(u.id))::boolean AS authorized,
     ARRAY(SELECT e.permission FROM atlas_auth.effective_permissions e WHERE e.user_id=u.id)::text[] AS permissions
 FROM atlas_auth.users u JOIN atlas_auth.external_identities i ON i.user_id=u.id
-WHERE u.id = $1::bigint AND i.issuer=$2::text AND i.subject=$3::text AND i.retired_at IS NULL
-    AND atlas_auth.full_admin(u.id) AND EXISTS(SELECT FROM atlas_auth.policy_activation)
+WHERE u.id = $1::bigint AND i.issuer=$2::text AND i.subject=$3::text
+    AND EXISTS(SELECT FROM atlas_auth.policy_activation)
 `
 
 type CurrentActorParams struct {
@@ -71,13 +72,14 @@ type CurrentActorParams struct {
 
 type CurrentActorRow struct {
 	AuthenticationCutoff pgtype.Timestamptz
+	Authorized           bool
 	Permissions          []string
 }
 
 func (q *Queries) CurrentActor(ctx context.Context, arg CurrentActorParams) (CurrentActorRow, error) {
 	row := q.db.QueryRow(ctx, currentActor, arg.Actor, arg.Issuer, arg.Subject)
 	var i CurrentActorRow
-	err := row.Scan(&i.AuthenticationCutoff, &i.Permissions)
+	err := row.Scan(&i.AuthenticationCutoff, &i.Authorized, &i.Permissions)
 	return i, err
 }
 
@@ -86,7 +88,8 @@ SELECT r.version, (r.retired_at IS NOT NULL)::boolean AS retired,
     ARRAY(SELECT p.permission FROM atlas_auth.role_permissions p
         WHERE p.role_id=r.id ORDER BY p.permission)::text[] AS permissions,
     EXISTS(SELECT FROM atlas_auth.user_roles a WHERE a.role_id=r.id AND a.user_id=$1::bigint) AS shared,
-    EXISTS(SELECT FROM atlas_auth.user_roles a WHERE a.role_id=r.id AND a.user_id=$2::bigint) AS assigned
+    coalesce((SELECT a.assignment_id::text FROM atlas_auth.user_roles a
+              WHERE a.role_id=r.id AND a.user_id=$2::bigint), '')::text AS assignment_id
 FROM atlas_auth.roles r WHERE r.id=$3::bigint
 `
 
@@ -97,11 +100,11 @@ type CurrentRoleParams struct {
 }
 
 type CurrentRoleRow struct {
-	Version     int64
-	Retired     bool
-	Permissions []string
-	Shared      bool
-	Assigned    bool
+	Version      int64
+	Retired      bool
+	Permissions  []string
+	Shared       bool
+	AssignmentID string
 }
 
 func (q *Queries) CurrentRole(ctx context.Context, arg CurrentRoleParams) (CurrentRoleRow, error) {
@@ -112,7 +115,7 @@ func (q *Queries) CurrentRole(ctx context.Context, arg CurrentRoleParams) (Curre
 		&i.Retired,
 		&i.Permissions,
 		&i.Shared,
-		&i.Assigned,
+		&i.AssignmentID,
 	)
 	return i, err
 }
@@ -212,15 +215,17 @@ func (q *Queries) RecordDecision(ctx context.Context, arg RecordDecisionParams) 
 
 const revokeRole = `-- name: RevokeRole :execrows
 DELETE FROM atlas_auth.user_roles WHERE user_id=$1 AND role_id=$2
+    AND assignment_id::text=$3::text
 `
 
 type RevokeRoleParams struct {
-	UserID int64
-	RoleID int64
+	UserID       int64
+	RoleID       int64
+	AssignmentID string
 }
 
 func (q *Queries) RevokeRole(ctx context.Context, arg RevokeRoleParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeRole, arg.UserID, arg.RoleID)
+	result, err := q.db.Exec(ctx, revokeRole, arg.UserID, arg.RoleID, arg.AssignmentID)
 	if err != nil {
 		return 0, err
 	}

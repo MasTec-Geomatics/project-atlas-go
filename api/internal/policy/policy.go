@@ -19,6 +19,7 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/policy/policydb"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -31,6 +32,7 @@ const (
 )
 
 var (
+	ErrInvalid  = errors.New("invalid policy request")
 	ErrDenied   = errors.New("policy change denied")
 	ErrConflict = errors.New("policy change conflicts with current state")
 )
@@ -45,6 +47,9 @@ type Change struct {
 	Name        string
 	Permissions []string
 	UserID      int64
+	// Revoke binds the reviewed grant. Omit on other operations to preserve
+	// the request hashes of existing policy receipts.
+	AssignmentID string `json:",omitempty"`
 }
 
 // Result identifies the original committed decision on a retry.
@@ -90,9 +95,15 @@ func (r Change) apply(ctx context.Context, q *policydb.Queries, actor identity.S
 		return Result{}, err
 	}
 	if !time.Now().Before(actor.ExpiresAt) || !identity.SessionCurrent(actor.AuthenticatedAt, authority.AuthenticationCutoff) {
+		return Result{}, identity.ErrUnauthenticated
+	}
+	if !authority.Authorized {
 		return Result{}, ErrDenied
 	}
-	if !r.valid() || (r.Action == Assign && r.UserID == actor.EmployeeID) {
+	if !r.valid() {
+		return Result{}, ErrInvalid
+	}
+	if r.Action == Assign && r.UserID == actor.EmployeeID {
 		return Result{}, ErrDenied
 	}
 	key := sha256.Sum256([]byte(r.Key))
@@ -148,7 +159,15 @@ func (r Change) apply(ctx context.Context, q *policydb.Queries, actor identity.S
 }
 
 func (r Change) valid() bool {
-	if strings.TrimSpace(r.Key) == "" || !utf8.ValidString(r.Key) {
+	if strings.TrimSpace(r.Key) == "" || len(r.Key) > 128 || !utf8.ValidString(r.Key) {
+		return false
+	}
+	if r.Action == Revoke {
+		var id pgtype.UUID
+		if err := id.Scan(r.AssignmentID); err != nil || id.String() != r.AssignmentID {
+			return false
+		}
+	} else if r.AssignmentID != "" {
 		return false
 	}
 	if r.Action != Create && (r.RoleID < 1 || r.Version < 1) {
@@ -182,7 +201,7 @@ func (r Change) authorize(role policydb.CurrentRoleRow, held []string) error {
 	}
 	grants := r.Permissions
 	if r.Action == Assign {
-		if role.Assigned {
+		if role.AssignmentID != "" {
 			return ErrConflict
 		}
 		grants = role.Permissions
@@ -204,7 +223,10 @@ func (r Change) write(ctx context.Context, q *policydb.Queries) (int64, error) {
 		if r.Action == Assign {
 			changed, err = q.AssignRole(ctx, policydb.AssignRoleParams{UserID: r.UserID, RoleID: id})
 		} else {
-			changed, err = q.RevokeRole(ctx, policydb.RevokeRoleParams{UserID: r.UserID, RoleID: id})
+			changed, err = q.RevokeRole(ctx, policydb.RevokeRoleParams{UserID: r.UserID, RoleID: id, AssignmentID: r.AssignmentID})
+			if err == nil && changed == 0 {
+				return 0, ErrConflict
+			}
 		}
 		if err == nil && changed != 1 {
 			return 0, ErrDenied
@@ -232,7 +254,7 @@ func snapshot(row policydb.CurrentRoleRow) ([]byte, error) {
 	if row.Version == 0 {
 		return nil, nil
 	}
-	return json.Marshal(map[string]any{"version": row.Version, "retired": row.Retired, "permissions": row.Permissions, "assigned": row.Assigned})
+	return json.Marshal(map[string]any{"version": row.Version, "retired": row.Retired, "permissions": row.Permissions, "assigned": row.AssignmentID != "", "assignment_id": row.AssignmentID})
 }
 
 func (r Change) decision(actor identity.Subject) policydb.RecordDecisionParams {
@@ -254,6 +276,10 @@ func (r Change) failure(ctx context.Context, db *pgxpool.Pool, actor identity.Su
 	var pg *pgconn.PgError
 	errors.As(cause, &pg)
 	switch {
+	case errors.Is(cause, identity.ErrUnauthenticated):
+		d.Outcome, d.Reason = "denied", "invalid_session"
+	case errors.Is(cause, ErrInvalid):
+		d.Outcome, d.Reason = "denied", "invalid_request"
 	case errors.Is(cause, ErrConflict), pg != nil && pg.Code == "23505":
 		cause = ErrConflict
 		d.Outcome, d.Reason = "denied", "conflict"

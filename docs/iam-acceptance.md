@@ -1,6 +1,6 @@
 # IAM acceptance contracts
 
-**Phases 3 and 4 have local fixture evidence.** Phases 5–8 and full cross-cutting evidence remain pending. This file defines independent acceptance contracts for phases 3–8 of
+**Phases 3–5 have local fixture evidence.** Phases 6–8 and full cross-cutting evidence remain pending. This file defines independent acceptance contracts for phases 3–8 of
 the [IAM roadmap](iam-roadmap.md) and [ADR 0028](adr/0028-centralized-identity-and-access-management.md).
 The project owner approved the design in [PR #37](https://github.com/MasTec-Geomatics/project-atlas-go/pull/37) on 2026-12-16.
 
@@ -116,9 +116,9 @@ unmapped.
 | IAM-4-R02 | Revoke while a write is in flight. | Local writes serialize with the revoke. Either the write committed before it, or it is denied. No third outcome. |
 | IAM-4-R03 | A load already queued when its submitter is revoked. | The committed load continues under service authority with the original actor recorded. A new command by the revoked user is 403. The user's session never becomes service authority. |
 | IAM-4-R04 | Deactivate, reactivate, then replay a token issued before deactivation, including after refresh. | 401 for any session authenticated before the durable cutoff. Fresh authentication after reactivation succeeds. If the adapter cannot prove session start, fail closed. |
-| IAM-4-R05 | Unlink an employee while a session and an outstanding challenge exist. This is separate from deactivation and recovery. Use real PostgreSQL and the test adapter. **Due with the Phase 5 link administration operation.** Until then, run it against the committing database function if one exists. | In the committing transaction, the challenge is expired and the durable cutoff advances. A token authenticated before the cutoff gets 401, including after refresh. The employee's other state is unchanged. One audit row is written. Canary absent. |
-| IAM-4-R06 | Run recovery of a link, with old proof unavailable and a second administrator approving. Use the same checks as IAM-4-R05. **Due with the Phase 5 recovery operation.** | The same cutoff and challenge-expiry results as IAM-4-R05, with both actors audited. The retired pair is preserved and no longer authorizes. |
-| IAM-4-R07 | After a verified relink, present three tokens: one authenticated before the cutoff, one refreshed from a pre-cutoff session, and one from fresh authentication after the relink. Run it for unlink and for recovery. **Due with Phase 5.** Fail-closed handling when the adapter cannot prove session start is covered by IAM-4-R04. | The stale token and the refreshed pre-cutoff token get 401. The fresh authentication succeeds. The old pair stays denied. |
+| IAM-4-R05 | Unlink an employee while a session and an outstanding challenge exist. This is separate from deactivation and recovery. Use real PostgreSQL and the test adapter. | In the committing transaction, the challenge is expired and the durable cutoff advances. A token authenticated before the cutoff gets 401, including after refresh. The employee's other state is unchanged. One audit row is written. Canary absent. |
+| IAM-4-R06 | Run recovery of a link, with old proof unavailable and a second administrator approving. Use the same checks as IAM-4-R05. | The same cutoff and challenge-expiry results as IAM-4-R05, with both actors audited. The retired pair is preserved and no longer authorizes. |
+| IAM-4-R07 | After a verified relink, present three tokens: one authenticated before the cutoff, one refreshed from a pre-cutoff session, and one from fresh authentication after the relink. Run it for unlink and for recovery. Fail-closed handling when the adapter cannot prove session start is covered by IAM-4-R04. | The stale token and the refreshed pre-cutoff token get 401. The fresh authentication succeeds. The old pair stays denied. |
 | IAM-4-C01 | Run controlled concurrent transactions in GT. Hold the first transaction at a test barrier after it acquires the common lock. Start the second, then release the first. Cover every pairing of role edit, retirement, unlink and deactivation that could remove the last full-authority administrator, in both orders. | In every ordering, at least one active, sign-in-capable administrator with an active link and the full administrative permission set remains. The second transaction waits on the common lock, rechecks, and is refused if it would remove the last one. Fixed orderings are used, with no repeat count. |
 | IAM-4-C02 | A delegated editor tries a role containing permissions beyond their own, or one shared through a role they can edit. | Refused. Self-elevation, including through a shared role, is refused. A retried identical request is idempotent. |
 | IAM-4-C03 | Submit a role edit with a stale version precondition. | A conflict result, with the status the published contract defines, and no change. |
@@ -140,8 +140,16 @@ unmapped.
 
 ## 4. Phase 5: IAM administration API
 
-Fixture: generated server and client, Admin, delegated administrator with a
-subset, Standard user.
+The [administration API](iam-administration.md) uses the generated server and
+client, an Admin, a delegated administrator with a subset, and a Standard user.
+Live tenant delivery and session termination remain release checks.
+
+| Cases | Executable evidence |
+| --- | --- |
+| G01, X01–X02 | [Contract checks](../tests/acceptance/iam.sh), [route policy](../tests/acceptance/rbac.sh), [HTTP failures](../api/internal/httpapi/iam_test.go) and [Orval requests](../web/src/api/iam.test.ts) |
+| D01–D05, E01, L01–L03 | [Generated client through the real router](../api/internal/httpapi/iam_lifecycle_test.go), [policy transactions](../api/internal/policy/policy_test.go) and [read projections](../api/internal/iamread/read_test.go) |
+| I01–I03, V01–V05, S01–S04, U01–U02 and Phase 4 R05–R06 | [Employee lifecycle and cutoff tests](../api/internal/lifecycle/lifecycle_test.go), [Clerk loopback tests](../api/internal/clerkadmin/provider_test.go) and the read and router fixtures above |
+| Phase 4 R07 (partial) | The lifecycle fixture checks stale, refreshed and fresh authentication on the retained identity. Authentication with the replacement after recovery and a full unlink and relink remain unverified. |
 
 | ID | Action | Pass evidence |
 | --- | --- | --- |
@@ -150,6 +158,7 @@ subset, Standard user.
 | IAM-5-D02 | Admin approves their own privileged link, or resets another administrator's credentials unilaterally. | Refused. |
 | IAM-5-D03 | Database administration permission used to edit a role or identity link. | 403. |
 | IAM-5-D04 | Before exposing revoke operations through the administrative API, read an assignment, revoke it, then reassign the same role to the same employee without changing the role version. Submit the stale revoke, then a current one. | Verify the assignment instance atomically at revocation. Employee, role and role version alone are insufficient. Reject the stale request and preserve the replacement assignment. A currently authorized revoke targeting the replacement succeeds. |
+| IAM-5-D05 | Connect with distinct ordinary and IAM logins. Exercise the generated client and attempt direct writes with the ordinary credential. | Authorization and denial recording work. PostgreSQL denies employee, identity and assignment changes, direct success audit inserts and assumption of the IAM role with SQLSTATE 42501. IAM operations succeed under the restricted writer. |
 | IAM-5-I01 | Repeat an identical request with the same idempotency key. | Same outcome, one effect, one operation ID. |
 | IAM-5-I02 | Reuse the key with different parameters. | Conflict. Original is unchanged. |
 | IAM-5-I03 | Two concurrent identical requests. | One effect. Both receive the same outcome. |
@@ -161,6 +170,7 @@ subset, Standard user.
 | IAM-5-S01 | Deactivate an employee. | In the committing transaction: sessions blocked, assignments removed, challenges expired, cutoff advanced. Database suspension is requested and shown as pending until confirmed. |
 | IAM-5-S02 | Reactivate. | Starts with no access until fresh decisions and fresh authentication. |
 | IAM-5-S03 | Provider session revocation unsupported or failed. | Local denial is still immediate. Shown as pending external effect. |
+| IAM-5-S04 | Edit contact details between deactivation commit and provider dispatch. Then exercise a delayed operation after reactivation and after a later deactivation. | The edit preserves the pending revocation. Only the current deactivation can revoke sessions. Reactivation cannot overlap an in-flight attempt. |
 | IAM-5-E01 | Effective-access read. | Lists the union with each contributing role. Matches the live authorizer. |
 | IAM-5-U01 | Audit reads. | Allowed for audit permission only. Allowlisted fields. Canary absent in every response, including errors. |
 | IAM-5-U02 | Audit history for each operation above. | A successful change and its audit row commit together. A failure is recorded after rollback. |
@@ -212,6 +222,7 @@ separate roles and pools.
 | IAM-6-R03 | Timeout after the cluster change applied. | Retry reads the receipt and catalog before acting. Applied generation and receipt match. |
 | IAM-6-R04 | Drift introduced out of band (extra group or grant). | Reconciliation reports actual, desired and unknown state separately. A positively identified managed login is contained despite drift. |
 | IAM-6-R05 | Restore an older snapshot of both databases. | Revocations replay first. Stale setup requests are invalidated. Bindings are revalidated. No privilege returns from the snapshot. |
+| IAM-6-R06 | Correct an employee's address after invitation dispatch starts. Reconcile delivery to the superseded recipient, including a timeout. | Check provider state, invalidate the external invitation where supported and audit the outcome. Surface unresolved delivery without resending or reviving the expired Atlas challenge. |
 | IAM-6-Q05 | QGIS regression, using a QGIS-equivalent client. | An approved login using verify-full TLS reads the reference layers and styles. Existing and future object grants, restricted views and loader ownership are unchanged. verify-full is enforced by the client, so a client configured for verify-full refuses a server with a wrong host name or an untrusted certificate. The server cannot force that mode. |
 | IAM-6-Q06 | The queue delivers a duplicate of a legitimate job, with the same operation ID, once or several times. | The cluster change and its receipt are applied once. Later deliveries find the recorded outcome and change nothing. |
 | IAM-6-Q07 | Inspect effective local Compose credentials and exercise the API and ETL worker logins separately against PostgreSQL. Attempt direct changes to employee links, bootstrap seal and IAM audit history, including through role assumption. | Distinct least-privilege logins retain required application and ETL access. Neither service receives initialization, migration, host provisioning or IAM executor credentials. PostgreSQL denies unauthorized writes, audit tampering and escalation. |
@@ -229,6 +240,7 @@ network boundary with the generated types, never hand-written types.
 | IAM-7-S02 | The API returns 403 on an action the UI allowed. | UI trusts the server, shows a denial and does not retain the result. |
 | IAM-7-F01 | The API returns 503, a network failure, or a stale-version conflict. | The error is shown with retry. A stale edit is surfaced for reload without silently overwriting. |
 | IAM-7-F02 | Double click or retry on a mutating action. | One request per operation key. Pending external effects and ambiguous invitations are visible. |
+| IAM-7-F03 | Send repeated caller headers through generated clients, including two Accept tuples on IAM commands. | Preserve all values according to HTTP header semantics and keep the explicit idempotency key authoritative. |
 | IAM-7-U01 | Last administrator removal and self-elevation attempts. | Controls are blocked or the server refusal is shown. |
 | IAM-7-W01 | Onboard via UI, with the test adapter: create employee, invite, assign roles, request database access, then offboard. | Every step completes with no SQL. Final screen shows offboarding as incomplete until verified. |
 | IAM-7-R01 | Database Access, setup and reset screens, including the employee entering a chosen secret. | If the employee's secret is submitted, it goes once, to the authorized same-origin credential operation over the protected channel. That submission is necessary and is not a leak. After submission the canary is absent from the DOM, web storage, URL, history, query cache, console and every other request. No administrator screen ever displays or stores a password, setup authorization or invitation URL. |

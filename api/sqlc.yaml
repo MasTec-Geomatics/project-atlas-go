@@ -66,3 +66,26 @@ sql:
         out: internal/policy/policydb
         sql_package: pgx/v5
         omit_unused_structs: true
+  - engine: postgresql
+    schema: internal/migrations/atlas
+    queries: internal/iamread/queries.sql
+    gen:
+      go:
+        package: iamreaddb
+        out: internal/iamread/iamreaddb
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_json_tags: true
+        emit_empty_slices: true
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+  - engine: postgresql
+    schema: internal/migrations/atlas
+    queries: internal/lifecycle/queries.sql
+    gen:
+      go:
+        package: lifecycledb
+        out: internal/lifecycle/lifecycledb
+        sql_package: pgx/v5
+        omit_unused_structs: true

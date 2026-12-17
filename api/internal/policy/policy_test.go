@@ -112,9 +112,9 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	change(wrong, create, ErrDenied)
 	expired := admin
 	expired.ExpiresAt = time.Now()
-	change(expired, create, ErrDenied)
+	change(expired, create, identity.ErrUnauthenticated)
 	exec("UPDATE atlas_auth.users SET authentication_cutoff=clock_timestamp() WHERE id=1")
-	change(admin, create, ErrDenied)
+	change(admin, create, identity.ErrUnauthenticated)
 	admin.AuthenticatedAt = time.Now()
 	create.Name = "different"
 	change(admin, create, ErrConflict)
@@ -147,11 +147,70 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	change(admin, edit, ErrDenied)
 	exec(`DELETE FROM atlas_auth.user_roles WHERE user_id=1 AND role_id=$1`, first.RoleID)
 	revoke := Change{Key: "revoke", Action: Revoke, RoleID: first.RoleID, Version: next.Version, UserID: 2}
-	change(admin, revoke, nil)
+	assignment := func() string {
+		t.Helper()
+		var id string
+		if err := owner.QueryRow(ctx, "SELECT assignment_id::text FROM atlas_auth.user_roles WHERE user_id=2 AND role_id=$1", first.RoleID).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	change(admin, revoke, ErrInvalid)
+	revoke.AssignmentID = assignment()
+	removed := change(admin, revoke, nil)
+	assert(`SELECT count(*)=1 FROM audit.iam_events WHERE action='revoke_role' AND outcome='success'
+		AND safe_changes->'before'->>'assignment_id'=$1`, revoke.AssignmentID)
 	change(admin, grant, nil) // a replay after revocation must not restore access
 	assert(`SELECT NOT EXISTS(SELECT FROM atlas_auth.user_roles WHERE user_id=2 AND role_id=$1)`, first.RoleID)
+	// IAM-5-D04. A replacement grant can have the same role version.
 	grant.Key, grant.Version = "reassign", next.Version
 	change(admin, grant, nil)
+	replacement := assignment()
+	if replacement == revoke.AssignmentID || change(admin, revoke, nil) != removed {
+		t.Fatal("replacement reused the ID or replay changed the original result")
+	}
+	current := revoke
+	current.AssignmentID = replacement
+	change(admin, current, ErrConflict) // same key, different grant
+	revoke.Key = "stale-revoke"
+	change(admin, revoke, ErrConflict)
+	if assignment() != replacement {
+		t.Fatal("stale revoke changed the replacement")
+	}
+	// IAM-5-I03. Two callers racing to remove the same instance share a receipt.
+	current.Key = "current-revoke"
+	type outcome struct {
+		result Result
+		err    error
+	}
+	start := make(chan struct{})
+	replies := make(chan outcome, 2)
+	for range 2 {
+		go func() {
+			<-start
+			res, err := Apply(ctx, db, admin, current)
+			replies <- outcome{res, err}
+		}()
+	}
+	close(start)
+	a, b := <-replies, <-replies
+	if a.err != nil || b.err != nil || a.result.OperationID == "" || a.result != b.result {
+		t.Fatalf("concurrent revokes: %+v %+v", a, b)
+	}
+	assert(`SELECT NOT EXISTS(SELECT FROM atlas_auth.user_roles WHERE user_id=2 AND role_id=$1)
+		AND (SELECT count(*) FROM audit.iam_events WHERE action='revoke_role' AND outcome='success'
+			AND safe_changes->'before'->>'assignment_id'=$2)=1`, first.RoleID, replacement)
+
+	// A direct writer cannot recycle a historical ID by supplying it explicitly.
+	exec("INSERT INTO atlas_auth.user_roles(user_id,role_id,assignment_id) VALUES(2,$1,$2)", first.RoleID, replacement)
+	inserted := assignment()
+	exec("UPDATE atlas_auth.user_roles SET assignment_id=$1 WHERE user_id=2 AND role_id=$2", replacement, first.RoleID)
+	updated := assignment()
+	if inserted == replacement || updated == replacement || updated == inserted {
+		t.Fatal("direct writer controlled the instance ID")
+	}
+	current.Key = "stale-direct"
+	change(admin, current, ErrConflict)
 	change(admin, Change{Key: "retire", Action: Retire, RoleID: first.RoleID, Version: next.Version}, nil)
 	assert(`SELECT EXISTS(SELECT FROM atlas_auth.roles WHERE id=$1 AND retired_at IS NOT NULL)
 		AND NOT EXISTS(SELECT FROM atlas_auth.effective_permissions WHERE user_id=2 AND permission='check_sources')`, first.RoleID)
@@ -185,16 +244,16 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 
 	// IAM-4-R02. Wait for a known blocked writer before committing revocation.
 	exec(`INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES (4,3)`)
-	countDenied := func() int {
+	countDenied := func(reason string) int {
 		t.Helper()
 		var count int
-		if err := owner.QueryRow(ctx, "SELECT count(*) FROM audit.iam_events WHERE outcome='denied' AND actor_id=1 AND action='create_role' AND reason_code='policy_denied'").Scan(&count); err != nil {
+		if err := owner.QueryRow(ctx, "SELECT count(*) FROM audit.iam_events WHERE outcome='denied' AND actor_id=1 AND action='create_role' AND reason_code=$1", reason).Scan(&count); err != nil {
 			t.Fatal(err)
 		}
 		return count
 	}
-	blockWriter := func(revocation string) {
-		before := countDenied()
+	blockWriter := func(revocation string, want error, reason string) {
+		before := countDenied(reason)
 		t.Helper()
 		holder, err := owner.Begin(ctx)
 		if err != nil {
@@ -221,20 +280,54 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 		if err := holder.Commit(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if err := <-done; !errors.Is(err, ErrDenied) {
+		if err := <-done; !errors.Is(err, want) {
 			t.Fatalf("revoked writer: %v", err)
 		}
 		assert(`SELECT NOT EXISTS(SELECT FROM atlas_auth.roles WHERE name='different')`)
-		if countDenied() != before+1 {
+		if countDenied(reason) != before+1 {
 			t.Fatal("missing independent audit for blocked writer")
 		}
 	}
-	blockWriter("UPDATE atlas_auth.users SET authentication_cutoff=clock_timestamp() WHERE id=1")
+	blockWriter("UPDATE atlas_auth.users SET authentication_cutoff=clock_timestamp() WHERE id=1", identity.ErrUnauthenticated, "invalid_session")
 	admin.AuthenticatedAt = time.Now()
-	blockWriter("DELETE FROM atlas_auth.user_roles WHERE user_id=1 AND role_id=3")
+	blockWriter("DELETE FROM atlas_auth.user_roles WHERE user_id=1 AND role_id=3", ErrDenied, "policy_denied")
 	// Even reading a successful receipt requires current delegation authority.
 	change(admin, grant, ErrDenied)
 	assert(`SELECT count(*)>=2 FROM audit.iam_events WHERE outcome='denied' AND actor_id=1 AND action='create_role' AND reason_code IS NOT NULL`)
 	exec("INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES (1,3)")
-	blockWriter("UPDATE atlas_auth.users SET authentication_cutoff='infinity' WHERE id=1")
+	blockWriter("UPDATE atlas_auth.users SET status='inactive' WHERE id=1", identity.ErrUnauthenticated, "invalid_session")
+	admin.AuthenticatedAt = time.Now()
+	change(admin, grant, ErrDenied)
+	exec("UPDATE atlas_auth.users SET status='active' WHERE id=1")
+	exec("INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES (1,3)")
+	admin.AuthenticatedAt = time.Now()
+	// An alternate active link keeps the employee an administrator, but cannot
+	// authorize a retired binding, even with fresh authentication.
+	exec("INSERT INTO atlas_auth.external_identities(user_id,issuer,subject) VALUES (1,'test','alternate')")
+	blockWriter("UPDATE atlas_auth.external_identities SET retired_at=clock_timestamp() WHERE subject='user1'", identity.ErrUnauthenticated, "invalid_session")
+	admin.AuthenticatedAt = time.Now()
+	change(admin, grant, ErrDenied)
+	admin.Subject = "alternate"
+	change(admin, grant, nil)
+	blockWriter("UPDATE atlas_auth.users SET authentication_cutoff='infinity' WHERE id=1", identity.ErrUnauthenticated, "invalid_session")
+}
+
+// IAM-5-D04. An employee, role and version do not identify a particular grant.
+func TestRevokeRequiresAssignment(t *testing.T) {
+	req := Change{Action: Revoke, Key: "revoke", RoleID: 3, Version: 1, UserID: 1}
+	if req.valid() {
+		t.Fatal("accepted a revoke without a reviewed assignment")
+	}
+	req.AssignmentID = "invalid"
+	if req.valid() {
+		t.Fatal("accepted malformed assignment ID")
+	}
+	req.AssignmentID = "a1b2c3d4-1234-4567-8abc-123456789abc"
+	if !req.valid() {
+		t.Fatal("rejected valid revoke")
+	}
+	req.Action = Assign
+	if req.valid() {
+		t.Fatal("assignment ID supplied for grant")
+	}
 }

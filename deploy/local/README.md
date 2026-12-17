@@ -4,9 +4,9 @@
 
 Import [doppler.env.example](doppler.env.example) into a dedicated **development** config in Doppler. Fill in the blank credentials there. Keep the example free of secrets and never put a populated environment file in the checkout. The local Just recipes load the example as a baseline. Doppler values take precedence.
 
-- Set `POSTGRES_PASSWORD` and `ATLAS_GRAFANA_PASSWORD` to separate, generated passwords for new volumes. Both are required. With existing volumes, supply the existing database credentials and Grafana login. Bootstrap settings do not change accounts or rotate passwords on initialized volumes. Keep the volumes intact.
+- Set `POSTGRES_PASSWORD`, `ATLAS_API_PASSWORD`, `ATLAS_IAM_PASSWORD` and `ATLAS_GRAFANA_PASSWORD` to separate, generated passwords for new volumes. All four are required. Use single-line passwords. With existing volumes, supply the existing database credentials and Grafana login. Bootstrap settings do not change accounts or rotate passwords on initialized volumes. Keep the volumes intact.
 - For sign-in, set `VITE_CLERK_PUBLISHABLE_KEY`, `CLERK_ISSUER`, `ATLAS_API_AUDIENCE` and `CLERK_JWT_KEY` from the same development instance. See the sign-in instructions below. The public key needs actual PEM line breaks. Keep Clerk secret keys out of the frontend.
-- Keep the database names `atlas` and `reference`, the Compose hostname `postgis` and the internal API port 8000. The Go clients read `PGUSER` and `PGPASSWORD` from the Postgres settings. Leave credentials out of the two URLs. Never point this stack at a shared or production database. Startup applies migrations automatically.
+- Keep the database names `atlas` and `reference`, the Compose hostname `postgis` and the internal API port 8000. Compose supplies `PGUSER` and `PGPASSWORD` separately for each service. Leave credentials out of the two URLs. Never point this stack at a shared or production database. Startup applies migrations automatically.
 - Use `ATLAS_API_PORT` for the host API port. Keep `ATLAS_WEB_ORIGIN` in sync with `ATLAS_WEB_PORT`. The published ports are restricted to loopback. The default Grafana login name is `admin`.
 
 From the repository root, substitute your project and config names. Use the same config for every local command.
@@ -19,7 +19,7 @@ doppler run --project YOUR_PROJECT --config dev -- just local-down
 
 Open [Atlas](http://localhost:18000/admin/reference/sources) and [Grafana](http://localhost:13000). The direct API listens on `127.0.0.1:18080`. Grafana provisions Prometheus, Loki, Tempo and the Atlas API health dashboard. Only the public Clerk publishable key and application version enter the web build. Avoid printing resolved Compose configuration because it contains passwords.
 
-The API uses separate connections to `atlas` and `reference`. Check `GET /api/health` for process liveness and `GET /api/ready` for database connectivity. On an isolated stack, stop PostGIS briefly, call readiness and capture the `X-Request-ID` from the 503 response. In Grafana Explore, query Loki with `{service_name="atlas-api"} | request_id="<id>"`, open the corresponding `trace_id` in Tempo and check `atlas_http_requests_total{http_response_status_code="503"}` in Prometheus. Start PostGIS and verify readiness returns 200 again.
+The API has separate authorization and IAM pools on `atlas` and an ordinary pool on `reference`. Check `GET /api/health` for process liveness and `GET /api/ready` for database connectivity. On an isolated stack, stop PostGIS briefly, call readiness and capture the `X-Request-ID` from the 503 response. In Grafana Explore, query Loki with `{service_name="atlas-api"} | request_id="<id>"`, open the corresponding `trace_id` in Tempo and check `atlas_http_requests_total{http_response_status_code="503"}` in Prometheus. Start PostGIS and verify readiness returns 200 again.
 
 This exercise was run locally. Grafana returned the correlated Loki log and Tempo error span, the Prometheus series for the 503 and the provisioned API dashboard. A deliberate DNS failure in an isolated queued load was also verified through the Loki worker event, matching Tempo extract span and Prometheus stage metric. Broader dashboard coverage is tracked in the implementation status.
 
@@ -29,7 +29,12 @@ The collector configuration follows Grafana's [Alloy OTLP pipeline](https://graf
 
 Use `doppler run --project YOUR_PROJECT --config dev -- docker compose --env-file deploy/local/doppler.env.example -f deploy/local/compose.yaml run --build --rm migrate atlas` and then the same command with `reference`. Each database maintains its own Goose version history. The reference target also migrates River in `atlas_jobs`. The executable checks the connected database name before writing and applies only forward migrations. It is separate from the HTTP startup path.
 
-To exercise fresh-volume startup after building the migration image, run `deploy/local/test-startup.sh`. It delays initialization in a disposable Compose project, runs both migrations, checks the resulting tables over TCP and removes only that project’s volumes. Local migrations and the API use the same fixture account. A separate API role needs `CONNECT` to both databases. In `atlas`, apply the [API authorization and denial audit grants](../../docs/application-rbac.md#database-access).
+To exercise fresh-volume startup after building the migration image, run `deploy/local/test-startup.sh`. It delays initialization in a disposable Compose project, runs both migrations, tests first and repeat grant setup and removes only that project’s volumes.
+
+The one-shot `api-grants` service runs as the local owner after both migrations. It creates missing runtime logins, verifies existing logins without rotating their passwords and applies the [Atlas](atlas-grants.sql) and [reference](reference-api-grants.sql) grants. Reserve both names for these restricted roles. Correct any conflicting credentials or older excessive grants before starting the API. The API receives no owner password.
+
+- `atlas_api` uses `ATLAS_API_PASSWORD` as its `PGPASSWORD` for [authorization and denials](../../docs/application-rbac.md#database-access) and reference operations.
+- `atlas_iam` uses `ATLAS_IAM_PASSWORD` with `ATLAS_IAM_USER=atlas_iam` only for [IAM administration](../../docs/iam-administration.md#atlas-grants). Neither the worker nor the web build receives these credentials.
 
 In `reference`, grant `USAGE` on `atlas_etl` and `SELECT` on its `datasets`, `sources` and `source_revisions` tables for catalog reads. Add only the privileges needed for enabled operations. Unqualified names below belong to `atlas_etl`.
 
@@ -69,7 +74,9 @@ Run both migrations. Configure the development tenant to include exactly the con
 
 Open `http://localhost:18000/admin/reference/sources` and sign in. For localhost, use the configured ingress port in both the origin and browser URL. For example, set `ATLAS_WEB_PORT=18001` and `ATLAS_WEB_ORIGIN=http://localhost:18001` in Doppler before starting the stack, then open `http://localhost:18001/admin/reference/sources`. The API compares the signed session's authorized party against that single origin. HTTP is allowed only in development for localhost, 127.0.0.1 or [::1]. All other origins and the Clerk issuer require HTTPS.
 
-Atlas enforces its own permissions. Even catalog reads require `view_reference` from the [activated graph](../../docs/application-rbac.md). Use the [transition procedure](../../docs/iam-transition.md) for an existing Phase 3 seal. The current Compose services share database initialization credentials. Use disposable fixtures only until Phase 6 isolates runtime logins (IAM-6-Q07).
+For authorized invitation and session management, configure the backend-only `CLERK_SECRET_KEY` in Doppler for the same tenant. Leave it unset for ordinary local tests. See [Clerk release checks](../../docs/iam-administration.md#clerk-and-release-evidence).
+
+Atlas enforces its own permissions. Even catalog reads require `view_reference` from the [activated graph](../../docs/application-rbac.md). Use the [transition procedure](../../docs/iam-transition.md) for an existing Phase 3 seal. The local ETL worker still uses the initialization login. Use disposable fixtures only until the worker is isolated (IAM-6-Q07).
 
 The local Compose worker starts after the reference migration service completes. It uses a named artifact volume and configurable concurrency. The API and worker can be built and released separately. The default local stack serves the home page and keeps protected routes closed until sign-in is configured.
 

@@ -45,7 +45,7 @@ Clerk provides temporary sign-in. Okta integration depends on corporate availabi
 
 ### Approved IAM data model
 
-[ADR 0028](adr/0028-centralized-identity-and-access-management.md) and the [transition plan](iam-roadmap.md) separate current behavior from the approved target. The [Phase 3 implementation](identity-foundation.md) stores employees, exact external identity bindings, a permanent bootstrap seal and audit events. The [Phase 4 authorizer](application-rbac.md) consults current employee assignments and explicit permissions on non-retired roles. Legacy grants are migration evidence only. Database intent and worker receipts remain future work. The original `operations.users` and role tables were design sketches. Do not create a second employee store.
+[ADR 0028](adr/0028-centralized-identity-and-access-management.md) and the [transition plan](iam-roadmap.md) separate current behavior from the approved target. The [Phase 3 implementation](identity-foundation.md) stores employees, exact external identity bindings, a permanent bootstrap seal and audit events. The [Phase 4 authorizer](application-rbac.md) consults current employee assignments and explicit permissions on non-retired roles. Legacy grants are migration evidence only. The [administration API](iam-administration.md) uses a dedicated restricted Atlas pool for employee decisions, enrollment proof and durable suspension intent. The ordinary Atlas pool retains authorization lookups and denial recording only. Database execution and worker receipts remain Phase 6 work. The original `operations.users` and role tables were design sketches. Do not create a second employee store.
 
 | Authority | Relationships and integrity |
 | --- | --- |

@@ -19,6 +19,26 @@ type AtlasAuthEffectivePermission struct {
 	Permission string
 }
 
+type AtlasAuthEnrollment struct {
+	ID          pgtype.UUID
+	UserID      int64
+	Action      string
+	Issuer      string
+	Subject     string
+	LinkID      pgtype.Int8
+	RequestedBy int64
+	Independent bool
+	ExpiresAt   pgtype.Timestamptz
+	State       string
+}
+
+type AtlasAuthExternalEffect struct {
+	OperationID pgtype.UUID
+	UserID      int64
+	Kind        string
+	State       string
+}
+
 type AtlasAuthExternalIdentity struct {
 	ID        int64
 	UserID    int64
@@ -26,6 +46,17 @@ type AtlasAuthExternalIdentity struct {
 	Subject   string
 	LinkedAt  pgtype.Timestamptz
 	RetiredAt pgtype.Timestamptz
+}
+
+type AtlasAuthLifecycleReceipt struct {
+	ActorScope   []byte
+	KeyHash      []byte
+	RequestHash  []byte
+	OperationID  pgtype.UUID
+	UserID       int64
+	Version      int64
+	EnrollmentID pgtype.UUID
+	State        string
 }
 
 type AtlasAuthPermission struct {
@@ -48,6 +79,12 @@ type AtlasAuthPolicyReceipt struct {
 	RoleID      int64
 	Version     int64
 	OperationID pgtype.UUID
+}
+
+type AtlasAuthProviderRevocation struct {
+	OperationID pgtype.UUID
+	UserID      int64
+	State       string
 }
 
 type AtlasAuthRecoverySeal struct {
@@ -93,11 +130,14 @@ type AtlasAuthUser struct {
 	AuthenticationCutoff pgtype.Timestamptz
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
+	Version              int64
+	DeactivationID       pgtype.UUID
 }
 
 type AtlasAuthUserRole struct {
-	UserID int64
-	RoleID int64
+	UserID       int64
+	RoleID       int64
+	AssignmentID pgtype.UUID
 }
 
 type AuditIamEvent struct {
