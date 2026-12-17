@@ -1,0 +1,401 @@
+method,destination,compatibility,requirements,origin
+1,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+10,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+1001,boundaries.states,existing,Seed configuration only. Verify boundary IDs and coverage.,Atlas f9ecbeff
+1002,boundaries.counties,existing,Seed configuration only. Verify boundary IDs and coverage.,Atlas f9ecbeff
+1003,boundaries.places,existing,Seed configuration only. Verify boundary IDs and coverage.,Atlas f9ecbeff
+1004,hydro.wetlands,existing,"Seed configuration only. Verify state layers, geometry and row counts.",Atlas f9ecbeff
+1005,hydro.flowlines,existing,"Seed configuration only. Release HEAD returned 200 with a strong validator and 21,912,902,433 bytes. Full archive and publication remain unverified.",Atlas f9ecbeff
+1006,hydro.waterbodies,existing,"Seed configuration only. Release HEAD returned 200 with a strong validator and 21,912,902,433 bytes. Full archive and publication remain unverified.",Atlas f9ecbeff
+1007,hydro.flood_fema,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1008,hydro.flood_ble,existing,Seed configuration only. Recheck the historical pagination failure against the complete service.,Atlas f9ecbeff
+1009,hydro.stream_segments,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1010,hydro.stream_segment_areas,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1011,hydro.assessment_units,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1012,hydro.assessment_unit_lines,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1013,hydro.water_quality_stations,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1014,hydro.major_aquifers,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1015,hydro.minor_aquifers,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1016,hydro.water_planning_regions,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1017,hydro.groundwater_management_areas,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1018,hydro.groundwater_districts,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1019,hydro.river_basins,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1020,hydro.major_reservoirs,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1021,hydro.edwards_aquifer_zones,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1022,hydro.dams,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1023,utilities.water_wells,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1024,utilities.well_reports,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1025,utilities.plugging_reports,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1026,soils.map_units,existing,"Seed configuration only. Shorthand BBOX returned features in a bounded live check. The same hits request omitted a feature count, so full publication remains unverified.",Atlas f9ecbeff
+1027,soils.geology_rock_units,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1028,soils.geology_faults,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1029,soils.geology_unit_names,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1030,soils.quaternary_faults,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1031,environment.critical_habitat,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1032,environment.critical_habitat_proposed,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1033,environment.superfund_sites,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1034,environment.risk_index_tracts,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1035,environment.ecoregions,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1036,energy.transmission_lines_hifld,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1037,energy.transmission_lines_txdot,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1038,energy.transmission_lines_osm,existing,Seed configuration only. Verify the Texas PBF and line counts.,Atlas f9ecbeff
+1039,energy.crez_transmission_lines,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1040,energy.substations,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1041,energy.power_plants,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1042,energy.retail_service_territories,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1043,energy.wind_turbines,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1044,energy.solar_plants,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1045,energy.interstate_pipelines,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1046,energy.pipelines_coastal,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1047,energy.oilgas_wells_coastal,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1048,energy.pipelines,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1049,energy.oilgas_wells,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1050,energy.oilgas_well_bottoms,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1051,energy.oilgas_well_paths,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1052,land.rrc_survey,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1053,land.rrc_survey_lines,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1054,land.rrc_survey_abstracts,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1055,land.rrc_survey_labels,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1056,land.rrc_base_air_l,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1057,land.rrc_base_cem_l,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1058,land.rrc_base_cem_p,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1059,land.rrc_base_cit_p,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1060,land.rrc_base_cty_g,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1061,land.rrc_base_cty_k,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1062,land.rrc_base_gov_l,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1063,land.rrc_base_rail_l,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1064,land.rrc_base_road_l,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1065,land.rrc_base_subd_l,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1066,land.rrc_base_subd_labpt,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1067,land.rrc_base_watr_a,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1068,land.rrc_base_watr_l,existing,Seed configuration only. Verify county coverage and layer availability.,Atlas f9ecbeff
+1069,transportation.roads,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1070,transportation.functional_classification,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1071,transportation.railroads,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1072,transportation.special_use_airspace,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1073,transportation.military_training_routes,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1074,transportation.class_airspace,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1075,transportation.airports,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1076,cultural.nrhp,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1077,cultural.nrhp_districts,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1078,cultural.markers,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1079,cultural.cemeteries,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1080,cultural.cemetery_points_txdot,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1081,cultural.cemeteries_txdot,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1082,cultural.surveyed_resources,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1083,cultural.museums,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1084,cultural.courthouses,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1085,cultural.historic_survey_areas,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1086,cultural.historic_trails,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1087,cultural.historic_highways,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1088,cultural.state_historic_sites,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1089,land.coastal_zone,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1090,land.psf_lands,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1091,land.psf_uplands,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1092,land.state_agency_lands,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1093,land.misc_easements,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1094,land.easement_points,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1095,land.pipeline_easements,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1096,land.oilgas_leases_active,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1097,land.oilgas_leases_inactive,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1098,land.oilgas_units_active,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1099,land.oilgas_units_inactive,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+11,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+1100,land.pooling_agreements,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1101,land.hard_minerals,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1102,land.renewable_energy_leases,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1103,land.groundwater_leases,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1104,land.upland_leases,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1105,land.coastal_lease_areas,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1106,land.coastal_lease_points,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1107,land.submerged_otls,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1108,land.submerged_tracts,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1109,land.submerged_tract_lines,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1110,land.submerged_tract_numbers,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1111,land.coastal_boundary_survey,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1112,land.critical_erosion_areas,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1113,hydro.nhdplus_hr,configuration,"Legacy archive available by HU4 in CONUS. USGS identifies NHD, WBD and NHDPlus HR as legacy following 2024 transition. Historical comparison only.",Atlas review
+1114,,unresolved,"File geodatabase covers available coordinates of unrestricted listings only. Confirm currency, download target and geometry before screening.",Atlas review
+1115,,manual,Texas report proposed state geodatabase and attribute tables. Confirm vintage and keys before substituting for WFS.,Atlas review
+1116,,manual,Report identifies a frozen fallback after portal retirement. Confirm release date and terms independently of NASA mirror.,Atlas review
+1117,,restricted,"Texas report, November 2026. Project-area request. Verify eligibility and retention.",Atlas review
+1118,,restricted,"Texas report, November 2026. Individual qualifications and access required. Exclude sensitive data.",Atlas review
+1119,,unresolved,"Texas report, November 2026. No statewide feed identified for water, sewer, storm, gas distribution or culverts. Request owner records.",Atlas review
+1120,,unresolved,"Texas report, November 2026. Historical search did not identify public coverage.",Atlas review
+1121,,manual,"Texas report, November 2026. HUC-8 alternative to layer 8. Check revised watersheds. https://www.twdb.texas.gov/flood/science/ble.asp",Atlas review
+1122,,manual,"Texas report, November 2026. Integrated Report cycle. Verify edition against REST. https://www.tceq.texas.gov/waterquality/tmdl/hydromaps.html",Atlas review
+1123,,manual,"Texas report, November 2026. Historical nightly update claim. Compare statewide extract against service. https://www.twdb.texas.gov/mapping/gisdata.asp",Atlas review
+1124,,manual,"Texas report, November 2026. Public cemetery and marker files may lack exact locations. https://atlas.thc.texas.gov/Data/GISData",Atlas review
+1125,,manual,"Texas report, November 2026. Annual Texas file geodatabase with attribute tables. Check joins separately from WFS polygons. https://www.nrcs.usda.gov/node/1619",Atlas review
+1126,,manual,"County appraisal district or vendor parcel data translated to a statewide schema. Verify county-year completeness, permitted owner fields and bulk export.",Atlas review
+1127,,display,Legacy parcels and selected proposed ROW parcels. Approximate only. Request absent maps through Open Records. Submission template does not grant extraction.,Atlas review
+1128,storage.naip,enhancement,"Select county manifest, verify codec, retain raster externally.",Atlas review
+1129,storage.naip,enhancement,"Select county manifest, verify codec, retain raster externally.",Atlas review
+1130,boundaries.places,configuration,"Polygon. ID, Name, COUNTY, ChangeDate. Check court and annexation records against each effective date. Multi-party credits. Latest WKID 26916. JSON, geoJSON, PBF. Cap 2000, pagination false. Test FID list completeness and bounded ID batches before approval.",Atlas review
+1131,land.plss_sections,configuration,"Polygon. PLSSID and FRSTDIVID candidate keys. Compare survey plats, exceptions and fractional sections. Latest WKID 3814. JSON, geoJSON, PBF. Cap 1000, pagination false. Test FID list completeness and bounded ID batches before approval.",Atlas review
+1132,land.school_trust_lands,configuration,"Polygon. Own_Type and Own_Name. Credits PAD-US 2.1 (2020) and MARIS. Confirm trust status independently. Latest WKID 3814. JSON, geoJSON, PBF. Cap 1000, pagination false. Test FID list completeness and bounded ID batches before approval.",Atlas review
+1133,transportation.roads,configuration,"Polyline. MDOT local roads only. SRI, MP_START, MP_END, ROUTE_CLAS, ROAD_NAME, COUNTY. Preserve linear referencing and review classes 4–8 and 10 separately. Latest WKID 3814. JSON, geoJSON, PBF. Cap 2000, pagination false. Test FID list completeness and bounded ID batches before approval.",Atlas review
+1134,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Reconcile effective boundaries with issuing authorities.",Atlas review
+1135,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Reconcile effective boundaries with issuing authorities.",Atlas review
+1136,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Reconcile effective boundaries with issuing authorities.",Atlas review
+1137,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Reconcile effective boundaries with issuing authorities.",Atlas review
+1138,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Reconcile effective boundaries with issuing authorities.",Atlas review
+1139,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Compare plat identifiers and survey vintages.",Atlas review
+1140,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Compare plat identifiers and survey vintages.",Atlas review
+1141,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Compare plat identifiers and survey vintages.",Atlas review
+1142,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Locate current instrument and termination date.",Atlas review
+1143,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Historical locator. Pull current station record, epoch and recovery notes.",Atlas review
+1144,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Historical locator. Pull current station record, epoch and recovery notes.",Atlas review
+1145,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Confirm legal interest against recorded documents.",Atlas review
+1146,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Confirm legal interest against recorded documents.",Atlas review
+1147,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Screen against current regulator records and resolve status by permit or site ID.",Atlas review
+1148,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Screen against current regulator records and resolve status by permit or site ID.",Atlas review
+1149,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Screen against current regulator records and resolve status by permit or site ID.",Atlas review
+1150,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Screen against current regulator records and resolve status by permit or site ID.",Atlas review
+1151,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Screen against current regulator records and resolve status by permit or site ID.",Atlas review
+1152,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Screen against current regulator records and resolve status by permit or site ID.",Atlas review
+1153,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Confirm disclosure limits and positional reliability with custodian.",Atlas review
+1154,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Confirm disclosure limits and positional reliability with custodian.",Atlas review
+1155,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Confirm disclosure limits and positional reliability with custodian.",Atlas review
+1156,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Review scale and underlying mapping before regional screening.",Atlas review
+1157,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Review scale and underlying mapping before regional screening.",Atlas review
+1158,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Review scale and underlying mapping before regional screening.",Atlas review
+1159,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Reconcile IDs and status with responsible agency.",Atlas review
+1160,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Reconcile IDs and status with responsible agency.",Atlas review
+1161,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Reconcile IDs and status with responsible agency.",Atlas review
+1162,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Reconcile IDs and status with responsible agency.",Atlas review
+1163,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Historical comparison only. Verify effective products with FEMA.",Atlas review
+1164,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Check operator and MDOT changes before route planning.",Atlas review
+1165,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Check operator and MDOT changes before route planning.",Atlas review
+1166,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Check operator and MDOT changes before route planning.",Atlas review
+1167,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Check operator and MDOT changes before route planning.",Atlas review
+1168,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Confirm pixel semantics, vertical datum, acquisition windows and accuracy from project metadata.",Atlas review
+1169,,unresolved,"Service directory only. Resolve layer, query or export capability, source agency and release date. Confirm pixel semantics, vertical datum, acquisition windows and accuracy from project metadata.",Atlas review
+1170,,manual,Map offers AADT download. Some count locations share observations. Verify year and station relationships.,Atlas review
+1171,,unresolved,"County schemas differ. Hancock, Harrison and Jackson credits. WKID 3857. Confirm each layer, roll date and releasable columns separately.",Atlas review
+1172,,manual,"2025 report lists Jackson, Harrison and Hancock mapping at 1:130000. Request current open file sheets, vector availability unknown.",Atlas review
+1173,,manual,Request public architectural inventory only. Confirm suppression and release scope.,Atlas review
+1174,,restricted,Agency reports limited access for staff and qualified professional archaeologists. Exclude from ingestion.,Atlas review
+1175,,display,"2007–2017 inventory, primarily older historical scans. Check each holding and reproduction terms.",Atlas review
+1176,,manual,Scanned boundary sheet. Confirm revision and current instruments. Vector acquisition unknown.,Atlas review
+1177,energy.substations,configuration,MARIS MSTM shapefile ZIP 2015. Taps included. Separate before counting facilities. Inspect .prj and release terms.,Atlas review
+1178,energy.transmission_lines_hifld,configuration,"MARIS MSTM shapefile ZIP 2021. HIFLD clip dated November 16 2021, 69–765 kV, partial underground representation. Do not count as independent confirmation of HIFLD. Inspect .prj and release terms.",Atlas review
+1179,energy.natural_gas_pipelines,configuration,"MARIS MSTM shapefile ZIP 2012. Historical only. Verify original jurisdiction, currency and route accuracy. Inspect .prj and release terms.",Atlas review
+1180,energy.power_plants,configuration,MARIS MSTM shapefile ZIP 2015. Facility aggregation. Compare against current EIA plant inventory. Inspect .prj and release terms.,Atlas review
+1181,energy.oilgas_wells,configuration,"MARIS MSTM shapefile ZIP Jul25. July 22 2025. Retain API as text, test join to WellInfoList. No path or bottom-hole geometry established. Simpler fallback MS_OilnGasBoard_wells_Jul25.zip. Inspect .prj and release terms.",Atlas review
+1182,utilities.water_wells,configuration,"MARIS MSTM shapefile ZIP Nov2024. November 2024. Limited use attributes span domestic, irrigation, monitoring and public supply. Check disclosure and location precision. Inspect .prj and release terms.",Atlas review
+1183,utilities.telephone_areas,configuration,"TelephoneCurrentCAs polygons, WKID 102609 latest 3814, JSON/geoJSON/PBF. Cap 1000, paging supported. Test County and FIPS filters, UTILITY_NA, ORDER_DATE, ASOF_DATE and object ID stability. Edit epoch ms 1793655189982. Contact planning only.",Atlas review
+1184,utilities.water_areas,configuration,"WaterCurrentCAs polygons, WKID 102609 latest 3814, JSON/geoJSON/PBF. Cap 1000, paging supported. Test County and FIPS filters, UTILITY_NA, ORDER_DATE, ASOF_DATE and object ID stability. Edit epoch ms 1793655192730. Contact planning only.",Atlas review
+1185,utilities.sewer_areas,configuration,"SewerCurrentCAs polygons, WKID 102609 latest 3814, JSON/geoJSON/PBF. Cap 1000, paging supported. Test County and FIPS filters, UTILITY_NA, ORDER_DATE, ASOF_DATE and object ID stability. Edit epoch ms 1793655193874. Contact planning only.",Atlas review
+1186,utilities.gas_areas,configuration,"GasCurrentCAs polygons, WKID 102609 latest 3814, JSON/geoJSON/PBF. Cap 1000, paging supported. Test County and FIPS filters, UTILITY_NA, ORDER_DATE, ASOF_DATE and object ID stability. Edit epoch ms 1793655195145. Contact planning only.",Atlas review
+1187,energy.retail_service_territories,configuration,"ElectricCurrentCAs polygons, WKID 102609 latest 3814, JSON/geoJSON/PBF. Cap 1000, paging supported. Test County and FIPS filters, UTILITY_NA, ORDER_DATE, ASOF_DATE and object ID stability. Edit epoch ms 1793655196102. Contact planning only.",Atlas review
+1188,,manual,"Viewer lead only. Coverage, access and distribution unknown.",Atlas review
+1189,,manual,Review legal descriptions and amendments individually before mapping. Spatial export unknown.,Atlas review
+1190,,manual,"Confirm current well spots, API identifiers and CSV vintage before preferring over dated MARIS distribution.",Atlas review
+1191,,unresolved,MDEQ records transfer of mineral leasing July 1 2004. Reconfirm custodian and request current instruments and tract exhibits. GIS availability and private interests unresolved.,Atlas review
+1192,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer 0 polygons, PARCEL_NUM length 21, pagination false. Require complete ID enumeration. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1193,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1194,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1195,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1196,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1197,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1198,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1199,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+12,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+1200,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1201,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1202,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1203,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1204,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1205,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1206,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1207,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1208,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1209,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1210,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1211,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1212,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1213,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1214,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1215,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1216,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1217,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1218,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1219,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1220,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1221,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1222,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1223,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1224,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1225,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1226,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1227,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1228,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1229,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1230,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1231,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1232,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1233,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1234,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1235,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1236,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1237,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1238,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1239,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1240,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1241,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1242,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1243,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1244,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1245,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1246,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1247,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1248,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1249,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1250,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1251,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1252,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1253,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1254,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1255,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1256,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1257,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1258,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1259,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1260,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1261,,unresolved,"MFC redistribution service credits MARIS. Service WKID 26915 metres, 1000 limit, JSON/GeoJSON. Layer listed. Check geometry, paging and parcel key individually. Verify vintage, use rights and currency with assessor before reliance.",Atlas review
+1262,,display,"Jurisdiction viewer indexed. Check exact boundary layers, annexations and dates with local clerk. No vector access established.",Atlas review
+1263,,display,"Jurisdiction viewer indexed. Check exact boundary layers, annexations and dates with local clerk. No vector access established.",Atlas review
+1264,,display,"Jurisdiction viewer indexed. Check exact boundary layers, annexations and dates with local clerk. No vector access established.",Atlas review
+1265,,display,"Jurisdiction viewer indexed. Check exact boundary layers, annexations and dates with local clerk. No vector access established.",Atlas review
+1266,,display,"Jurisdiction viewer indexed. Check exact boundary layers, annexations and dates with local clerk. No vector access established.",Atlas review
+1267,,display,"Jurisdiction viewer indexed. Check exact boundary layers, annexations and dates with local clerk. No vector access established.",Atlas review
+1268,,display,"Jurisdiction viewer indexed. Check exact boundary layers, annexations and dates with local clerk. No vector access established.",Atlas review
+1269,,display,"Jurisdiction viewer indexed. Check exact boundary layers, annexations and dates with local clerk. No vector access established.",Atlas review
+1270,,display,"Jurisdiction viewer indexed. Check exact boundary layers, annexations and dates with local clerk. No vector access established.",Atlas review
+1271,,display,"Jurisdiction viewer indexed. Check exact boundary layers, annexations and dates with local clerk. No vector access established.",Atlas review
+1272,,display,"Jurisdiction viewer indexed. Check exact boundary layers, annexations and dates with local clerk. No vector access established.",Atlas review
+1273,,display,"Jurisdiction viewer indexed. Check exact boundary layers, annexations and dates with local clerk. No vector access established.",Atlas review
+1274,,display,City planning reference only. Confirm effective version and jurisdiction. City coverage cannot establish county completeness.,Atlas review
+1275,,display,City planning reference only. Confirm effective version and jurisdiction. City coverage cannot establish county completeness.,Atlas review
+1276,,display,City planning reference only. Confirm effective version and jurisdiction. City coverage cannot establish county completeness.,Atlas review
+1277,,display,City planning reference only. Confirm effective version and jurisdiction. City coverage cannot establish county completeness.,Atlas review
+1278,,display,City planning reference only. Confirm effective version and jurisdiction. City coverage cannot establish county completeness.,Atlas review
+1279,,display,City planning reference only. Confirm effective version and jurisdiction. City coverage cannot establish county completeness.,Atlas review
+1280,,display,"County links to third-party map. Confirm parcel coverage, vintage and vendor restrictions.",Atlas review
+1281,,display,Search by parcel identifier or address. County states that use implies policy acceptance. Review before access.,Atlas review
+1282,,display,November 12 2026 notice describes preliminary BFE changes and parcel search. Keep proposed and effective determinations separate.,Atlas review
+1283,land.parcels,configuration,"Polygon WKID 102695 (2255), OBJECTID, cap 1000, pagination true. Verify stable parcel key, terms and official release date.",Atlas review
+1284,land.parcels,enhancement,"Select exact county ZIP. Verify county vintage, CRS, keys, privacy, licenses and member names.",Atlas review
+1285,,unresolved,"esriGeometryPoint with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1286,,unresolved,"esriGeometryPoint with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1287,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1288,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1289,,unresolved,"esriGeometryPoint with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1290,,unresolved,"esriGeometryPolyline with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1291,,unresolved,"esriGeometryPolyline with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1292,,unresolved,"esriGeometryPolyline with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1293,,unresolved,"esriGeometryPolyline with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1294,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1295,,unresolved,"esriGeometryPolyline with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1296,,unresolved,"esriGeometryPolyline with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1297,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1298,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1299,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+13,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+1300,,unresolved,"esriGeometryPolyline with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1301,,unresolved,"esriGeometryPolyline with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1302,,unresolved,"esriGeometryPolyline with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1303,,unresolved,"esriGeometryPolyline with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1304,,unresolved,"esriGeometryPolyline with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1305,,unresolved,"esriGeometryPolyline with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1306,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1307,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1308,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1309,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1310,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1311,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1312,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1313,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1314,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1315,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1316,,unresolved,"esriGeometryPolygon with None as service OID. Require custodian release, date and policy checks before selecting any records.",Atlas review
+1317,,manual,Resolve released products by HUC8 across county lines. Verify study status independently. BLE availability remains open.,Atlas review
+1318,,manual,January 13 to March 12 leaf-off flight window. Match tiles to counties and confirm distribution rights.,Atlas review
+1319,,enhancement,"1 m DEM supplied to NOAA in IMG, UTM zones 15/16 NAVD88 GEOID12B metres. Confirm delivery CRS. Link lidar 6306, KMZ footprint, breaklines and survey report. Horizontal design 0.36 m at 95 percent.",Atlas review
+1320,,display,County viewing at 1:24000 limit. No viewer GIS downloads. Seek operator confirmation.,Atlas review
+1321,,enhancement,"Annual generator context, filter by state. Verify coordinate datum and join keys before spatial use.",Atlas review
+1322,boundaries.unified_school_districts,configuration,State ZIP directory. Check district vintage and GEOID. Unified only.,Atlas review
+1323,boundaries.unified_school_districts,configuration,Polygon WKID 3857 cap 100000 pagination true. Compare GEOID and effective vintage before substitution.,Atlas review
+1324,transportation.transit_routes,configuration,"Polyline 3857 December 2025 edit. Cap 2000 with pagination. Verify ID set, edits and geometry.",Atlas review
+1325,transportation.railroad_bridges,configuration,"Point 3857 May 2018 edit. Historical comparison only. Cap 2000 with pagination. Verify ID set, edits and geometry.",Atlas review
+1326,transportation.evacuation_routes,configuration,"Polyline 4326 February 2024 edit. Historical planning only. Cap 2000 with pagination. Verify ID set, edits and geometry.",Atlas review
+1327,boundaries.states,configuration,"Polygon 26915. Compare islands with federal boundaries. Cap 2000 with pagination. Verify ID set, edits and geometry.",Atlas review
+1328,boundaries.counties,configuration,"Polygon 26915. Match COUNTY and CONAME before comparison. Cap 2000 with pagination. Verify ID set, edits and geometry.",Atlas review
+1329,,manual,"Free network. Static downloads on demand, real time corrections separately. Confirm current stations, frame, epoch, antenna, session and reuse with USM.",Atlas review
+1330,,manual,"Check county refresh dates, fields and completeness. Request separate enterprise bulk/API terms. Do not assume team, client or perpetual rights.",Atlas review
+1331,,display,State airport context. Recheck current FAA restrictions and facility data independently of planning documents.,Atlas review
+14,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+15,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+16,,manual,Research individually via cited channel,SurveyOS 3a53458
+17,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+18,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+19,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+2,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+20,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+21,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+22,,display,Use official viewer only,SurveyOS 3a53458
+23,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+24,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+25,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+26,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+27,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+28,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+29,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+3,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+30,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+31,,manual,Research individually via cited channel,SurveyOS 3a53458
+32,,manual,Research individually via cited channel,SurveyOS 3a53458
+33,,manual,Research individually via cited channel,SurveyOS 3a53458
+34,,manual,Research individually via cited channel,SurveyOS 3a53458
+35,,display,Use official viewer only,SurveyOS 3a53458
+36,,unresolved,Hold pending technical and rights review,SurveyOS 3a53458
+37,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+38,,display,Use official viewer only,SurveyOS 3a53458
+39,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+4,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+40,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+41,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+42,,display,Use official viewer only,SurveyOS 3a53458
+43,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+44,,unresolved,Hold pending technical and rights review,SurveyOS 3a53458
+45,,display,Use official viewer only,SurveyOS 3a53458
+46,,manual,Research individually via cited channel,SurveyOS 3a53458
+47,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+48,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+49,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+496,,unresolved,"Export selected Leveed Areas, layer 16. Preserve service date, verify boundaries with responsible district. No nationwide mirror.",SurveyOS 3a53458
+497,,unresolved,OWS root returned a request parser notice. Retrieve capabilities and confirm type names before selecting features.,SurveyOS 3a53458
+498,,unresolved,"Developer reference rendered a shell. Resolve operation paths, auth and limits first.",SurveyOS 3a53458
+5,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+50,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+501,,unresolved,Lookup by six-character PID. Check full current datasheet.,SurveyOS 3a53458
+502,,unresolved,Miles by default. Reduce radius if 500 sets returned.,SurveyOS 3a53458
+503,,unresolved,"Bounds minlat, maxlat, minlon, maxlon. Refine a full 500-set result.",SurveyOS 3a53458
+504,,unresolved,Four-character CORS id. Compare station logs and published velocity file.,SurveyOS 3a53458
+505,,unresolved,Model 14 GEOID18. Record model and height frame. Avoid implicit defaults.,SurveyOS 3a53458
+506,,unresolved,Filter by project area. Use collection links and verify gauge datum separately. Locations alone do not establish a BFE.,SurveyOS 3a53458
+507,,unresolved,Search metadata only by area and date. Check asset access and costs separately. Regional change context only.,SurveyOS 3a53458
+508,,unresolved,Layer 28 uses ZONE_SUBTY for distinctions including floodway context. Compare effective panel and letters. No scraping grant.,SurveyOS 3a53458
+51,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+52,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+53,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+54,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+6,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
+622,,unresolved,EarthExplorer M2M metadata search with application token. Discover dataset alias and confirm order eligibility before using download URLs. No authenticated trial.,SurveyOS 3a53458
+623,,unresolved,EarthExplorer M2M metadata search with application token. Discover dataset alias and confirm order eligibility before using download URLs. No authenticated trial.,SurveyOS 3a53458
+624,,unresolved,EarthExplorer M2M metadata search with application token. Discover dataset alias and confirm order eligibility before using download URLs. No authenticated trial.,SurveyOS 3a53458
+625,,unresolved,EarthExplorer M2M metadata search with application token. Discover dataset alias and confirm order eligibility before using download URLs. No authenticated trial.,SurveyOS 3a53458
+7,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
+8,,unresolved,The National Map services are public domain with requested acknowledgment. Use scoped 3DHP queries only. Bulk vectors require a special request.,SurveyOS 3a53458
+9,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458

@@ -1,0 +1,32 @@
+[
+  {
+    "layer": "transportation.evacuation_routes",
+    "state": "MS",
+    "download_url": "https://services1.arcgis.com/fI7ToVSY6ywRM8Si/arcgis/rest/services/Hurricane_Evacuation_Routes/FeatureServer/0/query?where=1%3D1&outFields=FID%2CROAD_CLASS%2CROAD_NAME&f=json",
+    "access_type": "service",
+    "format": "ESRIJSON",
+    "source_layer": null,
+    "file_name": null,
+    "license": "Public use without item use or access constraints. Confirm authoritative version. https://www.arcgis.com/sharing/rest/content/items/c6592aa06fdc4c6ba2f9b9f2c9a254bb?f=json",
+    "attribution": "Hurricane Evacuation Routes via MEMA. MDOT. https://www.arcgis.com/sharing/rest/content/items/c6592aa06fdc4c6ba2f9b9f2c9a254bb?f=json",
+    "keep": null,
+    "clip_to_state": false,
+    "is_enabled": false,
+    "is_heavy": false
+  },
+  {
+    "layer": "transportation.railroad_bridges",
+    "state": "MS",
+    "download_url": "https://services1.arcgis.com/fI7ToVSY6ywRM8Si/arcgis/rest/services/MS_Railroad_Bridges/FeatureServer/0/query?where=1%3D1&outFields=FID%2CID%2CNAME%2CSTATE%2CCOUNTY%2CFIPS%2CNRRN_ID%2CLINK_ID%2CRAILWAY_NM%2CNTAD_ID%2CSTRUCT_NUM&f=json",
+    "access_type": "service",
+    "format": "ESRIJSON",
+    "source_layer": null,
+    "file_name": null,
+    "license": "Public domain. User evaluates fitness. https://www.arcgis.com/sharing/rest/content/items/69046820b639406f81b342fab2887b85?f=json",
+    "attribution": "MS Railroad Bridges via MEMA. MEMA. https://www.arcgis.com/sharing/rest/content/items/69046820b639406f81b342fab2887b85?f=json",
+    "keep": null,
+    "clip_to_state": false,
+    "is_enabled": false,
+    "is_heavy": false
+  }
+]

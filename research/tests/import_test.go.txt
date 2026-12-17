@@ -1,0 +1,130 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+)
+
+func TestAtlasResearchImport(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	container, err := postgres.Run(ctx, "postgis/postgis:18-3.6", postgres.WithDatabase("reference"), postgres.BasicWaitStrategies())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := container.Terminate(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	dsn, err := container.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = migrations.Up(ctx, migrations.Reference, dsn); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	store := registry.NewStore(pool)
+	files, err := filepath.Glob(filepath.Join(os.Getenv("RESEARCH_EXPORT"), "*.json"))
+	if err != nil || len(files) == 0 {
+		t.Fatal("source files", err)
+	}
+	registered := map[string]bool{}
+	expected := 0
+	for _, file := range files {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, want := range []string{"new", "new", "unchanged", "unchanged"} {
+			body := fmt.Sprintf(`{"apply":%t,"sources":%s}`, i%2 == 1, b)
+			req := httptest.NewRequest("POST", "/", bytes.NewBufferString(body))
+			entries, apply, err := decodeImport(httptest.NewRecorder(), req)
+			if err != nil || apply != (i%2 == 1) {
+				t.Fatal(file, err)
+			}
+			for _, s := range entries {
+				if i == 0 {
+					u, err := url.Parse(s.URL)
+					if err != nil {
+						t.Fatal(err)
+					}
+					host := u.Hostname()
+					if !registered[host] {
+						_, err = pool.Exec(ctx, `INSERT INTO atlas_etl.providers(slug,name,request_policy) VALUES($1,$2,$3)`, fmt.Sprintf("research%d", len(registered)), host, fmt.Sprintf(`{"allowed_hosts":["%s"]}`, host))
+						if err != nil {
+							t.Fatal(err)
+						}
+						registered[host] = true
+					}
+					expected++
+				}
+				if s.Enabled {
+					t.Fatal("enabled", s.Layer)
+				}
+			}
+			got, err := store.ImportSources(ctx, "research-test", entries, apply)
+			if err != nil || len(got) != len(entries) {
+				t.Fatal(file, err)
+			}
+			t.Log(file, apply, got)
+			for _, status := range got {
+				if status != want {
+					t.Fatal(file, status, want)
+				}
+			}
+		}
+	}
+
+	rows, err := pool.Query(ctx, `SELECT configuration, state, enabled FROM atlas_etl.source_revisions`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw []byte
+		var state *string
+		var enabled bool
+		if err = rows.Scan(&raw, &state, &enabled); err != nil {
+			t.Fatal(err)
+		}
+		var cfg registry.Config
+		if err = json.Unmarshal(raw, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if enabled || cfg.License == "" || cfg.Attribution == "" {
+			t.Fatal("unexpected stored settings")
+		}
+		target := "MS"
+		if state != nil {
+			target = *state
+		}
+		resolved, err := cfg.Resolve(target, "")
+		if err != nil || strings.ContainsAny(resolved.Endpoint+resolved.Layer, "{}") {
+			t.Fatal("unresolved source", err)
+		}
+		expected--
+	}
+	if rows.Err() != nil || expected != 0 {
+		t.Fatal("revision count", expected, rows.Err())
+	}
+}

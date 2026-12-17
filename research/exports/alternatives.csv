@@ -1,0 +1,8 @@
+original,substitute,limitations
+1026,1115,Different delivery and join model.
+1036,1116,Frozen February 2025 snapshot.
+1282,1169,Three counties only. Check authority and schema.
+1282,1328,Commercial fallback. Costs and grant unresolved.
+1320,1321,Verify district vintage and filter STATE.
+1323,1164,Historical only. Verify lineage and structure identifiers.
+1324,1165,Compare route versions. Do not direct traffic.

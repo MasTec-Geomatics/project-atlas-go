@@ -1,0 +1,17 @@
+[
+  {
+    "layer": "boundaries.unified_school_districts",
+    "state": null,
+    "download_url": "https://www2.census.gov/geo/tiger/TIGER2026/UNSD/tl_2026_{fips}_unsd.zip",
+    "access_type": "file",
+    "format": "ESRI Shapefile",
+    "source_layer": "tl_2026_{fips}_unsd",
+    "file_name": null,
+    "license": "Census permits reproduction and requests credit. Respect commercial product naming restrictions and repackaging notice. Excludes joined third-party data. https://www2.census.gov/geo/pdfs/maps-data/data/tiger/tgrshp2026/TGRSHP2026_TechDoc.pdf#page=12",
+    "attribution": "Source: U.S. Census Bureau, TIGER/Line 2026 Unified School Districts",
+    "keep": null,
+    "clip_to_state": true,
+    "is_enabled": false,
+    "is_heavy": false
+  }
+]

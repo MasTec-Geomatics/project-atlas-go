@@ -1,0 +1,199 @@
+"""Offline catalog maintenance. Run from any directory."""
+
+import argparse
+import csv
+import io
+import json
+import re
+import sqlite3
+import tempfile
+from pathlib import Path
+from urllib.parse import urlencode
+
+ROOT = Path(__file__).resolve().parents[1]
+DB = ROOT / "catalog/reference-catalog.sqlite3"
+OUT = ROOT / "exports"
+VIEWS = {
+    "alternatives": "alternatives",
+    "import-candidates": "import_candidates",
+    "county-files": "jurisdiction_routes",
+    "fields": "field_metadata",
+    "atlas-sources": "mapping",
+    "coverage-gaps": "gaps",
+    "datasets": "inventory",
+    "evidence": "evidence",
+    "federal": "federal",
+    "jurisdictions": "jurisdictions",
+    "loader-candidates": "assessment",
+    "local-checklist": "local_checklist",
+    "mississippi": "mississippi",
+    "pricing": "cost_detail",
+    "reverification": "review_queue",
+    "rights": "rights_matrix",
+    "technical-checks": "technical_checks",
+    "texas": "texas",
+    "tx-ms": "crosswalk",
+    "verification-history": "source_history",
+}
+
+
+def connect(path, readonly=True):
+    db = sqlite3.connect(
+        path.resolve().as_uri() + ("?mode=ro" if readonly else ""), uri=True
+    )
+    db.execute("PRAGMA foreign_keys=ON")
+    return db
+
+
+def schema(db):
+    for migration in sorted((ROOT / "migrations").glob("*.sql")):
+        db.executescript(migration.read_text(encoding="utf8"))
+
+
+def sql_data(db):
+    yield "BEGIN;"
+    yield "PRAGMA defer_foreign_keys=ON;"
+    for (table,) in db.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+    ):
+        cols = [
+            f'quote("{row[1]}")' for row in db.execute(f'PRAGMA table_info("{table}")')
+        ]
+        for row in db.execute(f'SELECT {",".join(cols)} FROM "{table}" ORDER BY rowid'):
+            yield f'INSERT INTO "{table}" VALUES({",".join(row)});'
+    yield "COMMIT;"
+
+
+def source_files(db):
+    """Project reviewed proposals into the strict SourceTransfer array."""
+    cur = db.execute("select * from import_candidates order by area,destination,method")
+    keys = [c[0] for c in cur.description]
+    groups = {}
+    for row in cur:
+        p = dict(zip(keys, row))
+        area = p["area"]
+        url = p["endpoint"]
+        if p["protocol"] == "ArcGIS REST":
+            access = "service"
+            url += "/query?" + urlencode(
+                {"where": p["predicate"], "outFields": p["fields"], "f": "json"},
+                safe="{}",
+            )
+        elif p["protocol"] == "Direct HTTP":
+            access = "file"
+        else:
+            raise ValueError("unsupported proposal protocol")
+        source = {
+            "layer": p["destination"],
+            "state": None if area == "US" else area,
+            "download_url": url,
+            "access_type": access,
+            "format": p["format"],
+            "source_layer": p["source_layer"],
+            "file_name": p["file_name"],
+            "license": p["license"],
+            "attribution": p["attribution"],
+            "keep": None,
+            "clip_to_state": area == "US" and p["destination"] != "boundaries.states",
+            "is_enabled": False,
+            "is_heavy": False,
+        }
+        groups.setdefault(area, []).append(source)
+    for area, sources in groups.items():
+        name = "federal" if area == "US" else area
+        if not re.fullmatch("[A-Z]{2}|federal", name):
+            raise ValueError("invalid export area")
+        data = (json.dumps(sources, indent=2, ensure_ascii=False) + "\n").encode()
+        if len(sources) > 500 or len(data) > 4 * 1024 * 1024:
+            raise ValueError("Sources import limit")
+        yield f"atlas-sources/{name}.json", data
+
+
+def artifacts(db):
+    yield from source_files(db)
+    yield "catalog.sql", ("\n".join(sql_data(db)) + "\n").encode()
+    for name, view in VIEWS.items():
+        cur = db.execute(f'SELECT * FROM "{view}"')
+        stream = io.StringIO(newline="")
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(col[0] for col in cur.description)
+        writer.writerows(
+            sorted(cur, key=lambda r: tuple("" if v is None else str(v) for v in r))
+        )
+        yield name + ".csv", stream.getvalue().encode()
+
+
+def rebuild(path):
+    if path.exists():
+        raise FileExistsError(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = connect(path, False)
+    try:
+        schema(db)
+        db.executescript((OUT / "catalog.sql").read_text(encoding="utf8"))
+        validate(db)
+    finally:
+        db.close()
+
+
+def validate(db):
+    if db.execute("pragma integrity_check").fetchall() != [("ok",)]:
+        raise ValueError("integrity")
+    checks = {
+        "unqualified proposal": "select method from proposal except select method from import_candidates",
+        "foreign keys": "pragma foreign_key_check",
+        "orphan dataset": "select id from datasets except select dataset from inventory",
+        "missing evidence or assessment": "select id from access_methods except select method from inventory",
+        "missing technical record": "select id from access_methods except select method from technical_checks",
+        "missing policy": "select id from access_methods except select method from rights_matrix",
+        "rights dimensions": "select id from policy except select policy from permissions group by policy having count(*)=10",
+        "unmapped seeds": "select legacy_id from mapping where area='TX' except select legacy_id from crosswalk where state='MS'",
+        "roster": "select state from state_rounds b where expected_localities<>(select count(*) from localities l where l.state=b.state)",
+        "checklist": "select area from localities except select area from research_status group by area having count(*)=14",
+        "unsupported local finding": """select area,topic from research_status where status='partial'
+                                       except select area,topic from local_routes""",
+    }
+    for name, query in checks.items():
+        if db.execute(query).fetchone():
+            raise ValueError(name)
+
+
+def check():
+    original = connect(DB)
+    expected = {name for name, _ in source_files(original)}
+    present = {
+        p.relative_to(OUT).as_posix() for p in (OUT / "atlas-sources").glob("*.json")
+    }
+    if expected != present:
+        raise ValueError("stale or missing JSON source package")
+    validate(original)
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory) / DB.name
+        rebuild(work)
+        replica = connect(work)
+        query = "select type,name,sql from sqlite_master order by type,name"
+        if original.execute(query).fetchall() != replica.execute(query).fetchall():
+            raise ValueError("schema drift")
+        for db in (original, replica):
+            for name, data in artifacts(db):
+                if (OUT / name).read_bytes() != data:
+                    raise ValueError("export mismatch " + name)
+            db.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=["check", "export", "rebuild"])
+    parser.add_argument("--output", type=Path, default=Path("rebuilt.sqlite3"))
+    args = parser.parse_args()
+    if args.command == "check":
+        check()
+    elif args.command == "rebuild":
+        rebuild(args.output)
+    else:
+        catalog = connect(DB)
+        validate(catalog)
+        for file, data in artifacts(catalog):
+            (OUT / file).parent.mkdir(exist_ok=True, parents=True)
+            (OUT / file).write_bytes(data)
+    print(args.command, "OK")
