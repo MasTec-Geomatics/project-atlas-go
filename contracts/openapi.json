@@ -1500,6 +1500,161 @@
         "type": "string",
         "pattern": "^[1-9][0-9]{0,18}$",
         "description": "Positive decimal string through 9223372036854775807. Preserve as text."
+      },
+      "IAMDatabaseStatus": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "$ref": "#/components/schemas/IAMDecimal"
+          },
+          "version": {
+            "$ref": "#/components/schemas/IAMDecimal",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "desired": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "observed": {
+            "type": "string"
+          },
+          "observed_group": {
+            "type": "string"
+          },
+          "inherited": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "drift": {
+            "type": "boolean"
+          },
+          "terminated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "user_id",
+          "operation_id",
+          "login",
+          "desired",
+          "group",
+          "state",
+          "observed",
+          "observed_group",
+          "inherited",
+          "drift",
+          "terminated"
+        ],
+        "additionalProperties": false,
+        "description": "No version means no managed account. Desired access is independent of the last observation. Unknown or unverified access is never confirmation of revocation."
+      },
+      "IAMDatabaseChange": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "assign",
+              "disable",
+              "remove",
+              "reset",
+              "reenable"
+            ]
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/IAMDecimal"
+          },
+          "version": {
+            "$ref": "#/components/schemas/IAMDecimal",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "group": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          }
+        },
+        "required": [
+          "action",
+          "user_id"
+        ],
+        "additionalProperties": false,
+        "description": "Supply the current version except for create. Group is reference_reader, reference_maintainer or empty for none. Reset requires fresh employee setup.",
+        "if": {
+          "properties": {
+            "action": {
+              "enum": [
+                "assign",
+                "disable",
+                "remove",
+                "reset",
+                "reenable"
+              ]
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "version"
+          ]
+        }
+      },
+      "IAMCredentialChange": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "setup",
+              "rotate"
+            ]
+          },
+          "version": {
+            "$ref": "#/components/schemas/IAMDecimal"
+          },
+          "operation_id": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "action",
+          "version",
+          "password"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "action": {
+              "const": "setup"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "operation_id"
+          ]
+        },
+        "description": "Fresh authentication required over HTTPS. Supply the current operation_id for setup only. Never replay after an uncertain result."
       }
     },
     "securitySchemes": {
@@ -2980,6 +3135,352 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/IAMEnrollmentProof"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/iam/employees/{id}/database": {
+      "get": {
+        "operationId": "IAMGetDatabase",
+        "summary": "Inspect employee database access",
+        "tags": [
+          "IAM"
+        ],
+        "x-atlas-permission": "manage_database",
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMDatabaseStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid bearer credential required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient authority or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/IAMDecimal"
+            },
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/api/v1/iam/database/self": {
+      "get": {
+        "operationId": "IAMGetOwnDatabase",
+        "summary": "Inspect own database access",
+        "tags": [
+          "IAM"
+        ],
+        "x-atlas-permission": "use_application",
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMDatabaseStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid bearer credential required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient authority or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/iam/database": {
+      "post": {
+        "operationId": "IAMChangeDatabase",
+        "summary": "Request a managed login change",
+        "tags": [
+          "IAM"
+        ],
+        "x-atlas-permission": "manage_database",
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMDatabaseStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid bearer credential required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient authority or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale precondition or conflicting request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "x-maxBytes": 128
+            },
+            "description": "Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IAMDatabaseChange"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/iam/database/credential": {
+      "post": {
+        "operationId": "IAMDatabaseCredential",
+        "summary": "Set or rotate an approved personal database credential",
+        "tags": [
+          "IAM"
+        ],
+        "x-atlas-permission": "use_application",
+        "security": [
+          {
+            "ClerkSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMDatabaseStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid bearer credential required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient authority or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale precondition or conflicting request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IAMError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "x-maxBytes": 128
+            },
+            "description": "Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IAMCredentialChange"
               }
             }
           }

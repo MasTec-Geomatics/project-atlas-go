@@ -3,6 +3,8 @@ import { expect, expectTypeOf, it, vi } from "vite-plus/test";
 import { setSessionTokenProvider } from "@/api/fetcher";
 import {
   iAMChangeEmployee,
+  iAMChangeDatabase,
+  iAMDatabaseCredential,
   iAMChangeRole,
   iAMListAudit,
   iAMProveEnrollment,
@@ -23,10 +25,16 @@ it("sends assignment instances and proof as separate authenticated, idempotent c
     const proof = { enrollment_id: "1ac41358-f07e-46eb-a65c-662303aeefa3" };
     await iAMChangeRole(revoke, { "Idempotency-Key": "revoke" });
     await iAMProveEnrollment(proof, { "Idempotency-Key": "prove" });
-    expect(fetch).toHaveBeenCalledTimes(2);
+    const change = { action: "disable", user_id: revoke.user_id, version: revoke.version } as const;
+    const rotate = { action: "rotate", version: revoke.version, password: "fixture" } as const;
+    await iAMChangeDatabase(change, { "Idempotency-Key": "disable" });
+    await iAMDatabaseCredential(rotate, { "Idempotency-Key": "rotate" });
+    expect(fetch).toHaveBeenCalledTimes(4);
     for (const [index, path, key, body] of [
       [0, "roles", "revoke", revoke],
       [1, "enrollments/prove", "prove", proof],
+      [2, "database", "disable", change],
+      [3, "database/credential", "rotate", rotate],
     ] as const) {
       const [url, init] = fetch.mock.calls[index] as [string, RequestInit];
       expect(url).toBe(new URL("/api/v1/iam/" + path, document.baseURI).href);

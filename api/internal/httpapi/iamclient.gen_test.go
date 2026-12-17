@@ -93,6 +93,39 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v1/iam/audit (the `IAMListAudit` operationId).
 	IAMListAudit(ctx context.Context, params *IAMListAuditParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// IAMChangeDatabaseWithBody Request a managed login change
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/iam/database (the `IAMChangeDatabase` operationId).
+	IAMChangeDatabaseWithBody(ctx context.Context, params *IAMChangeDatabaseParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// IAMChangeDatabase Request a managed login change
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/iam/database (the `IAMChangeDatabase` operationId).
+	IAMChangeDatabase(ctx context.Context, params *IAMChangeDatabaseParams, body IAMChangeDatabaseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// IAMDatabaseCredentialWithBody Set or rotate an approved personal database credential
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/iam/database/credential (the `IAMDatabaseCredential` operationId).
+	IAMDatabaseCredentialWithBody(ctx context.Context, params *IAMDatabaseCredentialParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// IAMDatabaseCredential Set or rotate an approved personal database credential
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/iam/database/credential (the `IAMDatabaseCredential` operationId).
+	IAMDatabaseCredential(ctx context.Context, params *IAMDatabaseCredentialParams, body IAMDatabaseCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// IAMGetOwnDatabase Inspect own database access
+	//
+	// Corresponds with GET /api/v1/iam/database/self (the `IAMGetOwnDatabase` operationId).
+	IAMGetOwnDatabase(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// IAMListEmployees List employees by ascending ID
 	//
 	// Corresponds with GET /api/v1/iam/employees (the `IAMListEmployees` operationId).
@@ -116,6 +149,11 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /api/v1/iam/employees/{id}/access (the `IAMGetAccess` operationId).
 	IAMGetAccess(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// IAMGetDatabase Inspect employee database access
+	//
+	// Corresponds with GET /api/v1/iam/employees/{id}/database (the `IAMGetDatabase` operationId).
+	IAMGetDatabase(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// IAMListEnrollments List employee enrollments
 	//
@@ -181,6 +219,89 @@ func (c *Client) IAMListAudit(ctx context.Context, params *IAMListAuditParams, r
 	return c.Client.Do(req)
 }
 
+// IAMChangeDatabaseWithBody Request a managed login change
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/iam/database (the `IAMChangeDatabase` operationId).
+func (c *Client) IAMChangeDatabaseWithBody(ctx context.Context, params *IAMChangeDatabaseParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIAMChangeDatabaseRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// IAMChangeDatabase Request a managed login change
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/iam/database (the `IAMChangeDatabase` operationId).
+func (c *Client) IAMChangeDatabase(ctx context.Context, params *IAMChangeDatabaseParams, body IAMChangeDatabaseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIAMChangeDatabaseRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// IAMDatabaseCredentialWithBody Set or rotate an approved personal database credential
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/iam/database/credential (the `IAMDatabaseCredential` operationId).
+func (c *Client) IAMDatabaseCredentialWithBody(ctx context.Context, params *IAMDatabaseCredentialParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIAMDatabaseCredentialRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// IAMDatabaseCredential Set or rotate an approved personal database credential
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/iam/database/credential (the `IAMDatabaseCredential` operationId).
+func (c *Client) IAMDatabaseCredential(ctx context.Context, params *IAMDatabaseCredentialParams, body IAMDatabaseCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIAMDatabaseCredentialRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// IAMGetOwnDatabase Inspect own database access
+//
+// Corresponds with GET /api/v1/iam/database/self (the `IAMGetOwnDatabase` operationId).
+func (c *Client) IAMGetOwnDatabase(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIAMGetOwnDatabaseRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // IAMListEmployees List employees by ascending ID
 //
 // Corresponds with GET /api/v1/iam/employees (the `IAMListEmployees` operationId).
@@ -235,6 +356,21 @@ func (c *Client) IAMChangeEmployee(ctx context.Context, params *IAMChangeEmploye
 // Corresponds with GET /api/v1/iam/employees/{id}/access (the `IAMGetAccess` operationId).
 func (c *Client) IAMGetAccess(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewIAMGetAccessRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// IAMGetDatabase Inspect employee database access
+//
+// Corresponds with GET /api/v1/iam/employees/{id}/database (the `IAMGetDatabase` operationId).
+func (c *Client) IAMGetDatabase(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIAMGetDatabaseRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -427,6 +563,139 @@ func NewIAMListAuditRequest(server string, params *IAMListAuditParams) (*http.Re
 	return req, nil
 }
 
+// NewIAMChangeDatabaseRequest calls the generic IAMChangeDatabase builder with application/json body
+func NewIAMChangeDatabaseRequest(server string, params *IAMChangeDatabaseParams, body IAMChangeDatabaseJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewIAMChangeDatabaseRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewIAMChangeDatabaseRequestWithBody constructs an http.Request for the IAMChangeDatabase method, with any body, and a specified content type
+func NewIAMChangeDatabaseRequestWithBody(server string, params *IAMChangeDatabaseParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/iam/database"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewIAMDatabaseCredentialRequest calls the generic IAMDatabaseCredential builder with application/json body
+func NewIAMDatabaseCredentialRequest(server string, params *IAMDatabaseCredentialParams, body IAMDatabaseCredentialJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewIAMDatabaseCredentialRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewIAMDatabaseCredentialRequestWithBody constructs an http.Request for the IAMDatabaseCredential method, with any body, and a specified content type
+func NewIAMDatabaseCredentialRequestWithBody(server string, params *IAMDatabaseCredentialParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/iam/database/credential"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Idempotency-Key", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewIAMGetOwnDatabaseRequest constructs an http.Request for the IAMGetOwnDatabase method
+func NewIAMGetOwnDatabaseRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/iam/database/self"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewIAMListEmployeesRequest constructs an http.Request for the IAMListEmployees method
 func NewIAMListEmployeesRequest(server string, params *IAMListEmployeesParams) (*http.Request, error) {
 	var err error
@@ -551,6 +820,40 @@ func NewIAMGetAccessRequest(server string, id IAMDecimal) (*http.Request, error)
 	}
 
 	operationPath := "/api/v1/iam/employees/" + pathParam0 + "/access"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewIAMGetDatabaseRequest constructs an http.Request for the IAMGetDatabase method
+func NewIAMGetDatabaseRequest(server string, id IAMDecimal) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/iam/employees/" + pathParam0 + "/database"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -874,6 +1177,41 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v1/iam/audit (the `IAMListAudit` operationId).
 	IAMListAuditWithResponse(ctx context.Context, params *IAMListAuditParams, reqEditors ...RequestEditorFn) (*IAMListAuditResponse, error)
 
+	// IAMChangeDatabaseWithBodyWithResponse Request a managed login change
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/iam/database (the `IAMChangeDatabase` operationId).
+	IAMChangeDatabaseWithBodyWithResponse(ctx context.Context, params *IAMChangeDatabaseParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IAMChangeDatabaseResponse, error)
+
+	// IAMChangeDatabaseWithResponse Request a managed login change
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/iam/database (the `IAMChangeDatabase` operationId).
+	IAMChangeDatabaseWithResponse(ctx context.Context, params *IAMChangeDatabaseParams, body IAMChangeDatabaseJSONRequestBody, reqEditors ...RequestEditorFn) (*IAMChangeDatabaseResponse, error)
+
+	// IAMDatabaseCredentialWithBodyWithResponse Set or rotate an approved personal database credential
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/iam/database/credential (the `IAMDatabaseCredential` operationId).
+	IAMDatabaseCredentialWithBodyWithResponse(ctx context.Context, params *IAMDatabaseCredentialParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IAMDatabaseCredentialResponse, error)
+
+	// IAMDatabaseCredentialWithResponse Set or rotate an approved personal database credential
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/iam/database/credential (the `IAMDatabaseCredential` operationId).
+	IAMDatabaseCredentialWithResponse(ctx context.Context, params *IAMDatabaseCredentialParams, body IAMDatabaseCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*IAMDatabaseCredentialResponse, error)
+
+	// IAMGetOwnDatabaseWithResponse Inspect own database access
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/iam/database/self (the `IAMGetOwnDatabase` operationId).
+	IAMGetOwnDatabaseWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*IAMGetOwnDatabaseResponse, error)
+
 	// IAMListEmployeesWithResponse List employees by ascending ID
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -901,6 +1239,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/v1/iam/employees/{id}/access (the `IAMGetAccess` operationId).
 	IAMGetAccessWithResponse(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*IAMGetAccessResponse, error)
+
+	// IAMGetDatabaseWithResponse Inspect employee database access
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/iam/employees/{id}/database (the `IAMGetDatabase` operationId).
+	IAMGetDatabaseWithResponse(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*IAMGetDatabaseResponse, error)
 
 	// IAMListEnrollmentsWithResponse List employee enrollments
 	//
@@ -1022,6 +1367,227 @@ func (r IAMListAuditResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r IAMListAuditResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type IAMChangeDatabaseResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IAMDatabaseStatus
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *IAMError
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *IAMError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *IAMError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *IAMError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *IAMError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r IAMChangeDatabaseResponse) GetJSON200() *IAMDatabaseStatus {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r IAMChangeDatabaseResponse) GetJSON400() *IAMError {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r IAMChangeDatabaseResponse) GetJSON401() *IAMError {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r IAMChangeDatabaseResponse) GetJSON403() *IAMError {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r IAMChangeDatabaseResponse) GetJSON409() *IAMError {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r IAMChangeDatabaseResponse) GetJSON503() *IAMError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r IAMChangeDatabaseResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r IAMChangeDatabaseResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r IAMChangeDatabaseResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r IAMChangeDatabaseResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type IAMDatabaseCredentialResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IAMDatabaseStatus
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *IAMError
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *IAMError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *IAMError
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *IAMError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *IAMError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r IAMDatabaseCredentialResponse) GetJSON200() *IAMDatabaseStatus {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r IAMDatabaseCredentialResponse) GetJSON400() *IAMError {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r IAMDatabaseCredentialResponse) GetJSON401() *IAMError {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r IAMDatabaseCredentialResponse) GetJSON403() *IAMError {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r IAMDatabaseCredentialResponse) GetJSON409() *IAMError {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r IAMDatabaseCredentialResponse) GetJSON503() *IAMError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r IAMDatabaseCredentialResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r IAMDatabaseCredentialResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r IAMDatabaseCredentialResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r IAMDatabaseCredentialResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type IAMGetOwnDatabaseResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IAMDatabaseStatus
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *IAMError
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *IAMError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *IAMError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *IAMError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r IAMGetOwnDatabaseResponse) GetJSON200() *IAMDatabaseStatus {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r IAMGetOwnDatabaseResponse) GetJSON400() *IAMError {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r IAMGetOwnDatabaseResponse) GetJSON401() *IAMError {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r IAMGetOwnDatabaseResponse) GetJSON403() *IAMError {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r IAMGetOwnDatabaseResponse) GetJSON503() *IAMError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r IAMGetOwnDatabaseResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r IAMGetOwnDatabaseResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r IAMGetOwnDatabaseResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r IAMGetOwnDatabaseResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -1236,6 +1802,75 @@ func (r IAMGetAccessResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r IAMGetAccessResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type IAMGetDatabaseResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IAMDatabaseStatus
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *IAMError
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *IAMError
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *IAMError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *IAMError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r IAMGetDatabaseResponse) GetJSON200() *IAMDatabaseStatus {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r IAMGetDatabaseResponse) GetJSON400() *IAMError {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r IAMGetDatabaseResponse) GetJSON401() *IAMError {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r IAMGetDatabaseResponse) GetJSON403() *IAMError {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r IAMGetDatabaseResponse) GetJSON503() *IAMError {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r IAMGetDatabaseResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r IAMGetDatabaseResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r IAMGetDatabaseResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r IAMGetDatabaseResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -1683,6 +2318,71 @@ func (c *ClientWithResponses) IAMListAuditWithResponse(ctx context.Context, para
 	return ParseIAMListAuditResponse(rsp)
 }
 
+// IAMChangeDatabaseWithBodyWithResponse Request a managed login change
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/iam/database (the `IAMChangeDatabase` operationId).
+func (c *ClientWithResponses) IAMChangeDatabaseWithBodyWithResponse(ctx context.Context, params *IAMChangeDatabaseParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IAMChangeDatabaseResponse, error) {
+	rsp, err := c.IAMChangeDatabaseWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIAMChangeDatabaseResponse(rsp)
+}
+
+// IAMChangeDatabaseWithResponse Request a managed login change
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/iam/database (the `IAMChangeDatabase` operationId).
+func (c *ClientWithResponses) IAMChangeDatabaseWithResponse(ctx context.Context, params *IAMChangeDatabaseParams, body IAMChangeDatabaseJSONRequestBody, reqEditors ...RequestEditorFn) (*IAMChangeDatabaseResponse, error) {
+	rsp, err := c.IAMChangeDatabase(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIAMChangeDatabaseResponse(rsp)
+}
+
+// IAMDatabaseCredentialWithBodyWithResponse Set or rotate an approved personal database credential
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/iam/database/credential (the `IAMDatabaseCredential` operationId).
+func (c *ClientWithResponses) IAMDatabaseCredentialWithBodyWithResponse(ctx context.Context, params *IAMDatabaseCredentialParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IAMDatabaseCredentialResponse, error) {
+	rsp, err := c.IAMDatabaseCredentialWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIAMDatabaseCredentialResponse(rsp)
+}
+
+// IAMDatabaseCredentialWithResponse Set or rotate an approved personal database credential
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/iam/database/credential (the `IAMDatabaseCredential` operationId).
+func (c *ClientWithResponses) IAMDatabaseCredentialWithResponse(ctx context.Context, params *IAMDatabaseCredentialParams, body IAMDatabaseCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*IAMDatabaseCredentialResponse, error) {
+	rsp, err := c.IAMDatabaseCredential(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIAMDatabaseCredentialResponse(rsp)
+}
+
+// IAMGetOwnDatabaseWithResponse Inspect own database access
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/iam/database/self (the `IAMGetOwnDatabase` operationId).
+func (c *ClientWithResponses) IAMGetOwnDatabaseWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*IAMGetOwnDatabaseResponse, error) {
+	rsp, err := c.IAMGetOwnDatabase(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIAMGetOwnDatabaseResponse(rsp)
+}
+
 // IAMListEmployeesWithResponse List employees by ascending ID
 //
 // Returns a wrapper object for the known response body format(s).
@@ -1733,6 +2433,19 @@ func (c *ClientWithResponses) IAMGetAccessWithResponse(ctx context.Context, id I
 		return nil, err
 	}
 	return ParseIAMGetAccessResponse(rsp)
+}
+
+// IAMGetDatabaseWithResponse Inspect employee database access
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/iam/employees/{id}/database (the `IAMGetDatabase` operationId).
+func (c *ClientWithResponses) IAMGetDatabaseWithResponse(ctx context.Context, id IAMDecimal, reqEditors ...RequestEditorFn) (*IAMGetDatabaseResponse, error) {
+	rsp, err := c.IAMGetDatabase(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIAMGetDatabaseResponse(rsp)
 }
 
 // IAMListEnrollmentsWithResponse List employee enrollments
@@ -1855,6 +2568,182 @@ func ParseIAMListAuditResponse(rsp *http.Response) (*IAMListAuditResponse, error
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest []IAMEvent
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseIAMChangeDatabaseResponse parses an HTTP response from a IAMChangeDatabaseWithResponse call
+func ParseIAMChangeDatabaseResponse(rsp *http.Response) (*IAMChangeDatabaseResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &IAMChangeDatabaseResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IAMDatabaseStatus
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseIAMDatabaseCredentialResponse parses an HTTP response from a IAMDatabaseCredentialWithResponse call
+func ParseIAMDatabaseCredentialResponse(rsp *http.Response) (*IAMDatabaseCredentialResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &IAMDatabaseCredentialResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IAMDatabaseStatus
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseIAMGetOwnDatabaseResponse parses an HTTP response from a IAMGetOwnDatabaseWithResponse call
+func ParseIAMGetOwnDatabaseResponse(rsp *http.Response) (*IAMGetOwnDatabaseResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &IAMGetOwnDatabaseResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IAMDatabaseStatus
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -2024,6 +2913,60 @@ func ParseIAMGetAccessResponse(rsp *http.Response) (*IAMGetAccessResponse, error
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest IAMAccessRead
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest IAMError
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseIAMGetDatabaseResponse parses an HTTP response from a IAMGetDatabaseWithResponse call
+func ParseIAMGetDatabaseResponse(rsp *http.Response) (*IAMGetDatabaseResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &IAMGetDatabaseResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IAMDatabaseStatus
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

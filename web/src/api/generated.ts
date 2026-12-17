@@ -661,6 +661,68 @@ export interface IAMError {
   detail: string;
 }
 
+/**
+ * No version means no managed account. Desired access is independent of the last observation. Unknown or unverified access is never confirmation of revocation.
+ */
+export interface IAMDatabaseStatus {
+  user_id: IAMDecimal;
+  version?: IAMDecimal;
+  operation_id: string;
+  login: string;
+  desired: string;
+  group: string;
+  state: string;
+  observed: string;
+  observed_group: string;
+  inherited: string[];
+  drift: boolean;
+  terminated: boolean;
+}
+
+export type IAMDatabaseChangeAction =
+  (typeof IAMDatabaseChangeAction)[keyof typeof IAMDatabaseChangeAction];
+
+export const IAMDatabaseChangeAction = {
+  create: "create",
+  assign: "assign",
+  disable: "disable",
+  remove: "remove",
+  reset: "reset",
+  reenable: "reenable",
+} as const;
+
+/**
+ * Supply the current version except for create. Group is reference_reader, reference_maintainer or empty for none. Reset requires fresh employee setup.
+ */
+export interface IAMDatabaseChange {
+  action: IAMDatabaseChangeAction;
+  user_id: IAMDecimal;
+  version?: IAMDecimal;
+  group?: string;
+}
+
+export type IAMCredentialChangeAction =
+  (typeof IAMCredentialChangeAction)[keyof typeof IAMCredentialChangeAction];
+
+export const IAMCredentialChangeAction = {
+  setup: "setup",
+  rotate: "rotate",
+} as const;
+
+/**
+ * Fresh authentication required over HTTPS. Supply the current operation_id for setup only. Never replay after an uncertain result.
+ */
+export interface IAMCredentialChange {
+  action: IAMCredentialChangeAction;
+  version: IAMDecimal;
+  operation_id?: string;
+  /**
+   * @minLength 1
+   * @maxLength 1024
+   */
+  password: string;
+}
+
 export type HealthHealthCheck200 = { [key: string]: string };
 
 export type IAMListEmployeesParams = {
@@ -697,6 +759,24 @@ export type IAMListAuditParams = {
 };
 
 export type IAMProveEnrollmentHeaders = {
+  /**
+   * Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.
+   * @minLength 1
+   * @maxLength 128
+   */
+  "Idempotency-Key": string;
+};
+
+export type IAMChangeDatabaseHeaders = {
+  /**
+   * Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.
+   * @minLength 1
+   * @maxLength 128
+   */
+  "Idempotency-Key": string;
+};
+
+export type IAMDatabaseCredentialHeaders = {
   /**
    * Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.
    * @minLength 1
@@ -4463,4 +4543,581 @@ export const useIAMProveEnrollment = <TError = ErrorType<IAMError>, TContext = u
   TContext
 > => {
   return useMutation(getIAMProveEnrollmentMutationOptions(options), queryClient);
+};
+
+export type iAMGetDatabaseResponse200 = {
+  data: IAMDatabaseStatus;
+  status: 200;
+};
+
+export type iAMGetDatabaseResponse400 = {
+  data: IAMError;
+  status: 400;
+};
+
+export type iAMGetDatabaseResponse401 = {
+  data: IAMError;
+  status: 401;
+};
+
+export type iAMGetDatabaseResponse403 = {
+  data: IAMError;
+  status: 403;
+};
+
+export type iAMGetDatabaseResponse503 = {
+  data: IAMError;
+  status: 503;
+};
+
+export type iAMGetDatabaseResponseSuccess = iAMGetDatabaseResponse200 & {
+  headers: Headers;
+};
+export type iAMGetDatabaseResponseError = (
+  | iAMGetDatabaseResponse400
+  | iAMGetDatabaseResponse401
+  | iAMGetDatabaseResponse403
+  | iAMGetDatabaseResponse503
+) & {
+  headers: Headers;
+};
+
+export const getIAMGetDatabaseUrl = (id: IAMDecimal) => {
+  return `/api/v1/iam/employees/${id}/database`;
+};
+
+/**
+ * @summary Inspect employee database access
+ */
+export const iAMGetDatabase = async (
+  id: IAMDecimal,
+  options?: Parameters<typeof customFetch>[1],
+): Promise<iAMGetDatabaseResponseSuccess> => {
+  return customFetch<iAMGetDatabaseResponseSuccess>(getIAMGetDatabaseUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getIAMGetDatabaseQueryKey = (id: IAMDecimal) => {
+  return [`/api/v1/iam/employees/${id}/database`] as const;
+};
+
+export const getIAMGetDatabaseQueryOptions = <
+  TData = Awaited<ReturnType<typeof iAMGetDatabase>>,
+  TError = ErrorType<IAMError>,
+>(
+  id: IAMDecimal,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetDatabase>>, TError, TData>>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getIAMGetDatabaseQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof iAMGetDatabase>>> = ({ signal }) =>
+    iAMGetDatabase(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: id !== null && id !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof iAMGetDatabase>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type IAMGetDatabaseQueryResult = NonNullable<Awaited<ReturnType<typeof iAMGetDatabase>>>;
+export type IAMGetDatabaseQueryError = ErrorType<IAMError>;
+
+/** @summary Inspect employee database access */
+export function useIAMGetDatabase<
+  TData = Awaited<ReturnType<typeof iAMGetDatabase>>,
+  TError = ErrorType<IAMError>,
+>(
+  id: IAMDecimal,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetDatabase>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof iAMGetDatabase>>,
+          TError,
+          Awaited<ReturnType<typeof iAMGetDatabase>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Inspect employee database access */
+export function useIAMGetDatabase<
+  TData = Awaited<ReturnType<typeof iAMGetDatabase>>,
+  TError = ErrorType<IAMError>,
+>(
+  id: IAMDecimal,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetDatabase>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof iAMGetDatabase>>,
+          TError,
+          Awaited<ReturnType<typeof iAMGetDatabase>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Inspect employee database access */
+export function useIAMGetDatabase<
+  TData = Awaited<ReturnType<typeof iAMGetDatabase>>,
+  TError = ErrorType<IAMError>,
+>(
+  id: IAMDecimal,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetDatabase>>, TError, TData>>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Inspect employee database access */
+export function useIAMGetDatabase<
+  TData = Awaited<ReturnType<typeof iAMGetDatabase>>,
+  TError = ErrorType<IAMError>,
+>(
+  id: IAMDecimal,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetDatabase>>, TError, TData>>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getIAMGetDatabaseQueryOptions(id, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export type iAMGetOwnDatabaseResponse200 = {
+  data: IAMDatabaseStatus;
+  status: 200;
+};
+
+export type iAMGetOwnDatabaseResponse400 = {
+  data: IAMError;
+  status: 400;
+};
+
+export type iAMGetOwnDatabaseResponse401 = {
+  data: IAMError;
+  status: 401;
+};
+
+export type iAMGetOwnDatabaseResponse403 = {
+  data: IAMError;
+  status: 403;
+};
+
+export type iAMGetOwnDatabaseResponse503 = {
+  data: IAMError;
+  status: 503;
+};
+
+export type iAMGetOwnDatabaseResponseSuccess = iAMGetOwnDatabaseResponse200 & {
+  headers: Headers;
+};
+export type iAMGetOwnDatabaseResponseError = (
+  | iAMGetOwnDatabaseResponse400
+  | iAMGetOwnDatabaseResponse401
+  | iAMGetOwnDatabaseResponse403
+  | iAMGetOwnDatabaseResponse503
+) & {
+  headers: Headers;
+};
+
+export const getIAMGetOwnDatabaseUrl = () => {
+  return `/api/v1/iam/database/self`;
+};
+
+/**
+ * @summary Inspect own database access
+ */
+export const iAMGetOwnDatabase = async (
+  options?: Parameters<typeof customFetch>[1],
+): Promise<iAMGetOwnDatabaseResponseSuccess> => {
+  return customFetch<iAMGetOwnDatabaseResponseSuccess>(getIAMGetOwnDatabaseUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getIAMGetOwnDatabaseQueryKey = () => {
+  return [`/api/v1/iam/database/self`] as const;
+};
+
+export const getIAMGetOwnDatabaseQueryOptions = <
+  TData = Awaited<ReturnType<typeof iAMGetOwnDatabase>>,
+  TError = ErrorType<IAMError>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetOwnDatabase>>, TError, TData>>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getIAMGetOwnDatabaseQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof iAMGetOwnDatabase>>> = ({ signal }) =>
+    iAMGetOwnDatabase({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof iAMGetOwnDatabase>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type IAMGetOwnDatabaseQueryResult = NonNullable<
+  Awaited<ReturnType<typeof iAMGetOwnDatabase>>
+>;
+export type IAMGetOwnDatabaseQueryError = ErrorType<IAMError>;
+
+/** @summary Inspect own database access */
+export function useIAMGetOwnDatabase<
+  TData = Awaited<ReturnType<typeof iAMGetOwnDatabase>>,
+  TError = ErrorType<IAMError>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetOwnDatabase>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof iAMGetOwnDatabase>>,
+          TError,
+          Awaited<ReturnType<typeof iAMGetOwnDatabase>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Inspect own database access */
+export function useIAMGetOwnDatabase<
+  TData = Awaited<ReturnType<typeof iAMGetOwnDatabase>>,
+  TError = ErrorType<IAMError>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetOwnDatabase>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof iAMGetOwnDatabase>>,
+          TError,
+          Awaited<ReturnType<typeof iAMGetOwnDatabase>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Inspect own database access */
+export function useIAMGetOwnDatabase<
+  TData = Awaited<ReturnType<typeof iAMGetOwnDatabase>>,
+  TError = ErrorType<IAMError>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetOwnDatabase>>, TError, TData>>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Inspect own database access */
+export function useIAMGetOwnDatabase<
+  TData = Awaited<ReturnType<typeof iAMGetOwnDatabase>>,
+  TError = ErrorType<IAMError>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetOwnDatabase>>, TError, TData>>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getIAMGetOwnDatabaseQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export type iAMChangeDatabaseResponse200 = {
+  data: IAMDatabaseStatus;
+  status: 200;
+};
+
+export type iAMChangeDatabaseResponse400 = {
+  data: IAMError;
+  status: 400;
+};
+
+export type iAMChangeDatabaseResponse401 = {
+  data: IAMError;
+  status: 401;
+};
+
+export type iAMChangeDatabaseResponse403 = {
+  data: IAMError;
+  status: 403;
+};
+
+export type iAMChangeDatabaseResponse409 = {
+  data: IAMError;
+  status: 409;
+};
+
+export type iAMChangeDatabaseResponse503 = {
+  data: IAMError;
+  status: 503;
+};
+
+export type iAMChangeDatabaseResponseSuccess = iAMChangeDatabaseResponse200 & {
+  headers: Headers;
+};
+export type iAMChangeDatabaseResponseError = (
+  | iAMChangeDatabaseResponse400
+  | iAMChangeDatabaseResponse401
+  | iAMChangeDatabaseResponse403
+  | iAMChangeDatabaseResponse409
+  | iAMChangeDatabaseResponse503
+) & {
+  headers: Headers;
+};
+
+export const getIAMChangeDatabaseUrl = () => {
+  return `/api/v1/iam/database`;
+};
+
+/**
+ * @summary Request a managed login change
+ */
+export const iAMChangeDatabase = async (
+  iAMDatabaseChange: IAMDatabaseChange,
+  headers: IAMChangeDatabaseHeaders,
+  options?: Parameters<typeof customFetch>[1],
+): Promise<iAMChangeDatabaseResponseSuccess> => {
+  return customFetch<iAMChangeDatabaseResponseSuccess>(getIAMChangeDatabaseUrl(), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(options?.headers, headers),
+    body: JSON.stringify(iAMDatabaseChange),
+  });
+};
+
+export const getIAMChangeDatabaseMutationKey = () => ["iAMChangeDatabase"] as const;
+
+export const getIAMChangeDatabaseMutationOptions = <
+  TError = ErrorType<IAMError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof iAMChangeDatabase>>,
+    TError,
+    IAMChangeDatabaseMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof iAMChangeDatabase>>,
+  TError,
+  IAMChangeDatabaseMutationVariables,
+  TContext
+> => {
+  const mutationKey = getIAMChangeDatabaseMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof iAMChangeDatabase>>,
+    IAMChangeDatabaseMutationVariables
+  > = (props) => {
+    const { data, headers } = props ?? {};
+
+    return iAMChangeDatabase(data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type IAMChangeDatabaseMutationResult = NonNullable<
+  Awaited<ReturnType<typeof iAMChangeDatabase>>
+>;
+export type IAMChangeDatabaseMutationBody = IAMDatabaseChange;
+export type IAMChangeDatabaseMutationError = ErrorType<IAMError>;
+export type IAMChangeDatabaseMutationVariables = {
+  data: IAMDatabaseChange;
+  headers: IAMChangeDatabaseHeaders;
+};
+
+/** @summary Request a managed login change */
+export const useIAMChangeDatabase = <TError = ErrorType<IAMError>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof iAMChangeDatabase>>,
+      TError,
+      IAMChangeDatabaseMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof iAMChangeDatabase>>,
+  TError,
+  IAMChangeDatabaseMutationVariables,
+  TContext
+> => {
+  return useMutation(getIAMChangeDatabaseMutationOptions(options), queryClient);
+};
+
+export type iAMDatabaseCredentialResponse200 = {
+  data: IAMDatabaseStatus;
+  status: 200;
+};
+
+export type iAMDatabaseCredentialResponse400 = {
+  data: IAMError;
+  status: 400;
+};
+
+export type iAMDatabaseCredentialResponse401 = {
+  data: IAMError;
+  status: 401;
+};
+
+export type iAMDatabaseCredentialResponse403 = {
+  data: IAMError;
+  status: 403;
+};
+
+export type iAMDatabaseCredentialResponse409 = {
+  data: IAMError;
+  status: 409;
+};
+
+export type iAMDatabaseCredentialResponse503 = {
+  data: IAMError;
+  status: 503;
+};
+
+export type iAMDatabaseCredentialResponseSuccess = iAMDatabaseCredentialResponse200 & {
+  headers: Headers;
+};
+export type iAMDatabaseCredentialResponseError = (
+  | iAMDatabaseCredentialResponse400
+  | iAMDatabaseCredentialResponse401
+  | iAMDatabaseCredentialResponse403
+  | iAMDatabaseCredentialResponse409
+  | iAMDatabaseCredentialResponse503
+) & {
+  headers: Headers;
+};
+
+export const getIAMDatabaseCredentialUrl = () => {
+  return `/api/v1/iam/database/credential`;
+};
+
+/**
+ * @summary Set or rotate an approved personal database credential
+ */
+export const iAMDatabaseCredential = async (
+  iAMCredentialChange: IAMCredentialChange,
+  headers: IAMDatabaseCredentialHeaders,
+  options?: Parameters<typeof customFetch>[1],
+): Promise<iAMDatabaseCredentialResponseSuccess> => {
+  return customFetch<iAMDatabaseCredentialResponseSuccess>(getIAMDatabaseCredentialUrl(), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(options?.headers, headers),
+    body: JSON.stringify(iAMCredentialChange),
+  });
+};
+
+export const getIAMDatabaseCredentialMutationKey = () => ["iAMDatabaseCredential"] as const;
+
+export const getIAMDatabaseCredentialMutationOptions = <
+  TError = ErrorType<IAMError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof iAMDatabaseCredential>>,
+    TError,
+    IAMDatabaseCredentialMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof iAMDatabaseCredential>>,
+  TError,
+  IAMDatabaseCredentialMutationVariables,
+  TContext
+> => {
+  const mutationKey = getIAMDatabaseCredentialMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof iAMDatabaseCredential>>,
+    IAMDatabaseCredentialMutationVariables
+  > = (props) => {
+    const { data, headers } = props ?? {};
+
+    return iAMDatabaseCredential(data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type IAMDatabaseCredentialMutationResult = NonNullable<
+  Awaited<ReturnType<typeof iAMDatabaseCredential>>
+>;
+export type IAMDatabaseCredentialMutationBody = IAMCredentialChange;
+export type IAMDatabaseCredentialMutationError = ErrorType<IAMError>;
+export type IAMDatabaseCredentialMutationVariables = {
+  data: IAMCredentialChange;
+  headers: IAMDatabaseCredentialHeaders;
+};
+
+/** @summary Set or rotate an approved personal database credential */
+export const useIAMDatabaseCredential = <TError = ErrorType<IAMError>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof iAMDatabaseCredential>>,
+      TError,
+      IAMDatabaseCredentialMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof iAMDatabaseCredential>>,
+  TError,
+  IAMDatabaseCredentialMutationVariables,
+  TContext
+> => {
+  return useMutation(getIAMDatabaseCredentialMutationOptions(options), queryClient);
 };

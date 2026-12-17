@@ -51,13 +51,16 @@ SELECT e.id, e.occurred_at, coalesce(e.actor_id, 0)::bigint AS actor_id, e.actor
            'create_role', 'edit_role', 'retire_role', 'assign_role', 'revoke_role', 'policy_change',
            'create_employee', 'edit_employee', 'deactivate', 'reactivate', 'lifecycle_change',
            'invite', 'prove', 'confirm', 'link', 'unlink', 'recover', 'provider_invitation', 'provider_revocation',
+           'invitation_revocation','database_create','database_assign','database_reset','database_disable',
+           'database_remove','database_reenable','database_setup','database_rotate','database_request',
+           'database_execute','database_inspect','database_read',
            'users.insert', 'users.update', 'external_identities.insert', 'external_identities.update',
            'reference_roles.insert', 'reference_roles.update', 'reference_roles.delete', 'bootstrap.insert',
            'roles.insert', 'roles.update', 'permissions.insert', 'policy_activation.insert',
            'user_roles.insert', 'user_roles.update', 'user_roles.delete',
            'role_permissions.insert', 'role_permissions.update', 'role_permissions.delete'
        ) THEN e.action ELSE 'unknown' END::text AS action,
-       CASE WHEN e.outcome IN ('success', 'unchanged', 'denied', 'failed', 'pending', 'ambiguous', 'unsupported')
+       CASE WHEN e.outcome IN ('success', 'unchanged', 'denied', 'failed', 'pending', 'ambiguous', 'unsupported', 'uncertain')
             THEN e.outcome ELSE 'unknown' END::text AS outcome,
        CASE WHEN e.target_type IN (
            'employee', 'role', 'permission', 'users', 'external_identities', 'bootstrap', 'reference_roles',
@@ -70,6 +73,7 @@ SELECT e.id, e.occurred_at, coalesce(e.actor_id, 0)::bigint AS actor_id, e.actor
        CASE WHEN e.reason_code IN (
            'approved', 'already_applied', 'invalid_request', 'database_error', 'database_change', 'conflict',
            'invalid_session', 'not_linked', 'inactive', 'missing_permission', 'session_cutoff', 'unavailable',
+           'containment','accepted','rejected','unknown_operation','authority_lost','observed','unverified',
            'policy_denied', 'provider_result', 'provider_error'
        ) THEN e.reason_code ELSE '' END::text AS reason_code,
        e.correlation_id::text AS correlation_id

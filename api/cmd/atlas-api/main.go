@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/httpapi"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/iamhandoff"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
@@ -68,9 +70,14 @@ func run() (result error) {
 		return err
 	}
 	store := registry.NewStore(pools.Reference)
+	handoff, err := iamhandoff.ConfiguredClient()
+	if err != nil {
+		return err
+	}
 	catalog := httpapi.CatalogAccess{
 		IAM: &httpapi.IAMAccess{
-			DB: pools.IAM, Verifier: verifier,
+			Handoff: handoff,
+			DB:      pools.IAM, Verifier: verifier,
 			Provider: clerkadmin.New(os.Getenv("CLERK_ISSUER"), os.Getenv("CLERK_SECRET_KEY")),
 		},
 		Checks:  checks,
@@ -87,23 +94,36 @@ func run() (result error) {
 		Addr: address, Handler: httpapi.New(version, pools.Ready, catalog, instrument),
 		ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
 	}
-	errs := make(chan error, 1)
+	cert, key := os.Getenv("ATLAS_HTTPS_CERT"), os.Getenv("ATLAS_HTTPS_KEY")
+	errs := make(chan error, 2)
+	servers := []*http.Server{server}
+	if cert != "" || key != "" {
+		pair, err := tls.LoadX509KeyPair(cert, key)
+		if err != nil {
+			return errors.New("invalid HTTPS certificate or key")
+		}
+		secure := &http.Server{Addr: ":8444", Handler: server.Handler, ReadTimeout: 15 * time.Second, IdleTimeout: server.IdleTimeout, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair}}}
+		servers = append(servers, secure)
+		go func() { errs <- secure.ListenAndServeTLS("", "") }()
+	}
 	go func() { errs <- server.ListenAndServe() }()
 	logger.Info("api_starting")
+	var failure error
 	select {
 	case err := <-errs:
 		if !errors.Is(err, http.ErrServerClosed) {
-			return err
+			failure = err
 		}
-		return nil
 	case <-ctx.Done():
-		stop()
-		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		if err := server.Shutdown(shutdown); err != nil {
-			_ = server.Close()
-			return err
-		}
-		return nil
 	}
+	stop()
+	shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	for _, srv := range servers {
+		if err := srv.Shutdown(shutdown); err != nil {
+			_ = srv.Close()
+			failure = errors.Join(failure, err)
+		}
+	}
+	return failure
 }

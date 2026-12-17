@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbaccess"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/iamhandoff"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/iamread"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/lifecycle"
@@ -18,6 +20,7 @@ import (
 )
 
 type IAMAccess struct {
+	Handoff  *iamhandoff.Client
 	DB       *pgxpool.Pool
 	Provider lifecycle.Provider
 	Verifier identity.Verifier
@@ -48,6 +51,10 @@ func (s server) iamActor(w http.ResponseWriter, r *http.Request) (identity.Subje
 		return s.authorize(w, r, "manage_identities")
 	case "/api/v1/iam/roles", "/api/v1/iam/permissions":
 		return s.authorize(w, r, "manage_roles")
+	case "/api/v1/iam/database", "/api/v1/iam/employees/{id}/database":
+		return s.authorize(w, r, "manage_database")
+	case "/api/v1/iam/database/self", "/api/v1/iam/database/credential":
+		return s.authorize(w, r, "use_application")
 	case "/api/v1/iam/audit":
 		return s.authorize(w, r, "review_audit")
 	case "/api/v1/iam/enrollments/prove":
@@ -83,11 +90,11 @@ func iamResponse(w http.ResponseWriter, payload any, err error) {
 		// IAM read projections retain int64 in Go. Preserve their precision on the wire.
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.MarshalWrite(w, payload, json.StringifyNumbers(true))
-	case errors.Is(err, policy.ErrInvalid), errors.Is(err, lifecycle.ErrInvalid):
+	case errors.Is(err, dbaccess.ErrInvalid), errors.Is(err, policy.ErrInvalid), errors.Is(err, lifecycle.ErrInvalid):
 		invalidIAM(w)
-	case errors.Is(err, policy.ErrConflict), errors.Is(err, lifecycle.ErrConflict):
+	case errors.Is(err, dbaccess.ErrConflict), errors.Is(err, policy.ErrConflict), errors.Is(err, lifecycle.ErrConflict):
 		writeJSON(w, http.StatusConflict, IAMError{Detail: "Change conflicts with current state"})
-	case errors.Is(err, policy.ErrDenied), errors.Is(err, lifecycle.ErrDenied):
+	case errors.Is(err, dbaccess.ErrDenied), errors.Is(err, policy.ErrDenied), errors.Is(err, lifecycle.ErrDenied):
 		writeAuthorizationError(w, identity.ErrForbidden)
 	case errors.Is(err, identity.ErrUnauthenticated), errors.Is(err, identity.ErrForbidden):
 		writeAuthorizationError(w, err)

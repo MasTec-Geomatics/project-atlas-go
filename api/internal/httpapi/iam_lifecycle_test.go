@@ -205,6 +205,31 @@ func TestIAMAdministration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	control, err := os.ReadFile("../../../deploy/local/iam-control.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, "CREATE ROLE atlas_iam_worker;"+string(control)); err != nil {
+		t.Fatal(err)
+	}
+	requireIAMPrivilegeDenials(t, pools.Atlas, "SELECT * FROM atlas_auth.database_operations", "SET ROLE atlas_iam_worker")
+	change, err := client.IAMChangeDatabaseWithResponse(ctx, &IAMChangeDatabaseParams{IdempotencyKey: "database-create"}, IAMDatabaseChange{Action: "create", UserId: "4", Group: "reference_reader"})
+	if err != nil || change.JSON200 == nil || change.JSON200.State != "pending" || change.JSON200.Version != "1" {
+		t.Fatalf("database creation failed: %v %+v", err, change)
+	}
+	self, err := client.IAMGetOwnDatabaseWithResponse(ctx, asIAM("basic"))
+	if err != nil || self.JSON200 == nil || self.JSON200.UserId != "4" || self.JSON200.OperationId != change.JSON200.OperationId {
+		t.Fatal("missing personal status", err)
+	}
+	other, err := client.IAMGetDatabaseWithResponse(ctx, "4", asIAM("basic"))
+	if err != nil || other.StatusCode() != 403 {
+		t.Fatal("administrative status leaked", err)
+	}
+	password := "canary"
+	insecure, err := client.IAMDatabaseCredentialWithResponse(ctx, &IAMDatabaseCredentialParams{IdempotencyKey: "setup"}, IAMCredentialChange{Action: "setup", Password: &password, Version: "1", OperationId: self.JSON200.OperationId}, asIAM("basic"), func(_ context.Context, r *http.Request) error { r.Header.Set("X-Forwarded-Proto", "https"); return nil })
+	if err != nil || insecure.StatusCode() != 400 || strings.Contains(string(insecure.Body), password) {
+		t.Fatal("insecure setup", err)
+	}
 	employee := func(key string, cmd IAMEmployeeChange, code int, edit ...RequestEditorFn) IAMEmployeeResult {
 		t.Helper()
 		r, err := client.IAMChangeEmployeeWithResponse(ctx, &IAMChangeEmployeeParams{IdempotencyKey: key}, cmd, edit...)
