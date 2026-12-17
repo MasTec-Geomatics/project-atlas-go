@@ -46,6 +46,10 @@ func retryProvider(ctx context.Context, db *pgxpool.Pool, provider Provider) (bo
 		if err != nil {
 			return err
 		}
+		// Obtain permission to persist the result before contacting the provider.
+		if err := database.Approve(bounded, tx, database.Decision{Scope: "provider", Operation: r.OperationID}); err != nil {
+			return err
+		}
 		var confirmed bool
 		if r.EnrollmentID != "" {
 			p, ok := provider.(invitationRevoker)
@@ -72,9 +76,6 @@ func retryProvider(ctx context.Context, db *pgxpool.Pool, provider Provider) (bo
 		// still counts, and confirmed results survive cancellation.
 		if !confirmed && ctx.Err() != nil {
 			return ctx.Err()
-		}
-		if err := database.Approve(cleanup, tx, database.Decision{Scope: "provider", Operation: r.OperationID}); err != nil {
-			return err
 		}
 		more = ctx.Err() == nil
 		return q.FinishProviderRetry(cleanup, lifecycledb.FinishProviderRetryParams{

@@ -529,6 +529,12 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	}
 	advance := func() { exec("UPDATE atlas_auth.provider_retries SET due_at=now() WHERE due_at IS NOT NULL") }
 	advance()
+	// A missing approval must leave both the provider and retry untouched.
+	t.Setenv("ATLAS_IAM_WORKER_AUTHORITY_PASSWORD", "")
+	if err := Reconcile(ctx, worker, recovery); err == nil || recovery.revoked.Load() != 0 || len(recovery.cancelled) != 0 {
+		t.Fatal("provider called without approval", err)
+	}
+	t.Setenv("ATLAS_IAM_WORKER_AUTHORITY_PASSWORD", "worker-proof")
 	// An interrupted worker's claim must exclude duplicate processing and
 	// become eligible again after rollback. Other due work can proceed.
 	claim, err := worker.Begin(ctx)

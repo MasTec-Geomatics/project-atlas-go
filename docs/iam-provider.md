@@ -7,8 +7,10 @@ as the owner. Configure the same Clerk issuer and tenant as the
 Doppler and outside the browser, ETL services, queues and logs.
 
 Each scan handles up to four due items, prioritizing session revocations.
-The worker locks one intent at a time and bounds provider I/O to ten
-seconds per item. A provider timeout counts as an attempt. Worker
+The worker locks one intent at a time and obtains transaction approval
+before calling the provider. If approval fails, the claim rolls back
+without contacting the provider or spending an attempt. The ten-second
+budget per item includes approval and provider I/O. A provider timeout counts as an attempt. Worker
 shutdown releases an unconfirmed claim without spending an attempt
 and preserves a confirmed result during bounded cleanup. The next
 attempt checks remote state again. Unconfirmed attempts back off for
