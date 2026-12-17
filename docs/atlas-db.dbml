@@ -129,6 +129,51 @@ Table atlas_auth.external_effects {
   }
 }
 
+Table atlas_auth.database_operations {
+  operation_id uuid [pk]
+  user_id bigint [not null, ref: > atlas_auth.users.id]
+  generation bigint [not null]
+  current_intent boolean [not null]
+  requested_at timestamptz [not null]
+  actor_id bigint [ref: > atlas_auth.users.id]
+  actor_link bigint [ref: > atlas_auth.external_identities.id]
+  key_hash bytea
+  request_hash bytea
+  action text [not null]
+  urgent boolean [not null]
+  desired text [not null]
+  desired_group text [not null]
+  setup_until timestamptz
+  state text [not null]
+  next_check timestamptz [not null]
+  attempts integer [not null]
+  login text [not null]
+  observed text [not null]
+  observed_group text [not null]
+  inherited text[] [not null]
+  drift boolean [not null]
+  terminated boolean [not null]
+  indexes {
+    (user_id, generation) [unique]
+    (actor_id, key_hash) [unique]
+  }
+}
+
+Table atlas_auth.provider_retries {
+  operation_id uuid [not null]
+  user_id bigint [not null, ref: > atlas_auth.users.id]
+  link_ids bigint[]
+  enrollment_id uuid [ref: > atlas_auth.enrollments.id]
+  issuer text
+  recipient text
+  attempts integer [not null]
+  due_at timestamptz
+  confirmed boolean [not null]
+  indexes {
+    (operation_id, user_id) [pk]
+  }
+}
+
 Table atlas_auth.user_roles {
   assignment_id uuid [not null, unique]
   user_id bigint [not null, ref: > atlas_auth.users.id]
@@ -463,6 +508,8 @@ TableGroup users_and_roles {
   atlas_auth.enrollments
   atlas_auth.lifecycle_receipts
   atlas_auth.external_effects
+  atlas_auth.database_operations
+  atlas_auth.provider_retries
   atlas_auth.role_permissions
   atlas_auth.phase3_links
   atlas_auth.policy_activation

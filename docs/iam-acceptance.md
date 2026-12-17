@@ -180,6 +180,14 @@ Live tenant delivery and session termination remain release checks.
 
 ## 5. Phase 6: database access management
 
+Local evidence is divided among `TestDatabaseAccess` (intent and recovery),
+`TestDatabaseTarget` (PostgreSQL privileges, sessions and SCRAM),
+`TestIAMQueue` (River isolation and forged dispatch), `TestIAMAdministration`
+(HTTP permissions), `TestHandoff` (mutual TLS) and `TestEmployeeLifecycle`
+(provider recovery). See the [worker guide](iam-database.md) for environment
+controls. Full snapshot rehearsal, continuous external audit collection,
+a live tenant and a real QGIS workstation remain release checks.
+
 Fixture: PostGIS cluster with `reference_reader`, `reference_maintainer`,
 existing grants and QGIS styles. Dedicated IAM worker and ETL worker with
 separate roles and pools.

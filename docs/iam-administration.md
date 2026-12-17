@@ -109,9 +109,8 @@ deactivation ID under the employee lock. Contact edits advance the edit
 version but preserve that ID. Reactivation clears it. A later deactivation
 creates a new ID, so an earlier attempt cannot revoke newer sessions.
 Never infer database suspension from local denial.
-Phase 6 owns database execution and reconciliation, including audited retry
-of pending provider revocations. Replaying a deactivation does not revoke
-later sessions. Until reconciliation is available, inspect outstanding
+See [database execution](iam-database.md) and [provider reconciliation](iam-provider.md) for worker responsibilities. Replaying a deactivation does not revoke
+later sessions. Inspect outstanding
 effects and verify provider-side revocation separately before reactivation.
 
 ### Role changes
@@ -128,10 +127,10 @@ conflict, reread and review the replacement before issuing another command.
 
 ## Clerk and release evidence
 
-Supply `CLERK_SECRET_KEY` to the API alone through Doppler for the same
+Supply `CLERK_SECRET_KEY` to the API and isolated IAM worker through Doppler for the same
 tenant as the [verifier](identity-foundation.md). Leave it unset for
 unsupported invitations and unconfirmed provider revocation. Never pass it
-to browser builds or workers. The pinned Clerk Go SDK sends the
+to browser builds or ETL workers. The pinned Clerk Go SDK sends the
 [invitation](https://clerk.com/docs/reference/backend/invitations/create-invitation)
 with only the enrollment ID in backend-controlled
 [public metadata](https://clerk.com/docs/guides/users/extending). The API
@@ -179,5 +178,6 @@ external effect. Database suspension remains outside this login's authority.
 | `full_admin(bigint)` | EXECUTE |
 | `audit.iam_events` | INSERT and SELECT of id, occurred_at, actor_id, actor_kind, target_type, target_id, action, outcome, reason_code and correlation_id |
 
+Apply the additional [database intent grants](../deploy/local/iam-control.sql) for Phase 6.
 Do not grant audit UPDATE or DELETE. The API excludes raw change documents,
 provider payloads and service login names from its audit responses.
