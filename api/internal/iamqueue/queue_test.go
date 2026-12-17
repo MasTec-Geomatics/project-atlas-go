@@ -49,7 +49,8 @@ func TestIAMQueue(t *testing.T) {
 	}
 	exec(owner, "CREATE DATABASE reference")
 	password := rand.Text()
-	exec(owner, "CREATE ROLE atlas_iam_worker LOGIN PASSWORD $1;CREATE ROLE atlas_iam_executor; CREATE ROLE atlas_etl_worker; CREATE ROLE atlas_api; CREATE ROLE atlas_iam", pgx.QueryExecModeSimpleProtocol, password)
+	t.Setenv("ATLAS_IAM_WORKER_AUTHORITY_PASSWORD", rand.Text())
+	exec(owner, "CREATE ROLE atlas_iam_worker LOGIN PASSWORD $1;CREATE ROLE atlas_iam_executor; CREATE ROLE atlas_etl_worker; CREATE ROLE atlas_api; CREATE ROLE atlas_iam;CREATE ROLE atlas_iam_authority; CREATE ROLE atlas_iam_worker_authority LOGIN PASSWORD $2", pgx.QueryExecModeSimpleProtocol, password, os.Getenv("ATLAS_IAM_WORKER_AUTHORITY_PASSWORD"))
 	u, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatal(err)

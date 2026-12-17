@@ -62,7 +62,8 @@ func (op *operation) verifyInvitation(ctx context.Context, q *lifecycledb.Querie
 	return nil
 }
 
-func (op *operation) deliver(ctx context.Context, q *lifecycledb.Queries, p Provider, r Result) (Result, error) {
+func (op *operation) deliver(ctx context.Context, db *pgxpool.Pool, p Provider, r Result) (Result, error) {
+	q := lifecycledb.New(db)
 	row, err := q.Invitation(ctx, r.EnrollmentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return op.currentReceipt(ctx, q)
@@ -88,7 +89,9 @@ func (op *operation) deliver(ctx context.Context, q *lifecycledb.Queries, p Prov
 	}
 	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
-	if err := q.InvitationResult(cleanup, lifecycledb.InvitationResultParams{Enrollment: r.EnrollmentID, Operation: r.OperationID, State: state}); err != nil {
+	if err := database.WithApproval(cleanup, db, database.Decision{Scope: "provider", Operation: r.OperationID}, func(tx pgx.Tx) error {
+		return lifecycledb.New(tx).InvitationResult(cleanup, lifecycledb.InvitationResultParams{Enrollment: r.EnrollmentID, Operation: r.OperationID, State: state})
+	}); err != nil {
 		return Result{}, fmt.Errorf("record invitation result: %s", database.FailureKind(err))
 	}
 	return op.currentReceipt(cleanup, q)
@@ -109,7 +112,7 @@ func (op *operation) revoke(ctx context.Context, db *pgxpool.Pool, p Provider, r
 	defer cancel()
 	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer stop()
-	err := pgx.BeginTxFunc(cleanup, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	err := database.WithApproval(cleanup, db, database.Decision{Scope: "provider", Operation: r.OperationID}, func(tx pgx.Tx) error {
 		q := lifecycledb.New(tx)
 		current, err := lockRevocation(bounded, q, r.UserID, r.OperationID)
 		if err != nil || !current {

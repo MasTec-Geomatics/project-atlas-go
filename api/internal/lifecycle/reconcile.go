@@ -73,6 +73,9 @@ func retryProvider(ctx context.Context, db *pgxpool.Pool, provider Provider) (bo
 		if !confirmed && ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if err := database.Approve(cleanup, tx, database.Decision{Scope: "provider", Operation: r.OperationID}); err != nil {
+			return err
+		}
 		more = ctx.Err() == nil
 		return q.FinishProviderRetry(cleanup, lifecycledb.FinishProviderRetryParams{
 			UserID: r.UserID, Operation: r.OperationID, Confirmed: confirmed,

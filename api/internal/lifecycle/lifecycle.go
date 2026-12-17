@@ -57,18 +57,18 @@ func Apply(ctx context.Context, db *pgxpool.Pool, provider Provider, actor ident
 	op := operation{Change: req, actor: actor}
 	q := lifecycledb.New(db)
 	if err := op.prepare(ctx, q, provider); err != nil {
-		return Result{}, op.failure(ctx, q, err)
+		return Result{}, op.failure(ctx, db, err)
 	}
 	tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return Result{}, op.failure(ctx, q, err)
+		return Result{}, op.failure(ctx, db, err)
 	}
-	res, err := op.apply(ctx, lifecycledb.New(tx), provider)
+	res, err := op.apply(ctx, tx, provider)
 	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		rollback := tx.Rollback(cleanup)
 		cancel()
-		failure := op.failure(ctx, q, err)
+		failure := op.failure(ctx, db, err)
 		if rollback != nil {
 			return Result{}, errors.Join(failure, fmt.Errorf("lifecycle rollback: %s", database.FailureKind(rollback)))
 		}
@@ -76,7 +76,7 @@ func Apply(ctx context.Context, db *pgxpool.Pool, provider Provider, actor ident
 	}
 	if err := tx.Commit(ctx); err != nil {
 		if database.CommitRejected(err) {
-			return Result{}, op.failure(ctx, q, err)
+			return Result{}, op.failure(ctx, db, err)
 		}
 		return Result{}, fmt.Errorf("employee commit uncertain, reconcile by operation key: %s", database.FailureKind(err))
 	}
@@ -85,7 +85,7 @@ func Apply(ctx context.Context, db *pgxpool.Pool, provider Provider, actor ident
 	switch req.Action {
 	case "invite":
 		if res.State == "pending" || res.State == Ambiguous {
-			return op.deliver(ctx, q, provider, res)
+			return op.deliver(ctx, db, provider, res)
 		}
 	case "deactivate":
 		if !op.replay {
@@ -192,7 +192,8 @@ func (op *operation) authorize(ctx context.Context, q *lifecycledb.Queries) erro
 	return nil
 }
 
-func (op *operation) apply(ctx context.Context, q *lifecycledb.Queries, provider Provider) (Result, error) {
+func (op *operation) apply(ctx context.Context, tx pgx.Tx, provider Provider) (Result, error) {
+	q := lifecycledb.New(tx)
 	if err := q.LockPolicy(ctx); err != nil {
 		return Result{}, err
 	}
@@ -243,6 +244,9 @@ func (op *operation) apply(ctx context.Context, q *lifecycledb.Queries, provider
 		if op.Action != "prove" && op.Version != before.Version {
 			return Result{}, ErrConflict
 		}
+	}
+	if err := database.Approve(ctx, tx, database.Decision{Scope: "lifecycle", Action: op.Action, Actor: op.actor.EmployeeID, Employee: op.UserID, Operation: operationID}); err != nil {
+		return Result{}, err
 	}
 	state, err := op.write(ctx, q, provider, before, challenge)
 	if err != nil {
@@ -347,10 +351,10 @@ func ProofFailure(ctx context.Context, db *pgxpool.Pool, cause error) error {
 	if !errors.Is(cause, identity.ErrUnauthenticated) {
 		cause = identity.ErrUnavailable
 	}
-	return op.failure(ctx, lifecycledb.New(db), cause)
+	return op.failure(ctx, db, cause)
 }
 
-func (op *operation) failure(ctx context.Context, q *lifecycledb.Queries, cause error) error {
+func (op *operation) failure(ctx context.Context, db *pgxpool.Pool, cause error) error {
 	audit, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	d := op.decision()
@@ -373,7 +377,7 @@ func (op *operation) failure(ctx context.Context, q *lifecycledb.Queries, cause 
 		cause = fmt.Errorf("employee change: %s", database.FailureKind(cause))
 		d.Outcome, d.Reason = "failed", "database_error"
 	}
-	if err := q.RecordDecision(audit, d); err != nil {
+	if err := database.WithApproval(audit, db, database.Decision{Scope: "audit"}, func(tx pgx.Tx) error { return lifecycledb.New(tx).RecordDecision(audit, d) }); err != nil {
 		return fmt.Errorf("record employee failure: %s", database.FailureKind(err))
 	}
 	return cause

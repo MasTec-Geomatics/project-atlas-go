@@ -91,7 +91,7 @@ func Read(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, id int6
 		id = actor.EmployeeID
 	}
 	var op operation
-	err := transaction(ctx, db, actor.EmployeeID, id, "read", func(q *accessdb.Queries) error {
+	err := transaction(ctx, db, actor.EmployeeID, id, "read", func(_ pgx.Tx, q *accessdb.Queries) error {
 		if err := q.LockPolicy(ctx); err != nil {
 			return err
 		}
@@ -118,13 +118,13 @@ func audit(ctx context.Context, q *accessdb.Queries, actor int64, action, outcom
 
 // Record failures outside the failed transaction. A lost commit response
 // cannot establish failure, so preserve the original receipt for reconciliation.
-func transaction(ctx context.Context, db *pgxpool.Pool, actor, id int64, action string, run func(*accessdb.Queries) error) error {
+func transaction(ctx context.Context, db *pgxpool.Pool, actor, id int64, action string, run func(pgx.Tx, *accessdb.Queries) error) error {
 	if db == nil {
 		return identity.ErrUnavailable
 	}
 	tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err == nil {
-		err = run(accessdb.New(tx))
+		err = run(tx, accessdb.New(tx))
 		if err == nil {
 			err = tx.Commit(ctx)
 			if err == nil {
@@ -149,7 +149,9 @@ func transaction(ctx context.Context, db *pgxpool.Pool, actor, id int64, action 
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if audit(cleanup, accessdb.New(db), actor, action, outcome, reason, operation{}, operation{UserID: id}) != nil {
+	if database.WithApproval(cleanup, db, database.Decision{Scope: "audit"}, func(tx pgx.Tx) error {
+		return audit(cleanup, accessdb.New(tx), actor, action, outcome, reason, operation{}, operation{UserID: id})
+	}) != nil {
 		return identity.ErrUnavailable
 	}
 	return err
@@ -165,7 +167,7 @@ func Request(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, c Ch
 
 func admit(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, c Change, setup string, credential bool) (operation, error) {
 	var result operation
-	err := transaction(ctx, db, actor.EmployeeID, c.UserID, "request", func(q *accessdb.Queries) error {
+	err := transaction(ctx, db, actor.EmployeeID, c.UserID, "request", func(tx pgx.Tx, q *accessdb.Queries) error {
 		if c.UserID < 1 || c.Version < 0 || len(c.Key) > 128 || strings.TrimSpace(c.Key) == "" || !utf8.ValidString(c.Key) {
 			return ErrInvalid
 		}
@@ -208,6 +210,13 @@ func admit(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, c Chan
 		}
 		p := accessdb.StartParams{UserID: c.UserID, Generation: c.Version + 1, Actor: actor.EmployeeID, Link: link, KeyHash: key[:], RequestHash: hash[:], Action: c.Action, DesiredGroup: c.Group}
 		if err := plan(ctx, q, prior, setup, credential, &p); err != nil {
+			return err
+		}
+		scope := "manager"
+		if credential {
+			scope = "credential"
+		}
+		if err := database.Approve(ctx, tx, database.Decision{Scope: scope, Actor: actor.EmployeeID, Employee: c.UserID, Link: link, Action: p.Action, Group: p.DesiredGroup, Generation: p.Generation}); err != nil {
 			return err
 		}
 		if err := q.Supersede(ctx, c.UserID); err != nil {

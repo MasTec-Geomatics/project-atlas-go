@@ -62,6 +62,9 @@ func run() error {
 	if e.ConnConfig.User != "atlas_iam_executor" || e.ConnConfig.Password == "" || e.ConnConfig.Password == j.ConnConfig.Password {
 		return errors.New("distinct IAM executor credentials required")
 	}
+	if secret := os.Getenv("ATLAS_IAM_WORKER_AUTHORITY_PASSWORD"); secret == "" || secret == a.ConnConfig.Password || secret == e.ConnConfig.Password {
+		return errors.New("distinct worker authority credentials required")
+	}
 	var pools []*pgxpool.Pool
 	for _, cfg := range []*pgxpool.Config{a, j, e} {
 		db, err := pgxpool.NewWithConfig(ctx, cfg)

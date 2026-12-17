@@ -176,7 +176,7 @@ func (q *Queries) Contain(ctx context.Context, arg ContainParams) error {
 }
 
 const current = `-- name: Current :one
-SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE user_id=$1 AND current_intent
+SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE user_id=$1 AND current_intent AND atlas_auth.authorized_operation(operation_id)
 `
 
 func (q *Queries) Current(ctx context.Context, userID int64) (AtlasAuthDatabaseOperation, error) {
@@ -256,7 +256,7 @@ func (q *Queries) Eligible(ctx context.Context, employee int64) (bool, error) {
 }
 
 const lastApplied = `-- name: LastApplied :one
-SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE user_id=$1 AND state='applied' ORDER BY generation DESC LIMIT 1
+SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE user_id=$1 AND state='applied' AND atlas_auth.authorized_operation(operation_id) ORDER BY generation DESC LIMIT 1
 `
 
 func (q *Queries) LastApplied(ctx context.Context, userID int64) (AtlasAuthDatabaseOperation, error) {
@@ -341,7 +341,7 @@ func (q *Queries) MarkGrant(ctx context.Context, operationID pgtype.UUID) error 
 }
 
 const receipt = `-- name: Receipt :one
-SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE actor_id=$2::bigint AND key_hash=$1
+SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE actor_id=$2::bigint AND key_hash=$1 AND atlas_auth.authorized_operation(operation_id)
 `
 
 type ReceiptParams struct {

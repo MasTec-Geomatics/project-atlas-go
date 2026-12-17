@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/database"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity/identitydb"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -32,6 +33,7 @@ const (
 
 type Authorizer struct {
 	verifier Verifier
+	atlas    *pgxpool.Pool
 	queries  *identitydb.Queries
 }
 
@@ -39,7 +41,7 @@ func NewAuthorizer(verifier Verifier, atlas *pgxpool.Pool) Authorizer {
 	if atlas == nil {
 		return Authorizer{}
 	}
-	return Authorizer{verifier: verifier, queries: identitydb.New(atlas)}
+	return Authorizer{atlas: atlas, verifier: verifier, queries: identitydb.New(atlas)}
 }
 
 func (a Authorizer) Check(ctx context.Context, authorization string, permission Permission) (Subject, error) {
@@ -106,8 +108,10 @@ func (a Authorizer) checkAccess(ctx context.Context, subject Subject, permission
 func (a Authorizer) deny(ctx context.Context, employee int64, permission Permission, reason string, cause error) (Subject, error) {
 	audit, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := a.queries.DenyPermission(audit, identitydb.DenyPermissionParams{
-		Employee: employee, Capability: string(permission), Reason: reason,
+	if err := database.WithApproval(audit, a.atlas, database.Decision{Scope: "audit"}, func(tx pgx.Tx) error {
+		return identitydb.New(tx).DenyPermission(audit, identitydb.DenyPermissionParams{
+			Employee: employee, Capability: string(permission), Reason: reason,
+		})
 	}); err != nil {
 		return Subject{}, ErrUnavailable
 	}

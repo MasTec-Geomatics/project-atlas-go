@@ -66,7 +66,7 @@ func Apply(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, req Ch
 	if err != nil {
 		return Result{}, req.failure(ctx, db, actor, err)
 	}
-	res, err := req.apply(ctx, policydb.New(tx), actor)
+	res, err := req.apply(ctx, tx, actor)
 	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		rollback := tx.Rollback(cleanup)
@@ -86,7 +86,8 @@ func Apply(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, req Ch
 	return res, nil
 }
 
-func (r Change) apply(ctx context.Context, q *policydb.Queries, actor identity.Subject) (Result, error) {
+func (r Change) apply(ctx context.Context, tx pgx.Tx, actor identity.Subject) (Result, error) {
+	q := policydb.New(tx)
 	if err := q.LockPolicy(ctx); err != nil {
 		return Result{}, err
 	}
@@ -132,6 +133,9 @@ func (r Change) apply(ctx context.Context, q *policydb.Queries, actor identity.S
 		return Result{}, err
 	}
 	if err := r.authorize(before, authority.Permissions); err != nil {
+		return Result{}, err
+	}
+	if err := database.Approve(ctx, tx, database.Decision{Scope: "policy", Action: r.Action, Actor: actor.EmployeeID, Employee: r.UserID, Operation: op}); err != nil {
 		return Result{}, err
 	}
 	id, err := r.write(ctx, q)
@@ -290,7 +294,7 @@ func (r Change) failure(ctx context.Context, db *pgxpool.Pool, actor identity.Su
 		cause = fmt.Errorf("policy change: %s", database.FailureKind(cause))
 		d.Outcome, d.Reason = "failed", "database_error"
 	}
-	if err := policydb.New(db).RecordDecision(audit, d); err != nil {
+	if err := database.WithApproval(audit, db, database.Decision{Scope: "audit"}, func(tx pgx.Tx) error { return policydb.New(tx).RecordDecision(audit, d) }); err != nil {
 		return fmt.Errorf("record policy failure: %s", database.FailureKind(err))
 	}
 	return cause

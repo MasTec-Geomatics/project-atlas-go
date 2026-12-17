@@ -45,7 +45,8 @@ func TestDatabaseAccess(t *testing.T) {
 			t.Fatal(err)
 		}
 		if role != "" {
-			cfg.ConnConfig.RuntimeParams["role"] = role
+			cfg.ConnConfig.User = role
+			cfg.ConnConfig.Password = "fixture"
 		}
 		db, err := pgxpool.NewWithConfig(ctx, cfg)
 		if err != nil {
@@ -68,7 +69,11 @@ func TestDatabaseAccess(t *testing.T) {
 			t.Fatalf("%s: %v", s, err)
 		}
 	}
-	exec(`CREATE ROLE atlas_iam; CREATE ROLE atlas_api; CREATE ROLE atlas_iam_worker;
+	t.Setenv("ATLAS_IAM_AUTHORITY_PASSWORD", "api-proof")
+	t.Setenv("ATLAS_IAM_WORKER_AUTHORITY_PASSWORD", "worker-proof")
+	exec(`CREATE ROLE atlas_iam LOGIN PASSWORD 'fixture'; CREATE ROLE atlas_api; CREATE ROLE atlas_iam_worker LOGIN PASSWORD 'fixture';
+ CREATE ROLE atlas_iam_authority LOGIN PASSWORD 'api-proof';
+ CREATE ROLE atlas_iam_worker_authority LOGIN PASSWORD 'worker-proof';
  INSERT INTO atlas_auth.users(name,email,status) SELECT 'u'||i,'test@example.org','active' FROM generate_series(1,3) i;
  INSERT INTO atlas_auth.external_identities(user_id,issuer,subject) SELECT id,'fixture',name FROM atlas_auth.users;
  INSERT INTO atlas_auth.external_identities(user_id,issuer,subject) VALUES(3,'fixture','extra'),(3,'fixture','old');
@@ -193,7 +198,11 @@ func TestDatabaseAccess(t *testing.T) {
 		s = request(admin, Change{UserID: 3, Version: s.Version, Action: "reset", Key: action}, nil)
 		process(s.OperationID)
 		if action == "expiry" {
-			exec("UPDATE atlas_auth.database_operations SET setup_until=clock_timestamp() WHERE current_intent")
+			// Model an expired, correctly sealed authorization. Mutating only
+			// the timestamp would instead exercise the tampering guard.
+			exec(`UPDATE atlas_auth.database_operations SET setup_until=clock_timestamp() WHERE current_intent;
+             UPDATE atlas_auth.database_authorizations a SET binding=atlas_auth.operation_binding(d)
+             FROM atlas_auth.database_operations d WHERE d.operation_id=a.operation_id AND d.current_intent`)
 		} else {
 			var version, link int64
 			if err := owner.QueryRow(ctx, `SELECT u.version,i.id FROM atlas_auth.users u JOIN atlas_auth.external_identities i ON i.user_id=u.id WHERE u.id=3 AND i.subject IN ('extra','old') AND i.retired_at IS NULL ORDER BY i.id LIMIT 1`).Scan(&version, &link); err != nil {
@@ -457,7 +466,7 @@ func TestDatabaseAccess(t *testing.T) {
 	if latest().OperationID != saved.OperationID {
 		t.Fatal("unexpected snapshot")
 	}
-	exec("SELECT atlas_auth.suspend_database(user_id,operation_id) FROM atlas_auth.database_operations WHERE current_intent")
+	exec("SELECT atlas_auth.hold_restored(user_id,operation_id) FROM atlas_auth.database_operations WHERE current_intent")
 	redeem(employee, saved, ErrConflict)
 	restored, err := Pending(ctx, worker)
 	if err != nil || len(restored) != 2 {

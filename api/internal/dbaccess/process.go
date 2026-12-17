@@ -6,6 +6,8 @@ import (
 	"math"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/database"
+
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbaccess/accessdb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbtarget"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
@@ -41,7 +43,7 @@ func Redeem(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, r Red
 		return Status{}, err
 	}
 	var result operation
-	err = transaction(ctx, db, actor.EmployeeID, c.UserID, "execute", func(q *accessdb.Queries) error {
+	err = transaction(ctx, db, actor.EmployeeID, c.UserID, "execute", func(tx pgx.Tx, q *accessdb.Queries) error {
 		if err := q.SharePolicy(ctx); err != nil {
 			return err
 		}
@@ -71,6 +73,9 @@ func Redeem(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, r Red
 		if link != op.ActorLink.Int64 {
 			return ErrDenied
 		}
+		if err := database.Approve(ctx, tx, database.Decision{Scope: "execute", Operation: op.OperationID.String(), Employee: op.UserID}); err != nil {
+			return err
+		}
 		result, err = apply(ctx, q, op, op.Action, verifier, execute)
 		return err
 	})
@@ -94,14 +99,20 @@ func Process(ctx context.Context, db *pgxpool.Pool, id string, execute dbtarget.
 	for {
 		var marked bool
 		var result operation
-		err := transaction(ctx, db, -1, 0, "execute", func(q *accessdb.Queries) error {
+		err := transaction(ctx, db, -1, 0, "execute", func(tx pgx.Tx, q *accessdb.Queries) error {
+			unknown := func(op operation) error {
+				if err := database.Approve(ctx, tx, database.Decision{Scope: "audit"}); err != nil {
+					return err
+				}
+				return audit(ctx, q, -1, "execute", "denied", "unknown_operation", operation{}, op)
+			}
 			var uuid pgtype.UUID
 			if uuid.Scan(id) != nil || uuid.String() != id {
-				return audit(ctx, q, -1, "execute", "denied", "unknown_operation", operation{}, operation{})
+				return unknown(operation{})
 			}
 			employee, err := q.Lookup(ctx, id)
 			if errors.Is(err, pgx.ErrNoRows) {
-				return audit(ctx, q, -1, "execute", "denied", "unknown_operation", operation{}, operation{OperationID: uuid})
+				return unknown(operation{OperationID: uuid})
 			}
 			if err != nil {
 				return err
@@ -118,6 +129,9 @@ func Process(ctx context.Context, db *pgxpool.Pool, id string, execute dbtarget.
 			}
 			if op.OperationID != uuid || op.State != "pending" && time.Now().Before(op.NextCheck) {
 				return nil
+			}
+			if err := database.Approve(ctx, tx, database.Decision{Scope: "execute", Operation: op.OperationID.String(), Employee: op.UserID}); err != nil {
+				return err
 			}
 			switch {
 			case op.State == "applied" || op.State == "uncertain" || op.State == "denied" || op.Action == "setup" || op.Action == "rotate":

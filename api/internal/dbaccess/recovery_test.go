@@ -8,11 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbcredential"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbtarget"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/iamtest"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/lifecycle"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
 // Atlas and Reference commit separately. Exercise the actual restricted
@@ -26,11 +29,10 @@ func TestIAMRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c, err := postgres.Run(ctx, "postgis/postgis:18-3.6", postgres.WithDatabase("atlas"), postgres.BasicWaitStrategies())
-	must(err)
-	defer func() { must(c.Terminate(context.Background())) }()
-	dsn, err := c.ConnectionString(ctx, "sslmode=disable")
-	must(err)
+	c, cfg := iamtest.Start(t, ctx, "atlas")
+	dsn := cfg.ConnConfig.ConnString()
+	t.Setenv("ATLAS_IAM_AUTHORITY_PASSWORD", "api-proof")
+	t.Setenv("ATLAS_IAM_WORKER_AUTHORITY_PASSWORD", "worker-proof")
 	must(migrations.Up(ctx, migrations.Atlas, dsn))
 	pool := func(name, user string) *pgxpool.Pool {
 		cfg, err := pgxpool.ParseConfig(dsn)
@@ -38,7 +40,7 @@ func TestIAMRecovery(t *testing.T) {
 		cfg.ConnConfig.Database = name
 		if user != "" {
 			cfg.ConnConfig.User = user
-			cfg.ConnConfig.Password = "fixture"
+			cfg.ConnConfig.Password = user + "-fixture"
 		}
 		p, err := pgxpool.NewWithConfig(ctx, cfg)
 		must(err)
@@ -60,8 +62,9 @@ func TestIAMRecovery(t *testing.T) {
 		exec(db, string(b))
 	}
 	exec(owner, "CREATE DATABASE reference")
-	exec(owner, `CREATE ROLE atlas_api;CREATE ROLE atlas_iam LOGIN PASSWORD 'fixture';CREATE ROLE atlas_iam_worker LOGIN PASSWORD 'fixture';
- CREATE ROLE atlas_iam_executor LOGIN PASSWORD 'fixture';CREATE ROLE reference_reader;CREATE ROLE reference_maintainer;
+	exec(owner, `CREATE ROLE atlas_api;CREATE ROLE atlas_iam_authority LOGIN PASSWORD 'api-proof';
+ CREATE ROLE atlas_iam_worker_authority LOGIN PASSWORD 'worker-proof';CREATE ROLE atlas_iam LOGIN PASSWORD 'atlas_iam-fixture';CREATE ROLE atlas_iam_worker LOGIN PASSWORD 'atlas_iam_worker-fixture';
+ CREATE ROLE atlas_iam_executor LOGIN PASSWORD 'atlas_iam_executor-fixture';CREATE ROLE reference_reader;CREATE ROLE reference_maintainer;
  REVOKE ALL ON DATABASE atlas,reference FROM PUBLIC;
  GRANT CONNECT ON DATABASE atlas TO atlas_iam; GRANT CONNECT ON DATABASE reference TO atlas_iam_executor,reference_reader,reference_maintainer;
  INSERT INTO atlas_auth.users(name,email,status) SELECT 'u'||i,'test@example.org','active' FROM generate_series(1,3) i;
@@ -109,7 +112,63 @@ func TestIAMRecovery(t *testing.T) {
 		}
 	}
 	const reader = "reference_reader"
-	process(request("create", reader))
+	created := request("create", reader)
+	process(created)
+	employee := manager
+	employee.EmployeeID, employee.Subject = 3, "u3"
+	verifier, ok := dbcredential.Verifier("fixture-reader-passphrase")
+	if !ok {
+		t.Fatal("verifier")
+	}
+	enabled, err := Redeem(ctx, worker, employee, Redemption{Action: "setup", Version: created.Version, OperationID: created.OperationID, Key: "setup"}, verifier, run)
+	must(err)
+	check(ref, "SELECT enabled AND member_of='reference_reader' FROM atlas_iam.accounts WHERE employee=3")
+	deny := func(db *pgxpool.Pool, statement string) {
+		t.Helper()
+		tx, err := db.Begin(ctx)
+		must(err)
+		defer func() { _ = tx.Rollback(ctx) }()
+		_, err = tx.Exec(ctx, statement)
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != "42501" {
+			t.Errorf("missing privilege rejection for %s: %v", statement, err)
+		}
+	}
+	for _, runtime := range []*pgxpool.Pool{api, worker} {
+		for _, statement := range []string{
+			"UPDATE atlas_auth.database_operations SET current_intent=false WHERE current_intent",
+			"UPDATE atlas_auth.database_operations SET recovery='',state='pending' WHERE current_intent",
+			"INSERT INTO atlas_auth.database_operations(user_id,generation,action,urgent,desired,desired_group) VALUES(3,3,'disable',true,'disabled','')",
+			`INSERT INTO atlas_auth.database_operations(user_id,generation,actor_id,actor_link,key_hash,request_hash,action,urgent,desired,desired_group)
+ SELECT 3,3,1,id,sha256('key'),sha256('req'),'assign',false,'enabled','reference_maintainer' FROM atlas_auth.external_identities WHERE user_id=1`,
+			"UPDATE atlas_auth.users SET status='inactive' WHERE id=3",
+			"INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES(3,3)",
+			"INSERT INTO atlas_auth.external_identities(user_id,issuer,subject) VALUES(1,'fixture','extra')",
+			"INSERT INTO audit.iam_events(actor_id,actor_kind,target_type,target_id,action,outcome) VALUES(1,'employee','employee','3','database_assign','success')",
+			"SELECT atlas_auth.suspend_database(3,operation_id) FROM atlas_auth.database_operations WHERE current_intent",
+			"UPDATE atlas_auth.database_authorizations SET operation_id=gen_random_uuid()",
+			"DELETE FROM atlas_auth.transaction_approvals",
+			"SELECT atlas_auth.hold_restored(user_id,operation_id) FROM atlas_auth.database_operations WHERE current_intent",
+			"SELECT set_config('atlas.approval_nonce','fixture',true);UPDATE atlas_auth.database_operations SET current_intent=false WHERE current_intent",
+			"SET ROLE atlas_iam_authority", "SET ROLE atlas_iam_worker_authority",
+		} {
+			deny(runtime, statement)
+		}
+	}
+	// Changing a sealed command or losing its approval during restore
+	// must stop the real worker before it contacts Reference.
+	actions = nil
+	exec(owner, "UPDATE atlas_auth.database_operations SET desired_group='reference_maintainer',next_check=now() WHERE current_intent")
+	if err := Process(ctx, worker, enabled.OperationID, run); err == nil || len(actions) > 0 {
+		t.Fatal("altered approval dispatched", actions)
+	}
+	exec(owner, "UPDATE atlas_auth.database_operations SET desired_group='reference_reader' WHERE current_intent")
+	process(enabled)
+	if latest().OperationID != enabled.OperationID {
+		t.Fatal("unapproved change")
+	}
+	check(ref, "SELECT enabled AND member_of='reference_reader' FROM atlas_iam.accounts WHERE employee=3")
+
 	// Roll back only Atlas after the target commits. The worker must remember
 	// dispatch even if the failed transaction cannot save any outcome.
 	grant := request("assign", "reference_maintainer")
@@ -118,7 +177,7 @@ func TestIAMRecovery(t *testing.T) {
 	if err := Process(ctx, worker, grant.OperationID, run); err == nil {
 		t.Fatal("missing failure injection")
 	}
-	check(ref, "SELECT member_of='reference_maintainer' FROM atlas_iam.accounts WHERE employee=3")
+	check(ref, "SELECT enabled AND member_of='reference_maintainer' FROM atlas_iam.accounts WHERE employee=3")
 	exec(owner, "DROP TRIGGER inject_loss ON atlas_auth.database_operations;DELETE FROM atlas_auth.user_roles WHERE user_id=1")
 	manager.EmployeeID, manager.Subject = 2, "u2"
 	unavailable(grant)
@@ -148,6 +207,7 @@ func TestIAMRecovery(t *testing.T) {
 	if hold.Desired != "disabled" || hold.State != "pending" {
 		t.Fatal(hold)
 	}
+	check(owner, "SELECT source='containment' AND cause IS NOT NULL FROM atlas_auth.database_authorizations JOIN atlas_auth.database_operations USING(operation_id) WHERE current_intent")
 	process(grant)
 	if latest().OperationID != hold.OperationID {
 		t.Fatal("duplicate containment")
@@ -222,7 +282,7 @@ func TestIAMRecovery(t *testing.T) {
 	reopen()
 	// Testcontainers recreates the database with default PUBLIC access.
 	check(ref, "SELECT has_database_privilege('atlas_qgis_3','atlas','CONNECT')")
-	exec(owner, "REVOKE ALL ON DATABASE atlas FROM PUBLIC; GRANT CONNECT ON DATABASE atlas TO atlas_iam,atlas_iam_worker")
+	exec(owner, "REVOKE ALL ON DATABASE atlas FROM PUBLIC; GRANT CONNECT ON DATABASE atlas TO atlas_iam,atlas_iam_worker,atlas_iam_authority,atlas_iam_worker_authority")
 	if latest().Version != reenable.Version {
 		t.Fatal("snapshot not restored")
 	}
@@ -238,6 +298,7 @@ func TestIAMRecovery(t *testing.T) {
 	if len(actions) != 1 || actions[0] != "inspect" || replacement.Version != ahead.Version+1 || replacement.Desired != "disabled" || replacement.OperationID == recovery.OperationID {
 		t.Fatal(actions, replacement)
 	}
+	check(owner, "SELECT source='reconciliation' AND cause IS NOT NULL FROM atlas_auth.database_authorizations JOIN atlas_auth.database_operations USING(operation_id) WHERE current_intent")
 	process(recovery)
 	process(replacement)
 	process(replacement)
@@ -252,4 +313,50 @@ func TestIAMRecovery(t *testing.T) {
 	if _, err := worker.Exec(ctx, "SELECT atlas_auth.reconcile_suspension($1,1000)", reenable.OperationID); err == nil {
 		t.Fatal("advanced superseded grant")
 	}
+
+	// A genuine lifecycle decision remains effective across redelivery.
+	active := request("reenable", reader)
+	process(active)
+	_, err = Redeem(ctx, worker, employee, Redemption{Action: "setup", Version: active.Version, OperationID: active.OperationID, Key: "again"}, verifier, run)
+	must(err)
+	check(ref, "SELECT enabled AND member_of='reference_reader' FROM atlas_iam.accounts WHERE employee=3")
+	var version int64
+	must(owner.QueryRow(ctx, "SELECT version FROM atlas_auth.users WHERE id=3").Scan(&version))
+	_, err = lifecycle.Apply(ctx, api, nil, manager, lifecycle.Change{Key: "offboard", Action: "deactivate", UserID: 3, Version: version})
+	must(err)
+	off := latest()
+	if off.Desired != "disabled" || off.State != "pending" {
+		t.Fatal(off)
+	}
+	deny(api, "UPDATE atlas_auth.users SET status='active' WHERE id=3")
+	deny(worker, "UPDATE atlas_auth.database_suspensions SET state='confirmed' WHERE user_id=3")
+	deny(worker, "SELECT atlas_auth.reconcile_suspension(operation_id,1000) FROM atlas_auth.database_operations WHERE current_intent")
+	check(owner, "SELECT source='offboarding' AND cause IS NOT NULL FROM atlas_auth.database_authorizations JOIN atlas_auth.database_operations USING(operation_id) WHERE current_intent")
+	process(off)
+	process(off)
+	check(owner, "SELECT state='confirmed' FROM atlas_auth.database_suspensions WHERE user_id=3")
+	check(ref, "SELECT NOT enabled AND member_of='' FROM atlas_iam.accounts WHERE employee=3")
+
+	// Simulate a restored pre-approval ledger using the fixture owner. Neither
+	// plausible attribution nor a service flag may authorize even inspection.
+	for _, row := range []string{
+		"2,2,sha256('fake'),sha256('request'),'reenable',false,'setup','reference_maintainer'",
+		"NULL,NULL,NULL,NULL,'disable',true,'disabled',''",
+	} {
+		exec(owner, `UPDATE atlas_auth.database_operations SET current_intent=false WHERE current_intent;
+ INSERT INTO atlas_auth.database_operations(user_id,generation,actor_id,actor_link,key_hash,request_hash,action,urgent,desired,desired_group)
+ SELECT 3,max(generation)+1,`+row+` FROM atlas_auth.database_operations WHERE user_id=3`)
+		var invalid string
+		must(owner.QueryRow(ctx, "SELECT operation_id::text FROM atlas_auth.database_operations WHERE current_intent").Scan(&invalid))
+		actions = nil
+		for range 2 {
+			if err := Process(ctx, worker, invalid, run); err == nil || len(actions) != 0 {
+				t.Fatal("unapproved restore dispatched", actions)
+			}
+		}
+		check(ref, "SELECT NOT enabled AND member_of='' FROM atlas_iam.accounts WHERE employee=3")
+	}
+	exec(owner, "SELECT atlas_auth.hold_restored(user_id,operation_id) FROM atlas_auth.database_operations WHERE current_intent")
+	process(latest())
+	check(owner, "SELECT source='operator' FROM atlas_auth.database_authorizations JOIN atlas_auth.database_operations USING(operation_id) WHERE current_intent")
 }

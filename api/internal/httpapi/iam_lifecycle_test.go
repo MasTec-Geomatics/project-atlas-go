@@ -58,8 +58,9 @@ func iamRuntimePools(t *testing.T, owner, reference *pgxpool.Pool, dsn string) d
 	t.Helper()
 	ctx := t.Context()
 	apiPassword, iamPassword := rand.Text(), rand.Text()
+	t.Setenv("ATLAS_IAM_AUTHORITY_PASSWORD", rand.Text())
 	if _, err := owner.Exec(ctx, `CREATE ROLE atlas_api LOGIN PASSWORD $1;
-		CREATE ROLE atlas_iam LOGIN PASSWORD $2`, pgx.QueryExecModeSimpleProtocol, apiPassword, iamPassword); err != nil {
+		CREATE ROLE atlas_iam LOGIN PASSWORD $2;CREATE ROLE atlas_iam_authority LOGIN PASSWORD $3`, pgx.QueryExecModeSimpleProtocol, apiPassword, iamPassword, os.Getenv("ATLAS_IAM_AUTHORITY_PASSWORD")); err != nil {
 		t.Fatal("create isolated logins")
 	}
 	grants, err := os.ReadFile("../../../deploy/local/atlas-grants.sql")
@@ -209,7 +210,7 @@ func TestIAMAdministration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(ctx, "CREATE ROLE atlas_iam_worker;"+string(control)); err != nil {
+	if _, err := db.Exec(ctx, "CREATE ROLE atlas_iam_worker;CREATE ROLE atlas_iam_worker_authority;"+string(control)); err != nil {
 		t.Fatal(err)
 	}
 	requireIAMPrivilegeDenials(t, pools.Atlas, "SELECT * FROM atlas_auth.database_operations", "SET ROLE atlas_iam_worker")

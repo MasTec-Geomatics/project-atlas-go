@@ -476,7 +476,7 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	var deactivation Result
 	if err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		var err error
-		deactivation, err = queued.apply(ctx, lifecycledb.New(tx), p)
+		deactivation, err = queued.apply(ctx, tx, p)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -506,10 +506,15 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec("CREATE ROLE atlas_iam_worker")
+	t.Setenv("ATLAS_IAM_WORKER_AUTHORITY_PASSWORD", "worker-proof")
+	exec(`CREATE ROLE atlas_iam_worker LOGIN PASSWORD 'worker';
+ CREATE ROLE atlas_iam_worker_authority LOGIN PASSWORD 'worker-proof';
+ GRANT USAGE ON SCHEMA atlas_auth TO atlas_iam_worker_authority;
+ GRANT EXECUTE ON FUNCTION atlas_auth.approve_transaction(text,integer,bytea,jsonb) TO atlas_iam_worker_authority`)
 	exec(string(grants))
 	cfg = cfg.Copy()
-	cfg.ConnConfig.RuntimeParams["role"] = "atlas_iam_worker"
+	delete(cfg.ConnConfig.RuntimeParams, "role")
+	cfg.ConnConfig.User, cfg.ConnConfig.Password = "atlas_iam_worker", "worker"
 	worker, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
