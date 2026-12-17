@@ -108,3 +108,18 @@ func TestRejectUnstablePassword(t *testing.T) {
 		}
 	}
 }
+
+func TestSCRAMMappedCharacters(t *testing.T) {
+	// Contextual joiners can pass PRECIS after a virama, but SASLprep
+	// deletes them. A stable password in the same script remains valid.
+	const prefix = "\u0915\u094d"
+	const suffix = "\u0915"
+	if _, ok := dbcredential.Verifier(prefix + suffix); !ok {
+		t.Fatal("rejected stable password")
+	}
+	for _, r := range []rune{0x1806, 0x200c, 0x200d} {
+		if _, ok := dbcredential.Verifier(prefix + string(r) + suffix); ok {
+			t.Errorf("accepted mapped character %U", r)
+		}
+	}
+}

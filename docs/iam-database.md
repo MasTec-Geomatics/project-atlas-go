@@ -28,7 +28,8 @@ For setup submit `action=setup`, the current `operation_id`, `version`
 and a write-only `password` after fresh authentication. For rotation use
 `action=rotate` and omit the operation ID. Use a nonblank password of up
 to 1024 Unicode characters, unchanged by the PRECIS opaque string profile
-and NFKC normalization.
+and NFKC normalization. Exclude characters that SASLprep removes
+([RFC 3454, table B.1](https://www.rfc-editor.org/rfc/rfc3454#appendix-B.1)).
 The existing Go text module provides the same profile used by pgx.
 Refuse unstable representations so a client falling back to raw bytes
 cannot silently authenticate with different input. Do not cache requests,
