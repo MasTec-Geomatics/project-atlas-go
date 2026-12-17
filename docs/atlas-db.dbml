@@ -153,6 +153,8 @@ Table atlas_auth.database_operations {
   inherited text[] [not null]
   drift boolean [not null]
   terminated boolean [not null]
+  termination_receipt boolean [not null]
+  recovery text [not null]
   indexes {
     (user_id, generation) [unique]
     (actor_id, key_hash) [unique]

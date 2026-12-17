@@ -15,29 +15,31 @@ type AtlasAuthBootstrap struct {
 }
 
 type AtlasAuthDatabaseOperation struct {
-	OperationID   pgtype.UUID
-	UserID        int64
-	Generation    int64
-	CurrentIntent bool
-	RequestedAt   pgtype.Timestamptz
-	ActorID       pgtype.Int8
-	ActorLink     pgtype.Int8
-	KeyHash       []byte
-	RequestHash   []byte
-	Action        string
-	Urgent        bool
-	Desired       string
-	DesiredGroup  string
-	SetupUntil    pgtype.Timestamptz
-	State         string
-	NextCheck     pgtype.Timestamptz
-	Attempts      int32
-	Login         string
-	Observed      string
-	ObservedGroup string
-	Inherited     []string
-	Drift         bool
-	Terminated    bool
+	OperationID        pgtype.UUID
+	UserID             int64
+	Generation         int64
+	CurrentIntent      bool
+	RequestedAt        pgtype.Timestamptz
+	ActorID            pgtype.Int8
+	ActorLink          pgtype.Int8
+	KeyHash            []byte
+	RequestHash        []byte
+	Action             string
+	Urgent             bool
+	Desired            string
+	DesiredGroup       string
+	SetupUntil         pgtype.Timestamptz
+	State              string
+	NextCheck          pgtype.Timestamptz
+	Attempts           int32
+	Login              string
+	Observed           string
+	ObservedGroup      string
+	Inherited          []string
+	Drift              bool
+	Terminated         bool
+	TerminationReceipt bool
+	Recovery           string
 }
 
 type AtlasAuthDatabaseSuspension struct {

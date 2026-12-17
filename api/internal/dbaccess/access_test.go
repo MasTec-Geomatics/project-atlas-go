@@ -61,10 +61,10 @@ func TestDatabaseAccess(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	check := func(s string) {
+	check := func(s string, args ...any) {
 		t.Helper()
 		var ok bool
-		if err := owner.QueryRow(ctx, s).Scan(&ok); err != nil || !ok {
+		if err := owner.QueryRow(ctx, s, args...).Scan(&ok); err != nil || !ok {
 			t.Fatalf("%s: %v", s, err)
 		}
 	}
@@ -116,9 +116,14 @@ func TestDatabaseAccess(t *testing.T) {
 		t.Fatal(jobs, err)
 	}
 	calls := 0
+	var last dbtarget.Observation
 	run := func(_ context.Context, r dbtarget.Request) (dbtarget.Observation, error) {
+		if r.Action == "inspect" {
+			return last, nil
+		}
 		calls++
-		return dbtarget.Observation{Login: "atlas_qgis_3", Group: r.Group, Generation: r.Generation, Enabled: r.Action == "setup" || r.Action == "rotate", Terminated: true}, nil
+		last = dbtarget.Observation{OperationID: r.OperationID, Stage: "applied", Login: "atlas_qgis_3", Group: r.Group, Generation: r.Generation, Enabled: r.Action == "setup" || r.Action == "rotate", Terminated: true}
+		return last, nil
 	}
 	process := func(op string) {
 		t.Helper()
@@ -180,7 +185,7 @@ func TestDatabaseAccess(t *testing.T) {
 		if r.Action != "inspect" {
 			t.Errorf("replayed %s", r.Action)
 		}
-		return dbtarget.Observation{Login: s.Login, Group: s.Group, Enabled: true, Generation: s.Version}, nil
+		return dbtarget.Observation{OperationID: s.OperationID, Stage: "applied", Login: s.Login, Group: s.Group, Enabled: true, Generation: s.Version}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +236,7 @@ func TestDatabaseAccess(t *testing.T) {
 		if r.Action != "inspect" {
 			t.Errorf("retried denied request %s", r.Action)
 		}
-		return dbtarget.Observation{Login: "atlas_qgis_3", Group: reader, Generation: s.Version - 1, Terminated: true}, nil
+		return dbtarget.Observation{OperationID: last.OperationID, Stage: "applied", Login: "atlas_qgis_3", Group: reader, Generation: s.Version - 1, Terminated: true}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -304,6 +309,9 @@ func TestDatabaseAccess(t *testing.T) {
 	started, resume, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
 		done <- Process(ctx, worker, hold.OperationID, func(ctx context.Context, r dbtarget.Request) (dbtarget.Observation, error) {
+			if r.Action == "inspect" {
+				return run(ctx, r)
+			}
 			close(started)
 			select {
 			case <-ctx.Done():
@@ -321,10 +329,40 @@ func TestDatabaseAccess(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	check("SELECT NOT pg_try_advisory_xact_lock(28006,hashint8(3)) AND NOT pg_try_advisory_xact_lock(28004)")
+	// Re-enabling can succeed only after the disable confirms termination.
+	second := Change{UserID: 3, Version: hold.Version, Action: "reenable", Key: "none"}
+	admitted := make(chan error, 1)
+	go func() {
+		_, err := Request(ctx, db, admin, second)
+		admitted <- err
+	}()
+	blocked, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	for {
+		select {
+		case err := <-admitted:
+			t.Fatalf("reenable returned before disable completed: %v", err)
+		default:
+		}
+		var waiting bool
+		if err := owner.QueryRow(blocked, `SELECT EXISTS(SELECT FROM pg_locks
+			WHERE locktype='advisory' AND classid=28006 AND objid=hashint8(3)::oid
+			AND objsubid=2 AND NOT granted)`).Scan(&waiting); err != nil {
+			t.Fatalf("reenable did not wait on the account lock: %v", err)
+		}
+		if waiting {
+			break
+		}
+	}
 	close(resume)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+	if err := <-admitted; err != nil {
+		t.Fatal(err)
+	}
+	check(`SELECT state='applied' AND terminated AND NOT current_intent
+		FROM atlas_auth.database_operations WHERE operation_id=$1::text::uuid`, hold.OperationID)
 	process(hold.OperationID)
 	next := func(action, key, group string) Redemption {
 		t.Helper()
@@ -332,7 +370,12 @@ func TestDatabaseAccess(t *testing.T) {
 		process(r.OperationID)
 		return Redemption{Key: key, Action: "setup", OperationID: r.OperationID, Version: r.Version}
 	}
-	none := next("reenable", "none", "")
+	reenabled := latest()
+	if reenabled.Version != hold.Version+1 || reenabled.State != "pending" || reenabled.Desired != "setup" {
+		t.Fatalf("unexpected state after disable and reenable: %+v", reenabled)
+	}
+	process(reenabled.OperationID)
+	none := Redemption{Key: second.Key, Action: "setup", OperationID: reenabled.OperationID, Version: reenabled.Version}
 	redeem(employee, none, ErrConflict)
 	if latest().Version != none.Version {
 		t.Fatal("consumed setup without group")
@@ -348,7 +391,12 @@ func TestDatabaseAccess(t *testing.T) {
 	exec("INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES(1,3)")
 	first := request(admin, Change{UserID: 1, Action: "create", Group: reader, Key: "denied-first"}, nil)
 	exec("DELETE FROM atlas_auth.user_roles WHERE user_id=2")
-	process(first.OperationID)
+	if err := Process(ctx, worker, first.OperationID, func(context.Context, dbtarget.Request) (dbtarget.Observation, error) {
+		t.Fatal("target contacted on first denial")
+		return dbtarget.Observation{}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	exec("UPDATE atlas_auth.database_operations SET next_check=clock_timestamp() WHERE current_intent AND user_id=1")
 	if err := Process(ctx, worker, first.OperationID, func(_ context.Context, r dbtarget.Request) (dbtarget.Observation, error) {
 		if r.Action != "inspect" {
@@ -392,10 +440,13 @@ func TestDatabaseAccess(t *testing.T) {
 			t.Fatal("grant after restore")
 		}
 		if err := Process(ctx, worker, j.OperationID, func(_ context.Context, r dbtarget.Request) (dbtarget.Observation, error) {
+			if r.Action == "inspect" {
+				return dbtarget.Observation{}, nil
+			}
 			if r.Action != "disable" {
 				t.Fatal("unexpected restored operation")
 			}
-			return dbtarget.Observation{Generation: r.Generation, Terminated: true}, nil
+			return dbtarget.Observation{OperationID: r.OperationID, Stage: "applied", Generation: r.Generation, Terminated: true}, nil
 		}); err != nil {
 			t.Fatal(err)
 		}

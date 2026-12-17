@@ -36,7 +36,13 @@ type operation = accessdb.AtlasAuthDatabaseOperation
 // Audit snapshots retain the actual last recorded values.
 func status(o operation) Status {
 	result := snapshot(o)
+	if o.Generation == 0 || o.Observed == "unknown" {
+		result.Verification = "unavailable"
+		return result
+	}
+	result.Verification = "fresh"
 	if !time.Now().Before(o.NextCheck) {
+		result.Verification = "expired"
 		result.Observed = "unknown"
 		result.ObservedGroup = ""
 		result.Inherited = nil
@@ -49,7 +55,7 @@ func snapshot(o operation) Status {
 	if o.Generation == 0 {
 		return Status{UserID: o.UserID, Observed: "unknown"}
 	}
-	return Status{UserID: o.UserID, Version: o.Generation, OperationID: o.OperationID.String(), Login: o.Login, Desired: o.Desired, Group: o.DesiredGroup, State: o.State, Observed: o.Observed, ObservedGroup: o.ObservedGroup, Inherited: o.Inherited, Drift: o.Drift, Terminated: o.Terminated}
+	return Status{Current: o.CurrentIntent, Recovery: o.Recovery, TerminationReceipt: o.TerminationReceipt, UserID: o.UserID, Version: o.Generation, OperationID: o.OperationID.String(), Login: o.Login, Desired: o.Desired, Group: o.DesiredGroup, State: o.State, Observed: o.Observed, ObservedGroup: o.ObservedGroup, Inherited: o.Inherited, Drift: o.Drift, Terminated: o.Terminated}
 }
 
 func authority(ctx context.Context, q *accessdb.Queries, actor identity.Subject, self, credential bool) (int64, error) {
@@ -161,7 +167,10 @@ func admit(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, c Chan
 		if c.UserID < 1 || c.Version < 0 || len(c.Key) > 128 || strings.TrimSpace(c.Key) == "" || !utf8.ValidString(c.Key) {
 			return ErrInvalid
 		}
-		if err := q.LockPolicy(ctx); err != nil {
+		if err := q.SharePolicy(ctx); err != nil {
+			return err
+		}
+		if err := q.LockActor(ctx, actor.EmployeeID); err != nil {
 			return err
 		}
 		if err := q.LockAccount(ctx, c.UserID); err != nil {
@@ -273,7 +282,7 @@ func plan(ctx context.Context, q *accessdb.Queries, o operation, setup string, c
 			p.Want = o.Desired
 		}
 	case "reenable":
-		if o.State != "applied" || o.Desired != "disabled" || o.Drift || !o.Terminated {
+		if o.State != "applied" || o.Desired != "disabled" || o.Drift || !o.TerminationReceipt {
 			return ErrConflict
 		}
 	default:

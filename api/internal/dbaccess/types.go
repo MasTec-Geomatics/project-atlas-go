@@ -5,6 +5,8 @@ type Change struct {
 	Key, Action, Group string
 }
 type Status struct {
+	Recovery, Verification                                             string
+	TerminationReceipt, Current                                        bool
 	UserID, Version                                                    int64
 	OperationID, Login, Desired, Group, State, Observed, ObservedGroup string
 	Inherited                                                          []string

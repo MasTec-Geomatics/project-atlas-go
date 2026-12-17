@@ -3,6 +3,7 @@ package dbaccess
 import (
 	"context"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbaccess/accessdb"
@@ -17,9 +18,6 @@ var errUnverified = errors.New("database access unverified, reconcile immediatel
 
 func Pending(ctx context.Context, db *pgxpool.Pool) ([]Job, error) {
 	q := accessdb.New(db)
-	if err := q.CloseUnmanaged(ctx); err != nil {
-		return nil, identity.ErrUnavailable
-	}
 	rows, err := q.Due(ctx)
 	if err != nil {
 		return nil, identity.ErrUnavailable
@@ -92,60 +90,149 @@ func Redeem(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, r Red
 // Process trusts only the current Atlas intent. The account lock remains
 // held through the target call. Policy is checked at admission to that call.
 func Process(ctx context.Context, db *pgxpool.Pool, id string, execute dbtarget.Execute) error {
-	var result operation
-	err := transaction(ctx, db, -1, 0, "execute", func(q *accessdb.Queries) error {
-		var uuid pgtype.UUID
-		if uuid.Scan(id) != nil || uuid.String() != id {
-			return audit(ctx, q, -1, "execute", "denied", "unknown_operation", operation{}, operation{})
-		}
-		employee, err := q.Lookup(ctx, id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return audit(ctx, q, -1, "execute", "denied", "unknown_operation", operation{}, operation{OperationID: uuid})
-		}
-		if err != nil {
-			return err
-		}
-		if err := q.SharePolicy(ctx); err != nil {
-			return err
-		}
-		if err := q.LockAccount(ctx, employee); err != nil {
-			return err
-		}
-		op, err := q.Current(ctx, employee)
-		if err != nil {
-			return err
-		}
-		if op.OperationID != uuid || op.State != "pending" && time.Now().Before(op.NextCheck) {
-			return nil
-		}
-		action := op.Action
-		switch {
-		case op.State == "applied" || op.State == "uncertain" || op.State == "denied" || op.Action == "setup" || op.Action == "rotate":
-			action = "inspect"
-		case !op.Urgent:
-			allowed, err := q.CanGrant(ctx, uuid)
+	// Persist dispatch intent separately. Losing the result transaction must
+	// never make a possible target commit look like an unattempted grant.
+	for {
+		var marked bool
+		var result operation
+		err := transaction(ctx, db, -1, 0, "execute", func(q *accessdb.Queries) error {
+			var uuid pgtype.UUID
+			if uuid.Scan(id) != nil || uuid.String() != id {
+				return audit(ctx, q, -1, "execute", "denied", "unknown_operation", operation{}, operation{})
+			}
+			employee, err := q.Lookup(ctx, id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return audit(ctx, q, -1, "execute", "denied", "unknown_operation", operation{}, operation{OperationID: uuid})
+			}
 			if err != nil {
 				return err
 			}
-			if !allowed {
-				denied, err := q.Save(ctx, accessdb.SaveParams{OperationID: uuid, Result: "denied", Observed: "unknown", Inherited: []string{}})
-				if err != nil {
-					return err
-				}
-				return audit(ctx, q, -1, "execute", "denied", "authority_lost", op, denied)
+			if err := q.SharePolicy(ctx); err != nil {
+				return err
 			}
+			if err := q.LockAccount(ctx, employee); err != nil {
+				return err
+			}
+			op, err := q.Current(ctx, employee)
+			if err != nil {
+				return err
+			}
+			if op.OperationID != uuid || op.State != "pending" && time.Now().Before(op.NextCheck) {
+				return nil
+			}
+			switch {
+			case op.State == "applied" || op.State == "uncertain" || op.State == "denied" || op.Action == "setup" || op.Action == "rotate":
+				result, err = apply(ctx, q, op, "inspect", "", execute)
+			case !op.Urgent:
+				allowed, e := q.CanGrant(ctx, uuid)
+				if e != nil {
+					return e
+				}
+				if op.Recovery == "" {
+					if allowed {
+						marked = true
+						return q.MarkGrant(ctx, uuid)
+					}
+					return deny(ctx, q, op)
+				}
+				result, err = dispatch(ctx, q, op, allowed && op.Recovery != "inspect_revoked", execute)
+			case op.Desired == "disabled":
+				result, err = dispatch(ctx, q, op, true, execute)
+			default:
+				result, err = apply(ctx, q, op, op.Action, "", execute)
+			}
+			return err
+		})
+		if marked && err == nil {
+			continue
 		}
-		result, err = apply(ctx, q, op, action, "", execute)
+		if err == nil && (result.State == "failed" || result.State == "uncertain" || result.Drift || result.Generation > 0 && result.Observed == "unknown") {
+			return errUnverified
+		}
 		return err
-	})
-	if err == nil && (result.State == "failed" || result.State == "uncertain" || result.Drift || result.Generation > 0 && result.Observed == "unknown") {
-		return errUnverified
 	}
-	return err
+}
+
+func deny(ctx context.Context, q *accessdb.Queries, op operation) error {
+	denied, err := q.Save(ctx, accessdb.SaveParams{OperationID: op.OperationID, Result: "denied", Observed: "unknown", Inherited: []string{}})
+	if err != nil {
+		return err
+	}
+	return audit(ctx, q, -1, "execute", "denied", "authority_lost", op, denied)
+}
+
+func deferInspection(ctx context.Context, q *accessdb.Queries, op operation, recovery string) (operation, error) {
+	saved, err := q.Save(ctx, accessdb.SaveParams{OperationID: op.OperationID, Result: "failed", Observed: "unknown", Inherited: []string{}, Recovery: recovery, Drift: op.Drift})
+	if err != nil {
+		return operation{}, err
+	}
+	return saved, audit(ctx, q, -1, "inspect", "uncertain", recovery, op, saved)
+}
+
+func matches(o dbtarget.Observation, op operation) bool {
+	return o.OperationID == op.OperationID.String() && o.Generation == op.Generation && o.Stage == "applied"
+}
+
+func dispatch(ctx context.Context, q *accessdb.Queries, op operation, allowed bool, execute dbtarget.Execute) (operation, error) {
+	o, err := callTarget(ctx, op, "inspect", "", execute)
+	if err != nil || !allowed && o.Drift && o.Login == "" {
+		reason := "inspect_grant"
+		switch {
+		case !allowed:
+			reason = "inspect_revoked"
+		case op.Desired == "disabled":
+			reason = "verify_suspension"
+		case op.Action == "reenable":
+			reason = "verify_reenable"
+		}
+		return deferInspection(ctx, q, op, reason)
+	}
+	if !allowed {
+		if err := deny(ctx, q, op); err != nil {
+			return operation{}, err
+		}
+		op.State = "denied"
+		return record(ctx, q, op, "inspect", o, nil)
+	}
+	if o.Drift && o.Login == "" || o.Generation > 0 && (o.OperationID == "" || o.Stage != "applied" && o.Stage != "drain") {
+		return deferInspection(ctx, q, op, "review_binding")
+	}
+	if matches(o, op) {
+		return record(ctx, q, op, "inspect", o, nil)
+	}
+	if op.Desired == "disabled" {
+		if o.Generation >= op.Generation && o.OperationID != op.OperationID.String() {
+			if o.Generation == math.MaxInt64 {
+				return deferInspection(ctx, q, op, "generation_exhausted")
+			}
+			return operation{}, q.ReconcileSuspension(ctx, accessdb.ReconcileSuspensionParams{Intent: op.OperationID, Retained: o.Generation})
+		}
+	} else if op.Action == "reenable" {
+		prior, err := q.LastApplied(ctx, op.UserID)
+		if err != nil {
+			return operation{}, err
+		}
+		if !matches(o, prior) || prior.Desired != "disabled" || !prior.TerminationReceipt || o.Drift || o.Enabled || o.Group != "" || !o.Terminated {
+			return deferInspection(ctx, q, op, "verify_reenable")
+		}
+	} else if o.Generation >= op.Generation || o.Drift {
+		return deferInspection(ctx, q, op, "review_binding")
+	}
+	return apply(ctx, q, op, op.Action, "", execute)
+}
+
+func callTarget(ctx context.Context, op operation, action, verifier string, execute dbtarget.Execute) (dbtarget.Observation, error) {
+	call, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	return execute(call, dbtarget.Request{OperationID: op.OperationID.String(), EmployeeID: op.UserID, Generation: op.Generation, Action: action, Group: op.DesiredGroup, Verifier: verifier})
 }
 
 func apply(ctx context.Context, q *accessdb.Queries, op operation, action, verifier string, execute dbtarget.Execute) (operation, error) {
-	command := dbtarget.Request{OperationID: op.OperationID.String(), EmployeeID: op.UserID, Generation: op.Generation, Action: action, Group: op.DesiredGroup, Verifier: verifier}
+	o, err := callTarget(ctx, op, action, verifier, execute)
+	return record(ctx, q, op, action, o, err)
+}
+
+func record(ctx context.Context, q *accessdb.Queries, op operation, action string, observed dbtarget.Observation, targetErr error) (operation, error) {
 	expected := op
 	if op.State == "denied" {
 		var err error
@@ -156,11 +243,11 @@ func apply(ctx context.Context, q *accessdb.Queries, op operation, action, verif
 			return operation{}, err
 		}
 	}
-	// Bound the shared policy barrier, leaving time to persist the observation.
-	call, cancel := context.WithTimeout(ctx, 20*time.Second)
-	observed, targetErr := execute(call, command)
-	cancel()
 	params := accessdb.SaveParams{OperationID: op.OperationID, Observed: "unknown", Inherited: []string{}, Result: "failed", Drift: observed.Drift}
+	if targetErr != nil {
+		params.Drift = params.Drift || op.Drift
+		params.Recovery = op.Recovery
+	}
 	reason, outcome, event := "unverified", "failed", "execute"
 	if action == "inspect" {
 		event = "inspect"
@@ -180,6 +267,9 @@ func apply(ctx context.Context, q *accessdb.Queries, op operation, action, verif
 		absent := observed.Login == "" && expected.Desired == "disabled"
 		params.Drift = observed.Drift || (!absent && (observed.Login == "" || observed.Generation != expected.Generation)) ||
 			observed.Group != expected.DesiredGroup || observed.Enabled != (expected.Desired == "enabled")
+		if (expected.Generation > 0 || observed.Generation > 0) && !matches(observed, expected) {
+			params.Drift = true
+		}
 		if expected.Urgent && !observed.Terminated {
 			params.Drift = true
 		}

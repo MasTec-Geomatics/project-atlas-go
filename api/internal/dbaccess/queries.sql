@@ -64,6 +64,8 @@ SELECT EXISTS(SELECT FROM atlas_auth.database_operations d JOIN atlas_auth.users
 
 -- name: Save :one
 UPDATE atlas_auth.database_operations SET state=sqlc.arg(result)::text,login=$1,observed=$2,observed_group=$3,
+    recovery=sqlc.arg(recovery)::text,
+    termination_receipt=termination_receipt OR (desired='disabled' AND sqlc.arg(result)::text='applied' AND $6 AND NOT $5),
     inherited=$4,drift=$5,terminated=$6,attempts=CASE WHEN sqlc.arg(result)::text='failed' OR $2='unknown' THEN least(6,attempts+1) ELSE 0 END,
     next_check=clock_timestamp()+CASE WHEN sqlc.arg(result)::text='failed' OR $2='unknown'
         THEN make_interval(secs=>least(300,5*(1<<least(attempts,6)))) ELSE interval '5 minutes' END
@@ -84,13 +86,18 @@ SELECT CASE WHEN sqlc.arg(worker)::boolean THEN 'service' WHEN actor.id IS NULL 
     coalesce(sqlc.narg(operation)::uuid,gen_random_uuid()),sqlc.arg(changes)::jsonb
 FROM (SELECT (SELECT id FROM atlas_auth.users WHERE id=sqlc.arg(employee)::bigint) AS id) actor;
 
--- name: CloseUnmanaged :exec
--- An older suspension without a managed binding has no reference effect.
-UPDATE atlas_auth.database_suspensions s SET state='confirmed' WHERE s.state='pending'
-AND NOT EXISTS (SELECT FROM atlas_auth.database_operations d WHERE d.user_id=s.user_id AND d.current_intent AND d.desired='disabled');
-
 -- name: LastApplied :one
 SELECT * FROM atlas_auth.database_operations WHERE user_id=$1 AND state='applied' ORDER BY generation DESC LIMIT 1;
 
 -- name: SharePolicy :exec
 SELECT pg_advisory_xact_lock_shared(28004);
+
+-- name: MarkGrant :exec
+UPDATE atlas_auth.database_operations SET recovery='inspect_grant'
+WHERE operation_id=$1 AND current_intent;
+
+-- name: ReconcileSuspension :exec
+SELECT atlas_auth.reconcile_suspension(sqlc.arg(intent)::uuid,sqlc.arg(retained)::bigint);
+
+-- name: LockActor :exec
+SELECT pg_advisory_xact_lock(28007,hashint8(sqlc.arg(actor)::bigint));

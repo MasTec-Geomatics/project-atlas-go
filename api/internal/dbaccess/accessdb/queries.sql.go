@@ -113,17 +113,6 @@ func (q *Queries) CanRedeem(ctx context.Context, operationID pgtype.UUID) (bool,
 	return exists, err
 }
 
-const closeUnmanaged = `-- name: CloseUnmanaged :exec
-UPDATE atlas_auth.database_suspensions s SET state='confirmed' WHERE s.state='pending'
-AND NOT EXISTS (SELECT FROM atlas_auth.database_operations d WHERE d.user_id=s.user_id AND d.current_intent AND d.desired='disabled')
-`
-
-// An older suspension without a managed binding has no reference effect.
-func (q *Queries) CloseUnmanaged(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, closeUnmanaged)
-	return err
-}
-
 const confirm = `-- name: Confirm :exec
 UPDATE atlas_auth.database_suspensions SET state='confirmed' WHERE user_id=$1 AND state='pending'
 `
@@ -136,7 +125,7 @@ func (q *Queries) Confirm(ctx context.Context, userID int64) error {
 const consume = `-- name: Consume :one
 UPDATE atlas_auth.database_operations SET state='uncertain',next_check=clock_timestamp()+interval '1 minute'
 WHERE operation_id=$1 AND current_intent
-RETURNING operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated
+RETURNING operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery
 `
 
 func (q *Queries) Consume(ctx context.Context, operationID pgtype.UUID) (AtlasAuthDatabaseOperation, error) {
@@ -166,6 +155,8 @@ func (q *Queries) Consume(ctx context.Context, operationID pgtype.UUID) (AtlasAu
 		&i.Inherited,
 		&i.Drift,
 		&i.Terminated,
+		&i.TerminationReceipt,
+		&i.Recovery,
 	)
 	return i, err
 }
@@ -185,7 +176,7 @@ func (q *Queries) Contain(ctx context.Context, arg ContainParams) error {
 }
 
 const current = `-- name: Current :one
-SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated FROM atlas_auth.database_operations WHERE user_id=$1 AND current_intent
+SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE user_id=$1 AND current_intent
 `
 
 func (q *Queries) Current(ctx context.Context, userID int64) (AtlasAuthDatabaseOperation, error) {
@@ -215,6 +206,8 @@ func (q *Queries) Current(ctx context.Context, userID int64) (AtlasAuthDatabaseO
 		&i.Inherited,
 		&i.Drift,
 		&i.Terminated,
+		&i.TerminationReceipt,
+		&i.Recovery,
 	)
 	return i, err
 }
@@ -263,7 +256,7 @@ func (q *Queries) Eligible(ctx context.Context, employee int64) (bool, error) {
 }
 
 const lastApplied = `-- name: LastApplied :one
-SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated FROM atlas_auth.database_operations WHERE user_id=$1 AND state='applied' ORDER BY generation DESC LIMIT 1
+SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE user_id=$1 AND state='applied' ORDER BY generation DESC LIMIT 1
 `
 
 func (q *Queries) LastApplied(ctx context.Context, userID int64) (AtlasAuthDatabaseOperation, error) {
@@ -293,6 +286,8 @@ func (q *Queries) LastApplied(ctx context.Context, userID int64) (AtlasAuthDatab
 		&i.Inherited,
 		&i.Drift,
 		&i.Terminated,
+		&i.TerminationReceipt,
+		&i.Recovery,
 	)
 	return i, err
 }
@@ -303,6 +298,15 @@ SELECT pg_advisory_xact_lock(28006,hashint8($1::bigint))
 
 func (q *Queries) LockAccount(ctx context.Context, employee int64) error {
 	_, err := q.db.Exec(ctx, lockAccount, employee)
+	return err
+}
+
+const lockActor = `-- name: LockActor :exec
+SELECT pg_advisory_xact_lock(28007,hashint8($1::bigint))
+`
+
+func (q *Queries) LockActor(ctx context.Context, actor int64) error {
+	_, err := q.db.Exec(ctx, lockActor, actor)
 	return err
 }
 
@@ -326,8 +330,18 @@ func (q *Queries) Lookup(ctx context.Context, operation string) (int64, error) {
 	return user_id, err
 }
 
+const markGrant = `-- name: MarkGrant :exec
+UPDATE atlas_auth.database_operations SET recovery='inspect_grant'
+WHERE operation_id=$1 AND current_intent
+`
+
+func (q *Queries) MarkGrant(ctx context.Context, operationID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, markGrant, operationID)
+	return err
+}
+
 const receipt = `-- name: Receipt :one
-SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated FROM atlas_auth.database_operations WHERE actor_id=$2::bigint AND key_hash=$1
+SELECT operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery FROM atlas_auth.database_operations WHERE actor_id=$2::bigint AND key_hash=$1
 `
 
 type ReceiptParams struct {
@@ -362,16 +376,34 @@ func (q *Queries) Receipt(ctx context.Context, arg ReceiptParams) (AtlasAuthData
 		&i.Inherited,
 		&i.Drift,
 		&i.Terminated,
+		&i.TerminationReceipt,
+		&i.Recovery,
 	)
 	return i, err
 }
 
+const reconcileSuspension = `-- name: ReconcileSuspension :exec
+SELECT atlas_auth.reconcile_suspension($1::uuid,$2::bigint)
+`
+
+type ReconcileSuspensionParams struct {
+	Intent   pgtype.UUID `json:"intent"`
+	Retained int64       `json:"retained"`
+}
+
+func (q *Queries) ReconcileSuspension(ctx context.Context, arg ReconcileSuspensionParams) error {
+	_, err := q.db.Exec(ctx, reconcileSuspension, arg.Intent, arg.Retained)
+	return err
+}
+
 const save = `-- name: Save :one
 UPDATE atlas_auth.database_operations SET state=$8::text,login=$1,observed=$2,observed_group=$3,
+    recovery=$9::text,
+    termination_receipt=termination_receipt OR (desired='disabled' AND $8::text='applied' AND $6 AND NOT $5),
     inherited=$4,drift=$5,terminated=$6,attempts=CASE WHEN $8::text='failed' OR $2='unknown' THEN least(6,attempts+1) ELSE 0 END,
     next_check=clock_timestamp()+CASE WHEN $8::text='failed' OR $2='unknown'
         THEN make_interval(secs=>least(300,5*(1<<least(attempts,6)))) ELSE interval '5 minutes' END
-WHERE operation_id=$7 RETURNING operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated
+WHERE operation_id=$7 RETURNING operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery
 `
 
 type SaveParams struct {
@@ -383,6 +415,7 @@ type SaveParams struct {
 	Terminated    bool        `json:"terminated"`
 	OperationID   pgtype.UUID `json:"operation_id"`
 	Result        string      `json:"result"`
+	Recovery      string      `json:"recovery"`
 }
 
 func (q *Queries) Save(ctx context.Context, arg SaveParams) (AtlasAuthDatabaseOperation, error) {
@@ -395,6 +428,7 @@ func (q *Queries) Save(ctx context.Context, arg SaveParams) (AtlasAuthDatabaseOp
 		arg.Terminated,
 		arg.OperationID,
 		arg.Result,
+		arg.Recovery,
 	)
 	var i AtlasAuthDatabaseOperation
 	err := row.Scan(
@@ -421,6 +455,8 @@ func (q *Queries) Save(ctx context.Context, arg SaveParams) (AtlasAuthDatabaseOp
 		&i.Inherited,
 		&i.Drift,
 		&i.Terminated,
+		&i.TerminationReceipt,
+		&i.Recovery,
 	)
 	return i, err
 }
@@ -439,7 +475,7 @@ INSERT INTO atlas_auth.database_operations(user_id,generation,actor_id,actor_lin
     desired,desired_group,setup_until)
 VALUES ($1,$2,$8::bigint,$9::bigint,$3,$4,$5,$6,$10::text,$7,
     CASE WHEN $10::text='setup' AND $7<>'' THEN clock_timestamp()+interval '15 minutes' END)
-RETURNING operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated
+RETURNING operation_id, user_id, generation, current_intent, requested_at, actor_id, actor_link, key_hash, request_hash, action, urgent, desired, desired_group, setup_until, state, next_check, attempts, login, observed, observed_group, inherited, drift, terminated, termination_receipt, recovery
 `
 
 type StartParams struct {
@@ -493,6 +529,8 @@ func (q *Queries) Start(ctx context.Context, arg StartParams) (AtlasAuthDatabase
 		&i.Inherited,
 		&i.Drift,
 		&i.Terminated,
+		&i.TerminationReceipt,
+		&i.Recovery,
 	)
 	return i, err
 }

@@ -28,8 +28,12 @@ Reader and Maintainer use the exact names `reference_reader` and
 `reference_maintainer`. Omit the group for none. An account without a direct group remains
 disabled. Assign a group to issue a new setup authorization. Creation, re-enablement
 and upgrades require a currently linked active employee and rechecked
-initiator authority. Deactivation queues an urgent suspension in the same
-transaction. Reactivation never restores database access. An application
+initiator authority. Deactivation queues an urgent suspension for a
+managed account in the same transaction. Migration 00015 classifies
+suspension as `not_applicable` under the account lock when there is no
+managed account history. It corrects earlier pending and automatically
+confirmed cases with no history and audits each correction. A missing
+current intent with prior account history requires operator review. Reactivation never restores database access. An application
 role change by itself leaves the login alone.
 
 A setup authorization lasts 15 minutes from the request. Only the linked
@@ -75,3 +79,29 @@ revocations, bindings, effective access and termination are verified in both
 stores. An absent or ambiguous binding requires operator review. Enable new
 setups only through explicit reviewed requests. End-to-end restore rehearsal
 remains a Phase 8 release gate.
+
+### Independent database recovery
+
+Before restarting dispatch, reapply the restricted database ACLs including
+revocation of PUBLIC access to Atlas. Compare every retained Reference
+account and receipt with the permanent employee registry, including accounts
+absent from the Atlas snapshot. Keep clients isolated and escalate any
+unmatched employee, missing history, ambiguous binding or exhausted generation.
+An Atlas-only `not_applicable` result cannot clear a Reference-only account.
+
+The worker locks the policy and employee account and inspects Reference
+before dispatching a suspension. A matching operation can resume its drain.
+If a different retained operation has reached or passed the Atlas generation,
+only a current pending or failed disable/remove may be superseded by an
+owner routine. It appends a disable at the retained generation plus one and
+records both generations and the operation IDs under `generation_reconciled`.
+The next dispatch inspects again. No grant, setup or reset can use this path.
+Keep connectivity restricted until the replacement receipt and a fresh
+inspection establish effective suspension. Never edit generations manually.
+
+For grants, a committed dispatch marker survives lost Atlas results.
+The worker checks authority again under the shared policy lock. First-attempt
+denial makes no target call. After a possible dispatch, lost authority allows
+inspection only. A confirmed departure from the last applied state schedules
+a durable disable in the same transaction as the inspection audit. Failed
+inspection leaves the outcome unverified and retries with backoff.

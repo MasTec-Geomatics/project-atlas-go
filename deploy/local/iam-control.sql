@@ -13,3 +13,5 @@ GRANT UPDATE (state,next_check,attempts,login,observed,observed_group,inherited,
     ON atlas_auth.database_operations TO atlas_iam_worker;
 GRANT SELECT, UPDATE (state) ON atlas_auth.database_suspensions TO atlas_iam_worker;
 GRANT EXECUTE ON FUNCTION atlas_auth.suspend_database(bigint,uuid) TO atlas_iam_worker;
+GRANT UPDATE (termination_receipt,recovery) ON atlas_auth.database_operations TO atlas_iam_worker;
+GRANT EXECUTE ON FUNCTION atlas_auth.reconcile_suspension(uuid,bigint) TO atlas_iam_worker;

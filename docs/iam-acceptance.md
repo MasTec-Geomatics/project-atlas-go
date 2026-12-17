@@ -167,7 +167,7 @@ Live tenant delivery and session termination remain release checks.
 | IAM-5-V03 | Activation without fresh authentication, or without explicit confirmation. | Refused. Acceptance alone grants nothing. |
 | IAM-5-V04 | Provider times out during invitation. | Operation is visibly pending or ambiguous. A retry reads provider state first. Never a blind resend. |
 | IAM-5-V05 | Invitation adapter lacks an operation. | Explicit "unsupported" result, not a silent success. |
-| IAM-5-S01 | Deactivate an employee. | In the committing transaction: sessions blocked, assignments removed, challenges expired, cutoff advanced. Database suspension is requested and shown as pending until confirmed. |
+| IAM-5-S01 | Deactivate an employee. | In the committing transaction: sessions blocked, assignments removed, challenges expired, cutoff advanced. Managed database suspension stays pending until verified. With no managed account history, record and expose `not_applicable` in the same transaction. Provider revocation remains independent. |
 | IAM-5-S02 | Reactivate. | Starts with no access until fresh decisions and fresh authentication. |
 | IAM-5-S03 | Provider session revocation unsupported or failed. | Local denial is still immediate. Shown as pending external effect. |
 | IAM-5-S04 | Edit contact details between deactivation commit and provider dispatch. Then exercise a delayed operation after reactivation and after a later deactivation. | The edit preserves the pending revocation. Only the current deactivation can revoke sessions. Reactivation cannot overlap an in-flight attempt. |
@@ -181,6 +181,7 @@ Live tenant delivery and session termination remain release checks.
 ## 5. Phase 6: database access management
 
 Local evidence is divided among `TestDatabaseAccess` (intent and recovery),
+`TestIAMRecovery` (lost Atlas commits, revoked authority and divergent restores),
 `TestDatabaseTarget` (PostgreSQL privileges, sessions and SCRAM),
 `TestIAMQueue` (River isolation and forged dispatch), `TestIAMAdministration`
 (HTTP permissions), `TestHandoff` (mutual TLS) and `TestEmployeeLifecycle`
