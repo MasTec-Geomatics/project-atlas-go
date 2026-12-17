@@ -4,9 +4,9 @@
 
 Import [doppler.env.example](doppler.env.example) into a dedicated **development** config in Doppler. Fill in the blank credentials there. Keep the example free of secrets and never put a populated environment file in the checkout. The local Just recipes load the example as a baseline. Doppler values take precedence.
 
-- Set `POSTGRES_PASSWORD`, `ATLAS_API_PASSWORD`, `ATLAS_IAM_PASSWORD` and `ATLAS_GRAFANA_PASSWORD` to separate, generated passwords for new volumes. All four are required. Use single-line passwords. With existing volumes, supply the existing database credentials and Grafana login. Bootstrap settings do not change accounts or rotate passwords on initialized volumes. Keep the volumes intact.
+- Set `POSTGRES_PASSWORD`, `ATLAS_API_PASSWORD`, `ATLAS_IAM_PASSWORD`, `ATLAS_ETL_PASSWORD`, `ATLAS_IAM_WORKER_PASSWORD`, `ATLAS_EXECUTOR_PASSWORD` and `ATLAS_GRAFANA_PASSWORD` to separate, generated passwords for new volumes. All seven are required. Use single-line passwords. With existing volumes, supply the existing database credentials and Grafana login. Bootstrap settings do not change accounts or rotate passwords on initialized volumes. Keep the volumes intact.
 - For sign-in, set `VITE_CLERK_PUBLISHABLE_KEY`, `CLERK_ISSUER`, `ATLAS_API_AUDIENCE` and `CLERK_JWT_KEY` from the same development instance. See the sign-in instructions below. The public key needs actual PEM line breaks. Keep Clerk secret keys out of the frontend.
-- Keep the database names `atlas` and `reference`, the Compose hostname `postgis` and the internal API port 8000. Compose supplies `PGUSER` and `PGPASSWORD` separately for each service. Leave credentials out of the two URLs. Never point this stack at a shared or production database. Startup applies migrations automatically.
+- Keep the database names `atlas` and `reference`, the Compose hostname `postgis` and the internal API port 8000. Compose supplies `PGUSER` and `PGPASSWORD` separately for each service. Use the credential-free database URLs in the example, including `sslmode=verify-full&sslrootcert=/db/ca.crt`. Update older Doppler overrides before starting. Never point this stack at a shared or production database. Startup applies migrations automatically.
 - Use `ATLAS_API_PORT` for the host API port. Keep `ATLAS_WEB_ORIGIN` in sync with `ATLAS_WEB_PORT`. The published ports are restricted to loopback. The default Grafana login name is `admin`.
 
 From the repository root, substitute your project and config names. Use the same config for every local command.
@@ -27,14 +27,34 @@ The collector configuration follows Grafana's [Alloy OTLP pipeline](https://graf
 
 ## Local database migrations
 
-Use `doppler run --project YOUR_PROJECT --config dev -- docker compose --env-file deploy/local/doppler.env.example -f deploy/local/compose.yaml run --build --rm migrate atlas` and then the same command with `reference`. Each database maintains its own Goose version history. The reference target also migrates River in `atlas_jobs`. The executable checks the connected database name before writing and applies only forward migrations. It is separate from the HTTP startup path.
+Use `doppler run --project YOUR_PROJECT --config dev -- docker compose --env-file deploy/local/doppler.env.example -f deploy/local/compose.yaml run --build --rm migrate atlas` and then the same command with `reference`. Each database maintains its own Goose version history. The reference target also migrates River independently in `atlas_jobs` for ETL and `atlas_iam_jobs` for IAM. The executable checks the connected database name before writing and applies only forward migrations. It is separate from the HTTP startup path.
 
-To exercise fresh-volume startup after building the migration image, run `deploy/local/test-startup.sh`. It delays initialization in a disposable Compose project, runs both migrations, tests first and repeat grant setup and removes only that project’s volumes.
+To exercise fresh-volume startup after building the migration image, run `deploy/local/test-startup.sh`. It delays initialization in a disposable Compose project, runs both migrations, tests first and repeat grant setup, exercises the restricted logins over TLS and removes only that project’s volumes.
 
-The one-shot `api-grants` service runs as the local owner after both migrations. It creates missing runtime logins, verifies existing logins without rotating their passwords and applies the [Atlas](atlas-grants.sql) and [reference](reference-api-grants.sql) grants. Reserve both names for these restricted roles. Correct any conflicting credentials or older excessive grants before starting the API. The API receives no owner password.
+The one-shot `api-grants` service runs as the local owner after both migrations. It creates missing runtime logins, verifies existing logins without rotating their passwords and applies the [Atlas](atlas-grants.sql) and [reference](reference-api-grants.sql) grants. It also applies the [worker privileges](worker-grants.sql), [IAM control](iam-control.sql), [provider reconciliation](iam-provider.sql) and [privileged reference routines](iam-target.sql). Reserve these names for the restricted roles. Resolve conflicting credentials or excessive grants before starting. Only initialization, migration and the grant step use the database owner.
 
 - `atlas_api` uses `ATLAS_API_PASSWORD` as its `PGPASSWORD` for [authorization and denials](../../docs/application-rbac.md#database-access) and reference operations.
-- `atlas_iam` uses `ATLAS_IAM_PASSWORD` with `ATLAS_IAM_USER=atlas_iam` only for [IAM administration](../../docs/iam-administration.md#atlas-grants). Neither the worker nor the web build receives these credentials.
+- `atlas_iam` uses `ATLAS_IAM_PASSWORD` with `ATLAS_IAM_USER=atlas_iam` only for [IAM administration](../../docs/iam-administration.md#atlas-grants). Neither worker nor the web build receives these credentials.
+- `atlas_etl_worker` uses `ATLAS_ETL_PASSWORD` for ingestion and the existing ETL queue in `reference`. The worker can create publication objects in the ten approved schemas and use temporary tables.
+- `atlas_iam_worker` uses `ATLAS_IAM_WORKER_PASSWORD` to process Atlas intents and consume its own River queue. Only the IAM worker process receives the additional runtime login `atlas_iam_executor` and `ATLAS_EXECUTOR_PASSWORD` for a separate pool calling restricted routines on `reference`. The executor has no queue access.
+
+The local grants restrict database connections and create missing `reference_reader` and `reference_maintainer` groups. New ETL publications use the [reader and maintainer defaults](../../docs/grants-rehearsal.md). Existing grants, restricted views, styles and ownership are preserved. For a volume with previously published layers, review the [adoption checks](../../docs/cutover-runbook.md#approve-inherited-publication-targets) and arrange loader ownership of approved objects before refreshing them. The startup job never transfers ownership. Keep host provisioning credentials outside Compose and verify explicit database access for those logins.
+
+### Local transport security
+
+The network-isolated `tls` setup uses OpenSSL from the PostGIS image to issue one-year development certificates. Separate local authorities protect PostgreSQL and the API handoff to `https://iam-worker:8443`. Each endpoint mounts its own key read-only. The issuing keys exist only in temporary memory. The API presents the `api` client certificate to the worker and a separate server certificate for local HTTPS. The IAM worker presents the `iam-worker` server certificate and has no published port. PostgreSQL accepts TCP connections only over TLS with SCRAM, and clients verify the server name using the public certificate in `db-ca`.
+
+The named volumes keep certificates stable across restarts. For renewal, stop the local stack and replace the five local certificate volumes together (`db-ca`, `api-tls`, `api-https`, `iam-worker-tls`, `postgis-tls`). Preserve the data volumes. Use separately managed keys and trust roots outside local development.
+
+Use the direct API HTTPS endpoint at `https://localhost:8444` (override `ATLAS_HTTPS_PORT` if needed) for credential setup and rotation. The HTTP ingress does not support credential submission. Export only the public development CA to temporary storage and pass it to the test client explicitly. Avoid system-wide trust or disabling certificate checks.
+
+```bash
+ca_file="$(mktemp)"
+doppler run --project YOUR_PROJECT --config dev -- docker compose --env-file deploy/local/doppler.env.example -f deploy/local/compose.yaml exec -T api cat /https/ca.crt >"$ca_file"
+curl --cacert "$ca_file" https://localhost:8444/api/health
+```
+
+### Reference API grants
 
 In `reference`, grant `USAGE` on `atlas_etl` and `SELECT` on its `datasets`, `sources` and `source_revisions` tables for catalog reads. Add only the privileges needed for enabled operations. Unqualified names below belong to `atlas_etl`.
 
@@ -76,9 +96,9 @@ Open `http://localhost:18000/admin/reference/sources` and sign in. For localhost
 
 For authorized invitation and session management, configure the backend-only `CLERK_SECRET_KEY` in Doppler for the same tenant. Leave it unset for ordinary local tests. See [Clerk release checks](../../docs/iam-administration.md#clerk-and-release-evidence).
 
-Atlas enforces its own permissions. Even catalog reads require `view_reference` from the [activated graph](../../docs/application-rbac.md). Use the [transition procedure](../../docs/iam-transition.md) for an existing Phase 3 seal. The local ETL worker still uses the initialization login. Use disposable fixtures only until the worker is isolated (IAM-6-Q07).
+Atlas enforces its own permissions. Even catalog reads require `view_reference` from the [activated graph](../../docs/application-rbac.md). Use the [transition procedure](../../docs/iam-transition.md) for an existing Phase 3 seal.
 
-The local Compose worker starts after the reference migration service completes. It uses a named artifact volume and configurable concurrency. The API and worker can be built and released separately. The default local stack serves the home page and keeps protected routes closed until sign-in is configured.
+Both workers start after migrations and grant setup. The ETL worker runs independently of the IAM worker. It uses a named artifact volume and configurable concurrency. The API and worker can be built and released separately. The default local stack serves the home page and keeps protected routes closed until sign-in is configured.
 
 ### State coverage and clipping
 

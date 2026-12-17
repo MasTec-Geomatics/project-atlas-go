@@ -1,12 +1,9 @@
 name: atlas-go-local
 
-x-postgres-client: &postgres-client
+x-databases: &databases
   PGUSER: ${POSTGRES_USER:?required in Doppler}
   PGPASSWORD: ${POSTGRES_PASSWORD:?required in Doppler}
   REFERENCE_DATABASE_URL: ${REFERENCE_DATABASE_URL:?required in Doppler}
-
-x-databases: &databases
-  <<: *postgres-client
   ATLAS_DATABASE_URL: ${ATLAS_DATABASE_URL:?required in Doppler}
 
 x-migration: &migration
@@ -17,11 +14,37 @@ x-migration: &migration
     target: migration
   environment:
     <<: *databases
+  volumes:
+    - db-ca:/db:ro
   depends_on:
     postgis:
       condition: service_healthy
 
+x-iam-client: &iam-client
+  APP_ENV: ${APP_ENV:?required in Doppler}
+  CLERK_JWT_KEY: ${CLERK_JWT_KEY:-}
+  ATLAS_API_AUDIENCE: ${ATLAS_API_AUDIENCE:-}
+  CLERK_ISSUER: ${CLERK_ISSUER:-}
+  CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
+  ATLAS_WEB_ORIGIN: ${ATLAS_WEB_ORIGIN:?required in Doppler}
+  ATLAS_IAM_CA: /tls/ca.crt
+  ATLAS_IAM_CERT: /tls/tls.crt
+  ATLAS_IAM_KEY: /tls/tls.key
+
 services:
+  tls:
+    image: postgis/postgis:18-3.6
+    entrypoint: ["sh", "/setup/tls.sh"]
+    network_mode: none
+    tmpfs: [/run/issuance]
+    volumes:
+      - ./tls.sh:/setup/tls.sh:ro
+      - db-ca:/db
+      - postgis-tls:/postgis
+      - api-tls:/api
+      - api-https:/api-https
+      - iam-worker-tls:/iam-worker
+
   ingress:
     image: traefik:v3.6.5
     command: ["--entrypoints.web.address=:8080", "--providers.file.filename=/etc/traefik/atlas.yaml"]
@@ -52,13 +75,11 @@ services:
       context: ../..
       dockerfile: api/Dockerfile
     environment:
-      APP_ENV: ${APP_ENV:?required in Doppler}
+      <<: *iam-client
       ATLAS_HTTP_ADDR: ${ATLAS_HTTP_ADDR:?required in Doppler}
-      CLERK_JWT_KEY: ${CLERK_JWT_KEY:-}
-      ATLAS_API_AUDIENCE: ${ATLAS_API_AUDIENCE:-}
-      CLERK_ISSUER: ${CLERK_ISSUER:-}
-      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
-      ATLAS_WEB_ORIGIN: ${ATLAS_WEB_ORIGIN:?required in Doppler}
+      ATLAS_HTTPS_CERT: /https/tls.crt
+      ATLAS_HTTPS_KEY: /https/tls.key
+      ATLAS_IAM_ENDPOINT: https://iam-worker:8443
       PGUSER: atlas_api
       PGPASSWORD: ${ATLAS_API_PASSWORD:?required in Doppler}
       ATLAS_IAM_USER: atlas_iam
@@ -69,8 +90,13 @@ services:
       OTEL_METRIC_EXPORT_INTERVAL: ${ATLAS_METRIC_INTERVAL_MS:?required in Doppler}
       OTEL_TRACES_SAMPLER: ${ATLAS_TRACE_SAMPLER:?required in Doppler}
       OTEL_TRACES_SAMPLER_ARG: ${ATLAS_TRACE_SAMPLER_ARG:?required in Doppler}
+    volumes:
+      - db-ca:/db:ro
+      - api-tls:/tls:ro
+      - api-https:/https:ro
     ports:
       - "127.0.0.1:${ATLAS_API_PORT:?required in Doppler}:8000"
+      - "127.0.0.1:${ATLAS_HTTPS_PORT:-8444}:8444"
     depends_on:
       api-grants:
         condition: service_completed_successfully
@@ -98,13 +124,23 @@ services:
     image: postgis/postgis:18-3.6
     entrypoint: ["sh", "/setup/api-logins.sh"]
     environment:
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /db/ca.crt
       PGHOST: postgis
       PGDATABASE: atlas
       PGUSER: ${POSTGRES_USER:?required in Doppler}
       PGPASSWORD: ${POSTGRES_PASSWORD:?required in Doppler}
       ATLAS_API_PASSWORD: ${ATLAS_API_PASSWORD:?required in Doppler}
       ATLAS_IAM_PASSWORD: ${ATLAS_IAM_PASSWORD:?required in Doppler}
+      ATLAS_ETL_PASSWORD: ${ATLAS_ETL_PASSWORD:?required in Doppler}
+      ATLAS_IAM_WORKER_PASSWORD: ${ATLAS_IAM_WORKER_PASSWORD:?required in Doppler}
+      ATLAS_EXECUTOR_PASSWORD: ${ATLAS_EXECUTOR_PASSWORD:?required in Doppler}
     volumes:
+      - db-ca:/db:ro
+      - ./worker-grants.sql:/setup/worker-grants.sql:ro
+      - ./iam-target.sql:/setup/iam-target.sql:ro
+      - ./iam-control.sql:/setup/iam-control.sql:ro
+      - ./iam-provider.sql:/setup/iam-provider.sql:ro
       - ./api-logins.sh:/setup/api-logins.sh:ro
       - ./atlas-grants.sql:/setup/atlas-grants.sql:ro
       - ./reference-api-grants.sql:/setup/reference-api-grants.sql:ro
@@ -114,6 +150,27 @@ services:
       migrate-reference:
         condition: service_completed_successfully
 
+  iam-worker:
+    build:
+      context: ../..
+      dockerfile: api/Dockerfile
+      target: iam-worker
+    environment:
+      <<: *iam-client
+      PGUSER: atlas_iam_worker
+      PGPASSWORD: ${ATLAS_IAM_WORKER_PASSWORD:?required in Doppler}
+      ATLAS_EXECUTOR_USER: atlas_iam_executor
+      ATLAS_EXECUTOR_PASSWORD: ${ATLAS_EXECUTOR_PASSWORD:?required in Doppler}
+      ATLAS_DATABASE_URL: ${ATLAS_DATABASE_URL:?required in Doppler}
+      REFERENCE_DATABASE_URL: ${REFERENCE_DATABASE_URL:?required in Doppler}
+    volumes:
+      - db-ca:/db:ro
+      - iam-worker-tls:/tls:ro
+    depends_on:
+      api-grants:
+        condition: service_completed_successfully
+    stop_grace_period: 25s
+
   worker:
     build:
       context: ../..
@@ -121,7 +178,9 @@ services:
       target: worker
     environment:
       APP_ENV: ${APP_ENV:?required in Doppler}
-      <<: *postgres-client
+      PGUSER: atlas_etl_worker
+      PGPASSWORD: ${ATLAS_ETL_PASSWORD:?required in Doppler}
+      REFERENCE_DATABASE_URL: ${REFERENCE_DATABASE_URL:?required in Doppler}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:?required in Doppler}
       OTEL_METRIC_EXPORT_INTERVAL: ${ATLAS_METRIC_INTERVAL_MS:?required in Doppler}
       ATLAS_ARTIFACT_DIR: ${ATLAS_ARTIFACT_DIR:?required in Doppler}
@@ -139,17 +198,24 @@ services:
       ATLAS_HOST_LOAD_LIMITS: ${ATLAS_HOST_LOAD_LIMITS:-}
       ATLAS_SOURCE_CHECK_INTERVAL_SECONDS: ${ATLAS_SOURCE_CHECK_INTERVAL_SECONDS:-}
     depends_on:
-      migrate-reference:
+      api-grants:
         condition: service_completed_successfully
       alloy:
         condition: service_started
     stop_grace_period: 25s
     volumes:
+      - db-ca:/db:ro
       - "artifacts:${ATLAS_ARTIFACT_DIR:?required in Doppler}"
 
   postgis:
     image: postgis/postgis:18-3.6
+    command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/tls/tls.crt", "-c", "ssl_key_file=/tls/tls.key", "-c", "hba_file=/etc/atlas/pg_hba.conf"]
+    depends_on:
+      tls:
+        condition: service_completed_successfully
     environment:
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /tls/ca.crt
       POSTGRES_USER: ${POSTGRES_USER:?required in Doppler}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required in Doppler}
       POSTGRES_DB: ${POSTGRES_DB:?required in Doppler}
@@ -165,6 +231,8 @@ services:
       timeout: 3s
       retries: 15
     volumes:
+      - postgis-tls:/tls:ro
+      - ./pg_hba.conf:/etc/atlas/pg_hba.conf:ro
       - postgres:/var/lib/postgresql
       - ./init.sql:/docker-entrypoint-initdb.d/20-reference.sql:ro
 
@@ -223,6 +291,11 @@ services:
     mem_limit: ${ATLAS_GRAFANA_MEMORY:?required in Doppler}
 
 volumes:
+  db-ca:
+  postgis-tls:
+  api-tls:
+  api-https:
+  iam-worker-tls:
   artifacts:
   postgres:
   alloy:
