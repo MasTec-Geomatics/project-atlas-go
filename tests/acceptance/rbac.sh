@@ -53,7 +53,11 @@ jq -e -f /dev/stdin "$root/contracts/openapi.json" >/dev/null <<'JQ'
     "GET /api/v1/iam/audit": "review_audit",
     "POST /api/v1/iam/roles": "manage_roles",
     "POST /api/v1/iam/employees": "manage_employees",
-    "POST /api/v1/iam/enrollments/prove": "fresh_identity"
+    "POST /api/v1/iam/enrollments/prove": "fresh_identity",
+    "GET /api/v1/iam/employees/{id}/database": "manage_database",
+    "POST /api/v1/iam/database": "manage_database",
+    "GET /api/v1/iam/database/self": "use_application",
+    "POST /api/v1/iam/database/credential": "use_application"
   } as $matrix
 
 # Anonymous static geography codes and health probes are not gated.
@@ -62,7 +66,7 @@ jq -e -f /dev/stdin "$root/contracts/openapi.json" >/dev/null <<'JQ'
 | ["view_reference", "submit_loads", "cancel_loads", "inspect_sources",
    "check_sources", "import_sources", "edit_sources", "rollback_sources",
    "manage_employees", "manage_identities", "manage_roles", "review_audit",
-   "fresh_identity"] as $allowed
+   "fresh_identity", "manage_database", "use_application"] as $allowed
 
 | [
     (if (.openapi | type == "string" and test("^3\\.1\\.[0-9]+$")) then empty

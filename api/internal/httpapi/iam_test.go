@@ -21,6 +21,10 @@ func TestIAMAuthorizationBoundary(t *testing.T) {
 		permission   identity.Permission
 	}{
 		{"GET", "employees", "manage_employees"},
+		{"GET", "employees/1/database", "manage_database"},
+		{"GET", "database/self", "use_application"},
+		{"POST", "database", "manage_database"},
+		{"POST", "database/credential", "use_application"},
 		{"GET", "employees/1/access", "manage_employees"},
 		{"GET", "employees/1/enrollments", "manage_identities"},
 		{"GET", "employees/1/links", "manage_identities"},

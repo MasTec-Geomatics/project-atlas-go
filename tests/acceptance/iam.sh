@@ -173,7 +173,17 @@ def defines($n): [flat([]) | .properties? // {} | select(has($n))] | length > 0;
    "GET /api/v1/iam/employees/{id}/enrollments",
    "POST /api/v1/iam/employees",
    "POST /api/v1/iam/roles",
-   "POST /api/v1/iam/enrollments/prove"] as $expected
+   "POST /api/v1/iam/enrollments/prove",
+   "GET /api/v1/iam/employees/{id}/database",
+   "GET /api/v1/iam/database/self",
+   "POST /api/v1/iam/database",
+   "POST /api/v1/iam/database/credential"] as $expected
+| "GET /api/v1/iam/employees/{id}/database" as $dbread_id
+| "GET /api/v1/iam/database/self" as $dbself_id
+| "POST /api/v1/iam/database" as $dbcmd_id
+| "POST /api/v1/iam/database/credential" as $cred_id
+| ["create", "assign", "disable", "remove", "reset", "reenable"] as $dbactions
+| ["setup", "rotate"] as $credactions
 | "POST /api/v1/iam/enrollments/prove" as $prove_id
 | "POST /api/v1/iam/roles" as $roles_id
 | "revoke_role" as $revoke
@@ -225,6 +235,22 @@ def variant_ok: requires("assignment_id") and defines("assignment_id");
 def conditional_ok: [.then | flat([]) | .required? // [] | .[]] | index("assignment_id") != null;
 # The proof command's own top-level fields, merged through allOf.
 def topfields: [body | flat([]) | .properties? // {} | keys[]] | unique;
+
+# Phase 6 (ADR 0028 database accounts): the four database operations.
+def dbops: [$iam[] | select(.id | IN($dbread_id, $dbself_id, $dbcmd_id, $cred_id))];
+def actionset: [bodynodes[] | actions[]
+    | ((.enum // [])[]), (select(has("const")) | .const)] | unique;
+# A positive decimal: an integer of at least 1, or a string whose pattern
+# accepts decimal digits without sign, zero or leading zeros and nothing else.
+def posint: ((.minimum | numbers // 0) >= 1) or ((.exclusiveMinimum | numbers // -1) >= 0);
+def posstr: istype("string") and ((.pattern | type) == "string")
+    and (.pattern as $p
+         | (["1", "42", "1234567890"] | all(.[]; test($p)))
+           and (["", "0", "-1", "01", "1.5", "abc", "+1", " 1", "1 "] | all(.[]; test($p) | not)));
+def posdec: deref | if istype("integer") then posint elif istype("string") then posstr else false end;
+def numfields: [bodynodes[], (success[] | nodes([]))] | .[]
+    | (.properties? // {}) | to_entries[] | select(.key | IN("version", "user_id"));
+def pwnodes: [bodynodes[] | (.properties? // {}) | select(has("password")) | .password | deref];
 
 # OpenAPI 3.1 is required, and so is a jq that implements the filters used.
 (.openapi | type == "string" and test("^3\\.1\\.[0-9]+$")) as $is31
@@ -328,6 +354,40 @@ def topfields: [body | flat([]) | .properties? // {} | keys[]] | unique;
     ($audit[] | success[] | nodes([]) | .properties? | objects | to_entries[]
      | select(.value | type != "object")
      | "GET /api/v1/iam/audit: property \(.key) must be an explicit schema object"),
+    # Phase 6 database operations: exact actions, positive decimal identifiers,
+    # an employee-selected write-only password and no secret in any response.
+    (dbops[] | select(.id | startswith("GET "))
+     | select(success | length == 0)
+     | "\(.id): must define a JSON success response"),
+    (dbops[] | select(.id == $dbread_id)
+     | select([.params[] | select(.in == "path" and .name == "id" and .required == true)] | length != 1)
+     | "\(.id): must require the id path parameter"),
+    (dbops[] | select(.id == $dbself_id)
+     | select([.params[] | select(.in == "path")] | length > 0)
+     | "\(.id): self read must not take a path identifier"),
+    ($cmds[] | select(.id == $dbcmd_id) | select(body != null)
+     | select(actionset != ($dbactions | sort))
+     | "\(.id): actions must be exactly \($dbactions | @json), found \(actionset | @json)"),
+    ($cmds[] | select(.id == $cred_id) | select(body != null)
+     | select(actionset != ($credactions | sort))
+     | "\(.id): actions must be exactly \($credactions | @json), found \(actionset | @json)"),
+    (dbops[] | . as $o | numfields | select(.value | posdec | not)
+     | "\($o.id): \(.key) must be a positive decimal (integer minimum 1 or digit-string pattern without zero)"),
+    (if [dbops[] | numfields | select(.key == "version")] | length == 0
+     then "database operations: version must be defined as a positive decimal" else empty end),
+    (if [dbops[] | numfields | select(.key == "user_id")] | length == 0
+     then "database operations: user_id must be defined as a positive decimal" else empty end),
+    ($cmds[] | select(.id == $cred_id) | select(body != null)
+     | select(pwnodes | length == 0)
+     | "\(.id): body must define the employee-selected password"),
+    ($cmds[] | select(.id == $cred_id) | select(body != null) | pwnodes[]
+     | select(.writeOnly != true or (istype("string") | not))
+     | "\($cred_id): password must be a string schema with writeOnly true"),
+    ($cmds[] | select(.id == $dbcmd_id) | select(body != null)
+     | select(pwnodes | length > 0)
+     | "\(.id): an administrator command must not accept a password"),
+    (dbops[] | . as $o | success[] | nodes([]) | select(.writeOnly == true)
+     | "\($o.id): a response must not contain a writeOnly property"),
     ($iam[] | . as $o | success[] | nodes([]) | (.properties? // {}) | keys[]
      | select(test($unsafe; "i"))
      | "\($o.id): response property \(.) may carry secret or raw provider data")
