@@ -376,6 +376,31 @@ func TestDatabaseTarget(t *testing.T) {
 	}()
 	sql("CREATE DATABASE pending")
 	sql("CREATE DATABASE later")
+	// A different client's unpublished startup blocks setup before the
+	// credential changes. No receipt or password may be written.
+	func() {
+		publish, cleanup := holdStartup(t, ctx, admin, login, "later")
+		defer cleanup()
+		blocked := request(6, 4, "setup", reader)
+		blocked.Verifier = verifier(t, rand.Text())
+		if _, err := Apply(ctx, executor, blocked); err != ErrSetupBlocked {
+			t.Fatalf("expected explicit pre-change refusal, got %v", err)
+		}
+		var unchanged bool
+		check(t, admin.QueryRow(ctx, `SELECT NOT rolcanlogin AND rolpassword IS NULL
+			AND NOT EXISTS (SELECT FROM atlas_iam.receipts WHERE operation=$1)
+			FROM pg_authid WHERE rolname='atlas_qgis_6'`, blocked.OperationID).Scan(&unchanged))
+		if !unchanged {
+			t.Fatal("setup changed credentials before termination was verified")
+		}
+		check(t, publish().Ping(ctx))
+		fresh := request(6, 5, "setup", reader)
+		fresh.Verifier = verifier(t, rand.Text())
+		if !apply(fresh).Enabled {
+			t.Fatal("fresh setup blocked after publication")
+		}
+		reject(blocked)
+	}()
 	// Exercise the startup barrier across databases and independent calls.
 	func() {
 		apply(request(5, 1, "create", reader))

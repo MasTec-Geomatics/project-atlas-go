@@ -56,11 +56,7 @@ func Redeem(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, r Red
 			return ErrConflict
 		}
 		if op.Action == "setup" {
-			var id pgtype.UUID
-			if id.Scan(r.OperationID) != nil {
-				return ErrInvalid
-			}
-			valid, err := authorizedSetup(ctx, q, id)
+			valid, err := authorizedSetup(ctx, q, op)
 			if err != nil {
 				return err
 			}
@@ -80,6 +76,9 @@ func Redeem(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, r Red
 	})
 	if err != nil {
 		return Status{}, err
+	}
+	if setupRefused(result) {
+		return Status{}, ErrConflict
 	}
 	if result.State != "applied" {
 		return Status{}, errUnverified
@@ -146,7 +145,7 @@ func Process(ctx context.Context, db *pgxpool.Pool, id string, execute dbtarget.
 		if marked && err == nil {
 			continue
 		}
-		if err == nil && (result.State == "failed" || result.State == "uncertain" || result.Drift || result.Generation > 0 && result.Observed == "unknown") {
+		if err == nil && (result.State == "failed" && !setupRefused(result) || result.State == "uncertain" || result.Drift || result.Generation > 0 && result.Observed == "unknown") {
 			return errUnverified
 		}
 		return err
@@ -239,7 +238,7 @@ func apply(ctx context.Context, q *accessdb.Queries, op operation, action, verif
 
 func record(ctx context.Context, q *accessdb.Queries, op operation, action string, observed dbtarget.Observation, targetErr error) (operation, error) {
 	expected := op
-	if op.State == "denied" {
+	if op.State == "denied" || setupRefused(op) {
 		var err error
 		expected, err = q.LastApplied(ctx, op.UserID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -290,11 +289,13 @@ func record(ctx context.Context, q *accessdb.Queries, op operation, action strin
 			params.Result, reason, outcome = "applied", "observed", "success"
 		}
 	}
-	if op.State == "uncertain" && (action == "inspect" || params.Result != "applied") {
+	switch {
+	case action == "setup" && errors.Is(targetErr, dbtarget.ErrSetupBlocked):
+		params.Result, reason = "failed", "rejected"
+	case op.State == "uncertain" && (action == "inspect" || params.Result != "applied"):
 		params.Result, outcome = "uncertain", "uncertain"
-	}
-	if op.State == "denied" {
-		params.Result = "denied"
+	case op.State == "denied" || setupRefused(op):
+		params.Result = op.State
 	}
 	saved, err := q.Save(ctx, params)
 	if err != nil {

@@ -238,8 +238,15 @@ BEGIN
         SELECT FROM atlas_iam.receipts WHERE employee=person AND generation=a.generation AND stage='drain'))
     THEN RETURN 'stale'; END IF;
 
-    IF command IN ('reenable','setup') AND (snapshot->>'Terminated')::boolean IS NOT TRUE
-    THEN RETURN 'invalid'; END IF;
+    IF command IN ('reenable','setup') AND (snapshot->>'Terminated')::boolean IS NOT TRUE THEN
+        -- A blocked setup can be attempted anew only when the sole issue
+        -- is an unpublished session. Never relax the termination barrier.
+        IF command='setup' AND (snapshot->>'Unresolved')::boolean AND NOT a.enabled
+           AND desired<>'' AND desired=a.member_of THEN
+            RETURN 'setup_blocked';
+        END IF;
+        RETURN 'invalid';
+    END IF;
     IF command='create' AND a.generation IS NOT NULL THEN RETURN 'invalid'; END IF;
     IF command='create' OR (command='reenable' AND a.role_id IS NULL AND a.generation IS NOT NULL) THEN
         EXECUTE format('CREATE ROLE %I NOLOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL',login_name);

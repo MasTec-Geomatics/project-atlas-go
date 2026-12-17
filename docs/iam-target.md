@@ -51,6 +51,22 @@ extensions that capture bind parameters or generated utility SQL off this
 path. Only a transient SCRAM verifier reaches PostgreSQL. The reference
 target stores no credential in its registry or receipts.
 
+## Setup blocked by a starting session
+
+If the approved login is still NOLOGIN and the only obstacle is an
+unpublished session, Reference returns `setup_blocked` before changing
+the password or recording a receipt. Atlas audits a failed attempt and
+returns HTTP 409. The worker never resends the verifier or initiates
+containment for this refusal alone. It compares subsequent inspections
+with the last applied manager approval.
+
+After the startup clears, read the current operation ID and version from
+`GET /api/v1/iam/database/self`. Submit a fresh setup with those values,
+a new idempotency key, fresh authentication and a newly supplied password.
+The original approval must still authorize this employee and group. A
+refusal never extends its expiry. If the change may have committed,
+follow the uncertain-credential recovery procedure instead.
+
 ## Reconciliation
 
 An employee ID determines the fixed ASCII login name. A cluster identifier,

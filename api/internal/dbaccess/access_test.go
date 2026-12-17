@@ -296,7 +296,35 @@ func TestDatabaseAccess(t *testing.T) {
 		t.Fatal(state)
 	}
 	process(latest().OperationID)
-	active := redeem(employee, reenable("again"), nil)
+	// A known pre-change refusal consumes this submission, not the manager's
+	// remaining approval window. Never replay its key, ID or verifier.
+	refused := reenable("again")
+	_, err = Redeem(ctx, worker, employee, refused, "canary", func(context.Context, dbtarget.Request) (dbtarget.Observation, error) {
+		return dbtarget.Observation{}, dbtarget.ErrSetupBlocked
+	})
+	if !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	failed := latest()
+	if failed.State != "failed" || failed.Desired != "enabled" || failed.Version != refused.Version+1 {
+		t.Fatal("refused setup triggered containment", failed)
+	}
+	check("SELECT EXISTS(SELECT FROM audit.iam_events WHERE outcome='failed' AND reason_code='rejected' AND correlation_id=$1::text::uuid)", failed.OperationID)
+	due()
+	before = calls
+	process(failed.OperationID)
+	if calls != before || latest().OperationID != failed.OperationID || latest().State != "failed" || latest().Observed != "disabled" {
+		t.Fatal("inspection replayed or superseded refused setup", latest())
+	}
+	redeem(employee, refused, ErrConflict)
+	fresh := Redemption{Action: "setup", Version: failed.Version, OperationID: failed.OperationID, Key: refused.Key}
+	redeem(employee, fresh, ErrConflict)
+	fresh.Key = "fresh"
+	exec("INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES(1,3); DELETE FROM atlas_auth.user_roles WHERE user_id=2")
+	redeem(employee, fresh, ErrConflict)
+	exec("INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES(2,3); DELETE FROM atlas_auth.user_roles WHERE user_id=1")
+	active := redeem(employee, fresh, nil)
+	redeem(employee, fresh, ErrConflict)
 	due()
 	err = Process(ctx, worker, active.OperationID, func(_ context.Context, r dbtarget.Request) (dbtarget.Observation, error) {
 		return dbtarget.Observation{Login: active.Login, Group: reader, Generation: r.Generation, Enabled: true, Drift: true}, nil

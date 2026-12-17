@@ -13,6 +13,9 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbtarget/dbtargetdb"
 )
 
+// ErrSetupBlocked means Reference confirmed a refusal before credential DDL.
+var ErrSetupBlocked = errors.New("database setup blocked by unpublished session")
+
 // Apply runs on the isolated executor pool. Autocommit is deliberate: NOLOGIN
 // must be visible to new connections before the separate signal step begins.
 func Apply(ctx context.Context, db *pgxpool.Pool, req Request) (Observation, error) {
@@ -47,6 +50,8 @@ func Apply(ctx context.Context, db *pgxpool.Pool, req Request) (Observation, err
 			if !ok {
 				return result, errors.New("session termination unverified")
 			}
+		case "setup_blocked":
+			return result, ErrSetupBlocked
 		case "applied":
 		default:
 			result.Drift = state == "drift"

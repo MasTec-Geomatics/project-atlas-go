@@ -19,7 +19,6 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/provision"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -228,15 +227,15 @@ func admit(ctx context.Context, db *pgxpool.Pool, actor identity.Subject, c Chan
 
 func plan(ctx context.Context, q *accessdb.Queries, o operation, setup string, credential bool, p *accessdb.StartParams) error {
 	if credential {
-		if o.State != "applied" || o.Drift || o.DesiredGroup == "" {
+		if o.Drift || o.DesiredGroup == "" {
 			return ErrConflict
 		}
 		switch p.Action {
 		case "setup":
-			if setup != o.OperationID.String() || o.Desired != "setup" || o.Observed != "disabled" {
+			if setup != o.OperationID.String() || o.State != "applied" && !setupRefused(o) {
 				return ErrConflict
 			}
-			valid, err := authorizedSetup(ctx, q, o.OperationID)
+			valid, err := authorizedSetup(ctx, q, o)
 			if err != nil {
 				return err
 			}
@@ -244,7 +243,7 @@ func plan(ctx context.Context, q *accessdb.Queries, o operation, setup string, c
 				return ErrConflict
 			}
 		case "rotate":
-			if setup != "" || o.Desired != "enabled" || o.Observed != "enabled" {
+			if setup != "" || o.State != "applied" || o.Desired != "enabled" || o.Observed != "enabled" {
 				return ErrConflict
 			}
 		default:
@@ -303,10 +302,23 @@ func plan(ctx context.Context, q *accessdb.Queries, o operation, setup string, c
 	return nil
 }
 
-func authorizedSetup(ctx context.Context, q *accessdb.Queries, id pgtype.UUID) (bool, error) {
-	allowed, err := q.CanGrant(ctx, id)
+func setupRefused(o operation) bool {
+	return o.Action == "setup" && o.State == "failed"
+}
+
+// Refused submissions consume their ID and key. A new submission is
+// authorized only within the original manager's unchanged approval window.
+func authorizedSetup(ctx context.Context, q *accessdb.Queries, o operation) (bool, error) {
+	approval, err := q.LastApplied(ctx, o.UserID)
+	if err != nil {
+		return false, err
+	}
+	if approval.Desired != "setup" || approval.Drift || approval.DesiredGroup != o.DesiredGroup || approval.Observed != "disabled" {
+		return false, nil
+	}
+	allowed, err := q.CanGrant(ctx, approval.OperationID)
 	if err != nil || !allowed {
 		return false, err
 	}
-	return q.CanRedeem(ctx, id)
+	return q.CanRedeem(ctx, approval.OperationID)
 }
