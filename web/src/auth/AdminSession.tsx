@@ -72,7 +72,7 @@ function SignedInSession({ children, session }: { children: ReactNode; session: 
         {session.accountMenu}
       </Group>
       {denied ? (
-        <Alert title="Reference access denied" color="red">
+        <Alert title="Access denied" color="red">
           <Stack align="start">
             Sign in again or check your permissions before retrying.
             <Button onClick={() => setDenied(false)}>Retry access</Button>
