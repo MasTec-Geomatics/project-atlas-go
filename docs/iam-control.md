@@ -55,7 +55,9 @@ Quiesce older API and worker instances and restrict client connectivity
 before installing migration 00018 and the updated grants. Configure both
 approval logins and verify the [local privilege checks](../deploy/local/test-grants.sh).
 Do not reuse a login with role memberships, object ownership, replication
-bypass or excess privileges. Apply the updated Reference routines too.
+bypass or excess privileges, including SET or ALTER SYSTEM on
+`session_replication_role`. The write guards fire even in replica mode
+and reject IAM runtime writes outside origin mode. Apply the updated Reference routines too.
 Old operation rows cannot establish authorization and receive no automatic
 approval. Preserve them for investigation. Compare employee identities,
 links, roles, deactivations and provider retry records against trusted

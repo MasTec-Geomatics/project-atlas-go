@@ -31,6 +31,7 @@ ensure_login() {
     if ! psql -XwAt -v ON_ERROR_STOP=1 -c "
         SELECT rolcanlogin AND NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls
             OR has_parameter_privilege(r.oid,'session_replication_role','SET')
+            OR has_parameter_privilege(r.oid,'session_replication_role','ALTER SYSTEM')
             OR EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid OR roleid=r.oid)
             OR (rolname<>'atlas_etl_worker' AND EXISTS (
                 SELECT FROM pg_shdepend WHERE refclassid='pg_authid'::regclass AND refobjid=r.oid AND deptype='o'))

@@ -60,6 +60,9 @@ DECLARE
     scope text;
 BEGIN
     IF session_user NOT IN ('atlas_iam','atlas_iam_worker') THEN RETURN NULL; END IF;
+    IF current_setting('session_replication_role')<>'origin' THEN
+        RAISE EXCEPTION 'IAM writes require normal trigger processing' USING ERRCODE='42501';
+    END IF;
     scope:=atlas_auth.require_approval()->>'Scope';
     IF NOT (scope=ANY(TG_ARGV)) THEN
         RAISE EXCEPTION 'invalid authorization scope' USING ERRCODE='42501';
@@ -71,28 +74,40 @@ REVOKE ALL ON FUNCTION atlas_auth.guard_iam_write() FROM PUBLIC;
 
 CREATE TRIGGER guard_iam BEFORE INSERT OR UPDATE OR DELETE ON atlas_auth.users
     FOR EACH STATEMENT EXECUTE FUNCTION atlas_auth.guard_iam_write('lifecycle','policy');
+ALTER TABLE atlas_auth.users ENABLE ALWAYS TRIGGER guard_iam;
 CREATE TRIGGER guard_iam BEFORE INSERT OR UPDATE OR DELETE ON atlas_auth.external_identities
     FOR EACH STATEMENT EXECUTE FUNCTION atlas_auth.guard_iam_write('lifecycle');
+ALTER TABLE atlas_auth.external_identities ENABLE ALWAYS TRIGGER guard_iam;
 CREATE TRIGGER guard_iam BEFORE INSERT OR UPDATE OR DELETE ON atlas_auth.roles
     FOR EACH STATEMENT EXECUTE FUNCTION atlas_auth.guard_iam_write('policy');
+ALTER TABLE atlas_auth.roles ENABLE ALWAYS TRIGGER guard_iam;
 CREATE TRIGGER guard_iam BEFORE INSERT OR UPDATE OR DELETE ON atlas_auth.role_permissions
     FOR EACH STATEMENT EXECUTE FUNCTION atlas_auth.guard_iam_write('policy');
+ALTER TABLE atlas_auth.role_permissions ENABLE ALWAYS TRIGGER guard_iam;
 CREATE TRIGGER guard_iam BEFORE INSERT OR UPDATE OR DELETE ON atlas_auth.user_roles
     FOR EACH STATEMENT EXECUTE FUNCTION atlas_auth.guard_iam_write('policy','lifecycle');
+ALTER TABLE atlas_auth.user_roles ENABLE ALWAYS TRIGGER guard_iam;
 CREATE TRIGGER guard_iam BEFORE INSERT OR UPDATE OR DELETE ON atlas_auth.policy_receipts
     FOR EACH STATEMENT EXECUTE FUNCTION atlas_auth.guard_iam_write('policy');
+ALTER TABLE atlas_auth.policy_receipts ENABLE ALWAYS TRIGGER guard_iam;
 CREATE TRIGGER guard_iam BEFORE INSERT OR UPDATE OR DELETE ON atlas_auth.lifecycle_receipts
     FOR EACH STATEMENT EXECUTE FUNCTION atlas_auth.guard_iam_write('lifecycle','provider');
+ALTER TABLE atlas_auth.lifecycle_receipts ENABLE ALWAYS TRIGGER guard_iam;
 CREATE TRIGGER guard_iam BEFORE INSERT OR UPDATE OR DELETE ON atlas_auth.enrollments
     FOR EACH STATEMENT EXECUTE FUNCTION atlas_auth.guard_iam_write('lifecycle','provider','policy');
+ALTER TABLE atlas_auth.enrollments ENABLE ALWAYS TRIGGER guard_iam;
 CREATE TRIGGER guard_iam BEFORE INSERT OR UPDATE OR DELETE ON atlas_auth.external_effects
     FOR EACH STATEMENT EXECUTE FUNCTION atlas_auth.guard_iam_write('lifecycle','provider','execute');
+ALTER TABLE atlas_auth.external_effects ENABLE ALWAYS TRIGGER guard_iam;
 CREATE TRIGGER guard_iam BEFORE INSERT OR UPDATE OR DELETE ON atlas_auth.provider_retries
     FOR EACH STATEMENT EXECUTE FUNCTION atlas_auth.guard_iam_write('lifecycle','provider','policy');
+ALTER TABLE atlas_auth.provider_retries ENABLE ALWAYS TRIGGER guard_iam;
 CREATE TRIGGER guard_iam BEFORE INSERT OR UPDATE OR DELETE ON atlas_auth.database_operations
     FOR EACH STATEMENT EXECUTE FUNCTION atlas_auth.guard_iam_write('manager','credential','execute','lifecycle');
+ALTER TABLE atlas_auth.database_operations ENABLE ALWAYS TRIGGER guard_iam;
 CREATE TRIGGER guard_iam BEFORE INSERT ON audit.iam_events
     FOR EACH STATEMENT EXECUTE FUNCTION atlas_auth.guard_iam_write('policy','lifecycle','manager','credential','execute','provider','audit');
+ALTER TABLE audit.iam_events ENABLE ALWAYS TRIGGER guard_iam;
 
 -- The seal excludes processing state, which must change on retries.
 -- No backfill: an existing ledger row alone proves no authorization.
@@ -231,6 +246,7 @@ BEGIN
         OR EXISTS (SELECT FROM pg_shdepend WHERE refclassid='pg_authid'::regclass
             AND refobjid=r.oid AND deptype='o')))
         OR has_parameter_privilege(principal,'session_replication_role','SET')
+        OR has_parameter_privilege(principal,'session_replication_role','ALTER SYSTEM')
         OR has_database_privilege(principal,current_database(),'CREATE')
         OR has_schema_privilege(principal,'atlas_auth','CREATE')
         OR has_schema_privilege(principal,'audit','CREATE')

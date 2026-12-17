@@ -161,6 +161,8 @@ func TestIAMAdministration(t *testing.T) {
 	for _, extra := range []string{
 		"GRANT SELECT(outcome) ON audit.iam_events TO atlas_api",
 		"GRANT UPDATE(state) ON atlas_auth.external_effects TO atlas_iam",
+		"GRANT ALTER SYSTEM ON PARAMETER session_replication_role TO atlas_iam",
+		"GRANT SET ON PARAMETER session_replication_role TO atlas_iam_authority",
 	} {
 		t.Run(extra, func(t *testing.T) {
 			tx, err := db.Begin(ctx)

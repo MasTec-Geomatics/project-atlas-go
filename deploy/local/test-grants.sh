@@ -118,6 +118,17 @@ psql -Xw -v ON_ERROR_STOP=1 -d reference -Atc "SELECT has_table_privilege('refer
     AND has_table_privilege('reference_maintainer','hydro.fixture','UPDATE')
     AND NOT has_schema_privilege('reference_reader','atlas_etl','USAGE')" | grep -x t >/dev/null
 
+# Deliberately misconfigure a disposable login. Even if preflight was
+# skipped, a statement in replica mode must still reach the write guard.
+psql -Xw -v ON_ERROR_STOP=1 -d atlas -c 'GRANT SET ON PARAMETER session_replication_role TO atlas_iam'
+if result=$(as_login atlas_iam -d atlas -c 'SET session_replication_role=replica' \
+    -c "UPDATE atlas_auth.users SET status='inactive' WHERE false" 2>&1); then
+    echo "IAM guard did not run in replica mode" >&2
+    exit 1
+fi
+grep -q 'IAM writes require normal trigger processing' <<<"$result"
+psql -Xw -v ON_ERROR_STOP=1 -d atlas -c 'REVOKE SET ON PARAMETER session_replication_role FROM atlas_iam'
+
 # Repeat setup must reject a login capable of disabling enforcement,
 # inheriting its paired role, owning objects or overriding session defaults.
 reject_reuse() {
@@ -131,6 +142,8 @@ reject_reuse() {
 }
 reject_reuse 'GRANT SET ON PARAMETER session_replication_role TO atlas_iam' atlas_iam \
     'REVOKE SET ON PARAMETER session_replication_role FROM atlas_iam'
+reject_reuse 'GRANT ALTER SYSTEM ON PARAMETER session_replication_role TO atlas_iam' atlas_iam \
+    'REVOKE ALTER SYSTEM ON PARAMETER session_replication_role FROM atlas_iam'
 reject_reuse 'GRANT atlas_iam_authority TO atlas_iam' atlas_iam \
     'REVOKE atlas_iam_authority FROM atlas_iam'
 reject_reuse 'CREATE SCHEMA approval_fixture AUTHORIZATION atlas_iam_authority' atlas_iam_authority \
