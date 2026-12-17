@@ -5,26 +5,20 @@ package iamhandoff
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/pbkdf2"
-	"crypto/rand"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
-	"strings"
 	"time"
-	"unicode/utf8"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbcredential"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbaccess"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
-	"golang.org/x/text/secure/precis"
 )
 
 type Client struct {
@@ -80,32 +74,6 @@ func ConfiguredClient() (*Client, error) {
 	}}, nil
 }
 
-func scram(password string) (string, error) {
-	if utf8.RuneCountInString(password) > 1024 || strings.TrimSpace(password) == "" {
-		return "", dbaccess.ErrInvalid
-	}
-	// Require a stable representation. Clients may fall back to raw bytes
-	// for characters absent from the SASLprep Unicode version.
-	prepared, err := precis.OpaqueString.String(password)
-	if err != nil || prepared != password {
-		return "", dbaccess.ErrInvalid
-	}
-	var salt [16]byte
-	rand.Read(salt[:])
-	key, err := pbkdf2.Key(sha256.New, prepared, salt[:], 32768, 32)
-	if err != nil {
-		return "", identity.ErrUnavailable
-	}
-	derive := func(label string) []byte {
-		mac := hmac.New(sha256.New, key)
-		mac.Write([]byte(label))
-		return mac.Sum(nil)
-	}
-	stored := sha256.Sum256(derive("Client Key"))
-	enc := base64.StdEncoding.EncodeToString
-	return "SCRAM-SHA-256$32768:" + enc(salt[:]) + "$" + enc(stored[:]) + ":" + enc(derive("Server Key")), nil
-}
-
 var failures = map[int]error{
 	400: dbaccess.ErrInvalid, 401: identity.ErrUnauthenticated, 403: identity.ErrForbidden, 409: dbaccess.ErrConflict,
 }
@@ -115,9 +83,9 @@ func (c *Client) Send(ctx context.Context, auth string, cmd dbaccess.Redemption,
 	if c == nil {
 		return result, identity.ErrUnavailable
 	}
-	verifier, err := scram(password)
-	if err != nil {
-		return result, err
+	verifier, ok := dbcredential.Verifier(password)
+	if !ok {
+		return result, dbaccess.ErrInvalid
 	}
 	body, err := json.Marshal(envelope{cmd, verifier})
 	if err != nil {

@@ -4,12 +4,8 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
-	"crypto/hmac"
-	"crypto/pbkdf2"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -20,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbcredential"
 
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbtarget/dbtargetdb"
 
@@ -76,14 +74,12 @@ log_statement='all'
 }
 
 func verifier(t *testing.T, password string) string {
-	salt := make([]byte, 16)
-	rand.Read(salt)
-	k, err := pbkdf2.Key(sha256.New, password, salt, 32768, 32)
-	check(t, err)
-	mac := func(s string) []byte { h := hmac.New(sha256.New, k); h.Write([]byte(s)); return h.Sum(nil) }
-	stored := sha256.Sum256(mac("Client Key"))
-	enc := base64.StdEncoding.EncodeToString
-	return "SCRAM-SHA-256$32768:" + enc(salt) + "$" + enc(stored[:]) + ":" + enc(mac("Server Key"))
+	t.Helper()
+	value, ok := dbcredential.Verifier(password)
+	if !ok {
+		t.Fatal("could not prepare credential")
+	}
+	return value
 }
 
 func TestDatabaseTarget(t *testing.T) {
@@ -339,6 +335,20 @@ func TestDatabaseTarget(t *testing.T) {
         jsonb_agg(e)::text FROM atlas_iam.events e`, reset.OperationID).Scan(&managed, &observed, &audit))
 	if managed != 1 || observed < 4 || strings.Contains(audit, canary) || strings.Contains(audit, setup.Verifier) || strings.Contains(audit, "GRANT") {
 		t.Fatal("unsafe or incomplete reference audit")
+	}
+	// Restore the older registry without restoring cluster roles. The new
+	// database OID must quarantine even a matching name and login OID.
+	admin.Reset()
+	executor.Reset()
+	check(t, container.Snapshot(ctx))
+	apply(request(4, 6, "disable", ""))
+	admin.Reset()
+	executor.Reset()
+	check(t, container.Restore(ctx))
+	reject(request(4, 7, "reenable", reader))
+	check(t, admin.QueryRow(ctx, "SELECT rolcanlogin FROM pg_roles WHERE rolname='atlas_qgis_4'").Scan(&enabled))
+	if enabled {
+		t.Fatal("restore reopened login")
 	}
 	sql("DELETE FROM atlas_iam.binding")
 	reject(request(4, 6, "disable", ""))

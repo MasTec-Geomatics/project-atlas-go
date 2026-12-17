@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbcredential"
+
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/dbaccess"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 )
@@ -101,7 +103,7 @@ func TestRejectInsecureHandoff(t *testing.T) {
 
 func TestRejectUnstablePassword(t *testing.T) {
 	for _, p := range []string{"", "  ", "A\u030a\u0221", strings.Repeat("x", 1025)} {
-		if _, err := scram(p); !errors.Is(err, dbaccess.ErrInvalid) {
+		if _, ok := dbcredential.Verifier(p); ok {
 			t.Fatal("accepted ambiguous or invalid password")
 		}
 	}
