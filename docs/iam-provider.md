@@ -31,8 +31,10 @@ visible for manual review. Never infer revocation from local denial.
 
 ## Superseded invitation
 
-When an address correction invalidates an outstanding invitation,
-Atlas retains the original recipient in the restricted retry table.
+From migration 00017, the first change to an employee's name, address,
+status or authentication cutoff that expires an outstanding invitation
+also records the original recipient in the restricted retry table.
+A later address correction cannot replace that target or queue it twice.
 The worker checks the original issuer, address and exact enrollment
 metadata against a complete Clerk search result. The
 [default search](https://clerk.com/docs/reference/backend/invitations/get-invitation-list)

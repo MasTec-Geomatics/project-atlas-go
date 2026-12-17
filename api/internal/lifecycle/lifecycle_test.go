@@ -415,7 +415,9 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	if inactive.State != "inactive" || change(a, off, nil) != inactive || p.revoked.Load() != 1 {
 		t.Fatal("deactivation replay")
 	}
-	assert(`SELECT (SELECT count(*) FROM atlas_auth.external_effects WHERE user_id=$1 AND state='pending')=2
+	assert(`SELECT (SELECT count(*) FROM atlas_auth.external_effects WHERE user_id=$1 AND kind='provider_revocation' AND state='pending')=1
+        AND (SELECT state='not_applicable' FROM atlas_auth.database_suspensions WHERE user_id=$1)
+        AND NOT EXISTS(SELECT FROM atlas_auth.database_operations WHERE user_id=$1)
         AND NOT EXISTS(SELECT FROM atlas_auth.user_roles WHERE user_id=$1)
         AND (SELECT state='expired' FROM atlas_auth.enrollments WHERE id=$2::text::uuid)`, id, spare.EnrollmentID)
 	_, err = db.Exec(ctx, "UPDATE atlas_auth.external_effects SET state='confirmed' WHERE kind='database_suspension'")
@@ -444,10 +446,18 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 		t.Fatal("successful revocation replay")
 	}
 	assert(`SELECT count(*) FILTER (WHERE kind='provider_revocation' AND state='confirmed')=1
-		AND count(*) FILTER (WHERE kind='database_suspension' AND state='pending')=1
+		AND count(*) FILTER (WHERE kind='database_suspension' AND state='not_applicable')=1
 		FROM atlas_auth.external_effects WHERE operation_id=$1::text::uuid`, confirmed.OperationID)
 	assert(`SELECT count(*)=1 FROM audit.iam_events WHERE correlation_id=$1::text::uuid
 		AND action='provider_revocation' AND outcome='success'`, confirmed.OperationID)
+	assert(`SELECT count(*)=1 FROM audit.iam_events WHERE correlation_id=$1::text::uuid
+    AND action='database_disable' AND outcome='not_applicable' AND reason_code='no_managed_account'`, confirmed.OperationID)
+	if _, err := owner.Exec(ctx, "UPDATE atlas_auth.provider_revocations SET state='not_applicable' WHERE user_id=$1", id); err == nil {
+		t.Fatal("provider effect accepted database-only outcome")
+	}
+	if _, err := owner.Exec(ctx, "UPDATE atlas_auth.database_suspensions SET state='confirmed' WHERE user_id=$1", id); err == nil {
+		t.Fatal("terminal effect was overwritten")
+	}
 	denyOld()
 	assert("SELECT NOT EXISTS(SELECT FROM audit.iam_events WHERE to_jsonb(iam_events)::text LIKE '%canary%')")
 	assert(`SELECT NOT EXISTS(
@@ -580,6 +590,35 @@ INSERT INTO atlas_auth.policy_activation DEFAULT VALUES;`)
 	}
 	assert("SELECT state='pending' FROM atlas_auth.provider_revocations WHERE operation_id=(SELECT deactivation_id FROM atlas_auth.users WHERE id=4)")
 	assert("SELECT count(*)=1 FROM audit.iam_events WHERE target_id='4' AND action='provider_revocation' AND outcome='failed'")
+
+	// IAM-6-R06. Capture the original recipient on the first invalidating
+	// edit, even if a later address correction sees an expired challenge.
+	recovery.revokeErr = nil
+	for _, cause := range []string{"rename", "status", "cutoff"} {
+		create.Key = "pending-" + cause
+		employee := change(a, create, nil)
+		invite.Key, invite.UserID, invite.Version = "dispatch-"+cause, employee.UserID, employee.Version
+		sent, cancelled := p.sends.Load(), len(recovery.cancelled)
+		result := duringProvider(invite, func() {
+			switch cause {
+			case "rename":
+				change(b, Change{Action: "edit_employee", Key: "rename-first", UserID: employee.UserID, Version: employee.Version, Name: "Renamed", Email: create.Email}, nil)
+			case "status":
+				exec("UPDATE atlas_auth.users SET status='active' WHERE id=$1", employee.UserID)
+			case "cutoff":
+				exec("UPDATE atlas_auth.users SET authentication_cutoff=clock_timestamp() WHERE id=$1", employee.UserID)
+			}
+			change(b, Change{Action: "edit_employee", Key: "correct-" + cause, UserID: employee.UserID, Version: version(employee.UserID), Name: "Renamed", Email: "correct@example.org"}, nil)
+		})
+		scan()
+		scan()
+		if len(recovery.cancelled) != cancelled+1 || recovery.cancelled[cancelled].ID != result.EnrollmentID || recovery.cancelled[cancelled].Email != create.Email {
+			t.Errorf("%s lost or duplicated recipient reconciliation", cause)
+		}
+		if result.State != "expired" || change(a, invite, nil) != result || p.sends.Load() != sent+1 || recovery.sends.Load() != 0 {
+			t.Fatal("superseded invitation reopened or resent")
+		}
+	}
 
 	// Retire the admitted binding while a writer waits on the policy lock.
 	// Another active link keeps the actor's full_admin check true.
