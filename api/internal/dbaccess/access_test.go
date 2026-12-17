@@ -127,7 +127,7 @@ func TestDatabaseAccess(t *testing.T) {
 		}
 	}
 	process("39db0332-2ff3-4194-8baa-97145bd2dca8")
-	check("SELECT EXISTS(SELECT FROM audit.iam_events WHERE outcome='denied')")
+	check("SELECT EXISTS(SELECT FROM audit.iam_events WHERE outcome='denied' AND reason_code='unknown_operation' AND correlation_id='39db0332-2ff3-4194-8baa-97145bd2dca8')")
 	if calls != 0 {
 		t.Fatal("forged intent executed")
 	}

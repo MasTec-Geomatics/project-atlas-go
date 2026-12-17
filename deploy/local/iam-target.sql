@@ -275,6 +275,9 @@ DECLARE
     backend integer;
     empty_passes integer := 0;
 BEGIN
+    -- Session signals cannot be rolled back. Recheck the current receipt
+    -- after acquiring the account lock, never a transaction-old snapshot.
+    IF current_setting('transaction_isolation')<>'read committed' THEN RETURN false; END IF;
     PERFORM pg_advisory_xact_lock(person);
     SELECT a.role_id INTO target FROM atlas_iam.accounts a
         JOIN atlas_iam.receipts x USING(employee,generation)

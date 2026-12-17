@@ -311,6 +311,18 @@ func TestDatabaseTarget(t *testing.T) {
 		t.Fatal(state)
 	}
 	refused(login)
+	// Never use a historical authorization snapshot to signal live sessions.
+	for _, isolation := range []pgx.TxIsoLevel{pgx.RepeatableRead, pgx.Serializable} {
+		old, err := executor.BeginTx(ctx, pgx.TxOptions{IsoLevel: isolation})
+		check(t, err)
+		drained, err := dbtargetdb.New(old).Drain(ctx, dbtargetdb.DrainParams{Employee: 4, Operation: reset.OperationID})
+		check(t, old.Rollback(ctx))
+		check(t, err)
+		if drained {
+			t.Fatalf("signaled with %s snapshot", isolation)
+		}
+		check(t, qgis.Ping(ctx))
+	}
 	check(t, qgis.Ping(ctx))
 	credential = request(4, 5, "setup", maintainer)
 	credential.Verifier = setup.Verifier
