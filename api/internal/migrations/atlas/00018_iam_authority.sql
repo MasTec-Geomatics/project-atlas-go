@@ -144,6 +144,18 @@ END $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION atlas_auth.authorized_operation(uuid) FROM PUBLIC;
 
+-- Pass the exact pending effect through the nested trigger, including in
+-- subtransactions. The function SET clause restores the caller's value.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION atlas_auth.enqueue_suspension() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET atlas.offboarding_effect='' AS $$
+BEGIN
+    PERFORM set_config('atlas.offboarding_effect',NEW.operation_id::text,true);
+    PERFORM atlas_auth.suspend_database(NEW.user_id,NEW.operation_id);
+    RETURN NEW;
+END $$;
+-- +goose StatementEnd
+
 -- +goose StatementBegin
 CREATE FUNCTION atlas_auth.seal_operation() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -161,7 +173,7 @@ BEGIN
         IF pg_trigger_depth()>1 THEN
             SELECT operation_id INTO parent FROM atlas_auth.external_effects
                 WHERE user_id=NEW.user_id AND kind='database_suspension' AND state='pending'
-                  AND xmin=pg_current_xact_id()::xid LIMIT 1;
+                  AND operation_id=nullif(current_setting('atlas.offboarding_effect',true),'')::uuid;
             IF NOT FOUND THEN RETURN NEW; END IF;
             origin:='offboarding';
         ELSE

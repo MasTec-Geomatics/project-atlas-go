@@ -393,6 +393,22 @@ func TestIAMRecovery(t *testing.T) {
 	_, err = Redeem(ctx, worker, employee, Redemption{Action: "setup", Version: renewed.Version, OperationID: renewed.OperationID, Key: "after-recovery"}, verifier, run)
 	must(err)
 	check(ref, "SELECT enabled AND member_of='reference_reader' FROM atlas_iam.accounts WHERE employee=3")
+	// A nested owner transaction assigns a subtransaction ID to the effect.
+	// The suspension must still bind to the exact deactivation.
+	tx, err := owner.Begin(ctx)
+	must(err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	_, err = tx.Exec(ctx, "SAVEPOINT maintenance; UPDATE atlas_auth.users SET status='inactive' WHERE id=3")
+	must(err)
+	var bound bool
+	must(tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM atlas_auth.database_operations d
+	    JOIN atlas_auth.database_authorizations a USING(operation_id)
+	    JOIN atlas_auth.users u ON u.id=d.user_id WHERE d.user_id=3 AND d.current_intent
+	    AND a.source='offboarding' AND a.cause=u.deactivation_id)`).Scan(&bound))
+	if !bound {
+		t.Fatal("owner savepoint lost suspension authorization")
+	}
+	must(tx.Rollback(ctx))
 	process(request("disable", ""))
 	blocked := request("reenable", reader)
 	exec(owner, `DELETE FROM atlas_auth.database_authorizations WHERE operation_id=(
