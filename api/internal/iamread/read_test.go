@@ -97,12 +97,19 @@ func TestIAMReads(t *testing.T) {
 	}
 
 	// IAM-5-S03. Confirmed effects no longer appear as pending.
-	exec(`INSERT INTO atlas_auth.external_effects(operation_id,user_id,kind,state) VALUES
-      (gen_random_uuid(),2,'database_suspension','pending'),(gen_random_uuid(),2,'provider_revocation','confirmed');`)
+	exec(`INSERT INTO atlas_auth.database_operations(user_id,generation,action,desired,desired_group,urgent)
+        VALUES(2,1,'disable','disabled','',true);
+      UPDATE atlas_auth.users SET status='inactive' WHERE id=2;
+      UPDATE atlas_auth.provider_revocations SET state='confirmed' WHERE user_id=2;`)
 	employees, err := Employees(ctx, db, 1)
 	if err != nil || len(employees) != 2 || employees[0].ID != 2 || employees[0].Version < 1 ||
-		!slices.Equal(employees[0].PendingEffects, []string{"database_suspension"}) || employees[1].PendingEffects == nil {
+		!slices.Equal(employees[0].PendingEffects, []string{"database_suspension"}) || employees[1].PendingEffects == nil || employees[0].DatabaseSuspension != "pending" || employees[1].DatabaseSuspension != "none" {
 		t.Fatalf("employee page: %+v %v", employees, err)
+	}
+	exec(`UPDATE atlas_auth.database_suspensions SET state='confirmed' WHERE user_id=2`)
+	employees, err = Employees(ctx, db, 1)
+	if err != nil || len(employees) != 2 || employees[0].DatabaseSuspension != "confirmed" || len(employees[0].PendingEffects) > 0 {
+		t.Fatalf("completed suspension: %+v %v", employees, err)
 	}
 	exec(`INSERT INTO atlas_auth.enrollments(user_id,action,issuer,subject,requested_by,independent,expires_at,state)
       VALUES (3,'invite','canary','canary',1,false,clock_timestamp()+interval '1 hour','ambiguous'),

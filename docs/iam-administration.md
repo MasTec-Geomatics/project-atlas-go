@@ -2,7 +2,7 @@
 
 Phase 5 implements the application administration boundary of
 [ADR 0028](adr/0028-centralized-identity-and-access-management.md).
-Apply Atlas migrations through 00014 before starting the Phase 6 API. Preserve
+Apply Atlas migrations through 00017 before starting the Phase 6 API. Preserve
 the [pre-provisioning snapshot and activation order](iam-transition.md).
 Drain readers and writers, including the old API, before applying 00010
 to the isolated candidate. It gives each assignment a unique ID and
@@ -99,8 +99,8 @@ recovery require a second independent administrator to confirm. Use
 with the independent administrator. Retired pairs cannot be reassigned.
 
 `deactivate` removes assignments, invalidates challenges, advances the
-session cutoff and records pending database suspension and provider
-revocation in the local transaction. Local denial holds while effects
+session cutoff and records database suspension and provider revocation
+in the local transaction. Local denial holds while effects
 remain pending. `reactivate` requires fresh authentication and separate
 access decisions. While a provider revocation is running, reactivation
 returns 409. Retry after revocation finishes and check the current version.
@@ -109,6 +109,14 @@ deactivation ID under the employee lock. Contact edits advance the edit
 version but preserve that ID. Reactivation clears it. A later deactivation
 creates a new ID, so an earlier attempt cannot revoke newer sessions.
 Never infer database suspension from local denial.
+
+The employee list shows unresolved work in `pending_effects`. Its
+`database_suspension` field shows `pending` if any suspension still needs
+verification, including after reactivation. Otherwise it reports the current
+deactivation outcome. The worker records `confirmed` after verification.
+An employee with no Atlas database account history at deactivation receives
+`not_applicable` immediately. With no current effect the field is `none`.
+Provider revocation proceeds independently.
 See [database execution](iam-database.md) and [provider reconciliation](iam-provider.md) for worker responsibilities. Replaying a deactivation does not revoke
 later sessions. Inspect outstanding
 effects and verify provider-side revocation separately before reactivation.

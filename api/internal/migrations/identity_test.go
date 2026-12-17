@@ -115,6 +115,38 @@ func TestIdentityMigration(t *testing.T) {
 	defer func() { _ = conn.Close(context.Background()) }()
 	checkIdentityConstraints(t, ctx, conn)
 	checkDirectAudit(t, ctx, conn)
+	if err := conn.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 14); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.ExecContext(ctx, `
+        INSERT INTO atlas_auth.users(name,email,status)
+          SELECT 'u'||i, 'private@example.test', 'active' FROM generate_series(1,4) i;
+        INSERT INTO atlas_auth.database_operations(user_id,generation,action,desired,desired_group,urgent,current_intent)
+          VALUES(2,1,'disable','disabled','',true,true),(3,1,'disable','disabled','',true,false);
+        UPDATE atlas_auth.users SET status='inactive';
+        UPDATE atlas_auth.database_suspensions SET state='confirmed' WHERE user_id=4;
+    `); err != nil {
+		t.Fatal(err)
+	}
+	if err := Up(ctx, Atlas, dsn); err != nil {
+		t.Fatal(err)
+	}
+	var migrated bool
+	err = sqlDB.QueryRowContext(ctx, `
+        SELECT count(*) FILTER (WHERE user_id IN (1,4) AND kind='database_suspension' AND state='not_applicable')=2
+        AND count(*) FILTER (WHERE user_id IN (2,3) AND kind='database_suspension' AND state='pending')=2
+        AND count(*) FILTER (WHERE kind='provider_revocation' AND state='pending')=4
+        FROM atlas_auth.external_effects
+    `).Scan(&migrated)
+	if err != nil || !migrated {
+		t.Fatalf("suspension upgrade lost evidence: %v", err)
+	}
 }
 
 func checkIdentityConstraints(t *testing.T, ctx context.Context, conn *pgx.Conn) {

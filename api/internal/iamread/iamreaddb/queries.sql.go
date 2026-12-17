@@ -78,7 +78,7 @@ SELECT e.id, e.occurred_at, coalesce(e.actor_id, 0)::bigint AS actor_id, e.actor
            'user_roles.insert', 'user_roles.update', 'user_roles.delete',
            'role_permissions.insert', 'role_permissions.update', 'role_permissions.delete'
        ) THEN e.action ELSE 'unknown' END::text AS action,
-       CASE WHEN e.outcome IN ('success', 'unchanged', 'denied', 'failed', 'pending', 'ambiguous', 'unsupported', 'uncertain')
+       CASE WHEN e.outcome IN ('success', 'unchanged', 'denied', 'failed', 'pending', 'ambiguous', 'unsupported', 'uncertain', 'not_applicable')
             THEN e.outcome ELSE 'unknown' END::text AS outcome,
        CASE WHEN e.target_type IN (
            'employee', 'role', 'permission', 'users', 'external_identities', 'bootstrap', 'reference_roles',
@@ -91,7 +91,7 @@ SELECT e.id, e.occurred_at, coalesce(e.actor_id, 0)::bigint AS actor_id, e.actor
        CASE WHEN e.reason_code IN (
            'approved', 'already_applied', 'invalid_request', 'database_error', 'database_change', 'conflict',
            'invalid_session', 'not_linked', 'inactive', 'missing_permission', 'session_cutoff', 'unavailable',
-           'containment','accepted','rejected','unknown_operation','authority_lost','observed','unverified',
+           'containment','no_managed_account','accepted','rejected','unknown_operation','generation_reconciled','authority_lost','inspect_revoked','verify_reenable','verify_suspension','review_binding','generation_exhausted','inspect_grant','observed','unverified',
            'policy_denied', 'provider_result', 'provider_error'
        ) THEN e.reason_code ELSE '' END::text AS reason_code,
        e.correlation_id::text AS correlation_id
@@ -148,6 +148,10 @@ func (q *Queries) Audit(ctx context.Context, beforeID int64) ([]AuditRow, error)
 
 const employees = `-- name: Employees :many
 SELECT u.id, u.version, u.name, u.email, u.status,
+       coalesce((SELECT e.state FROM atlas_auth.external_effects e
+                 WHERE e.user_id=u.id AND e.kind='database_suspension'
+                    AND (e.state='pending' OR e.operation_id=u.deactivation_id)
+                 ORDER BY (e.state='pending') DESC LIMIT 1), 'none')::text AS database_suspension,
        ARRAY(SELECT DISTINCT e.kind FROM atlas_auth.external_effects e
              WHERE e.user_id = u.id AND e.state = 'pending' ORDER BY e.kind)::text[] AS pending_effects
 FROM atlas_auth.users u WHERE u.id > $1::bigint
@@ -155,12 +159,13 @@ ORDER BY u.id LIMIT 100
 `
 
 type EmployeesRow struct {
-	ID             int64    `json:"id"`
-	Version        int64    `json:"version"`
-	Name           string   `json:"name"`
-	Email          string   `json:"email"`
-	Status         string   `json:"status"`
-	PendingEffects []string `json:"pending_effects"`
+	ID                 int64    `json:"id"`
+	Version            int64    `json:"version"`
+	Name               string   `json:"name"`
+	Email              string   `json:"email"`
+	Status             string   `json:"status"`
+	DatabaseSuspension string   `json:"database_suspension"`
+	PendingEffects     []string `json:"pending_effects"`
 }
 
 func (q *Queries) Employees(ctx context.Context, afterID int64) ([]EmployeesRow, error) {
@@ -178,6 +183,7 @@ func (q *Queries) Employees(ctx context.Context, afterID int64) ([]EmployeesRow,
 			&i.Name,
 			&i.Email,
 			&i.Status,
+			&i.DatabaseSuspension,
 			&i.PendingEffects,
 		); err != nil {
 			return nil, err

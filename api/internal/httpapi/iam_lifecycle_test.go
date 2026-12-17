@@ -359,7 +359,7 @@ func TestIAMAdministration(t *testing.T) {
 	check(identity.ErrUnauthenticated)
 	list, err := client.IAMListEmployeesWithResponse(ctx, nil)
 	if err != nil || list.JSON200 == nil || !slices.ContainsFunc(*list.JSON200, func(e IAMEmployee) bool {
-		return e.Id == id && slices.Contains(e.PendingEffects, "database_suspension") && slices.Contains(e.PendingEffects, "provider_revocation")
+		return e.Id == id && e.DatabaseSuspension == "not_applicable" && slices.Equal(e.PendingEffects, []string{"provider_revocation"})
 	}) {
 		t.Fatalf("pending effects: %+v %v", list, err)
 	}
