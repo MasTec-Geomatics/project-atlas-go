@@ -28,8 +28,22 @@ fi
 jq -e -f /dev/stdin "$root/contracts/openapi.json" >/dev/null <<'JQ'
 . as $root
 
-| ["get", "put", "post", "delete", "options", "head", "patch", "trace"] as $methods
-| [.paths | to_entries[] | .key as $path | .value | to_entries[]
+# Resolve a local "#/..." reference, following chains. Anything else yields null.
+| def deref($n):
+    if $n > 8 then null
+    elif type == "object" and has("$ref") then
+        (.["$ref"]) as $r
+        | if ($r | type) == "string" and ($r | startswith("#/")) then
+            ($r | ltrimstr("#/") | split("/") | map(gsub("~1"; "/") | gsub("~0"; "~"))) as $p
+            | ($root | getpath($p)) | deref($n + 1)
+          else null end
+    else . end;
+def deref: deref(0);
+
+["get", "put", "post", "delete", "options", "head", "patch", "trace"] as $methods
+| [.paths | to_entries[] | .key as $path | .value
+    | if has("$ref") and length != 1 then error("mixed path reference at \($path)") else deref end
+    | if type != "object" then error("unresolved path at \($path)") else to_entries[] end
     | select(.key | IN($methods[]))
     | {id: "\(.key | ascii_upcase) \($path)", op: .value}] as $ops
 
@@ -69,17 +83,6 @@ def bearer($s):
 
 def is_public: .id | IN($public[]);
 
-# Resolve a local "#/..." reference, following chains. Anything else yields null.
-def deref($n):
-    if $n > 8 then null
-    elif type == "object" and has("$ref") then
-        (.["$ref"]) as $r
-        | if ($r | type) == "string" and ($r | startswith("#/")) then
-            ($r | ltrimstr("#/") | split("/") | map(gsub("~1"; "/") | gsub("~0"; "~"))) as $p
-            | ($root | getpath($p)) | deref($n + 1)
-          else null end
-    else . end;
-def deref: deref(0);
 
 [
     (if (.openapi | type) == "string" and (.openapi | test("^3\\.1\\.[0-9]+$")) then empty
