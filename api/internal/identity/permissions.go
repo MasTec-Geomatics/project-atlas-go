@@ -87,7 +87,7 @@ func (a Authorizer) checkAccess(ctx context.Context, subject Subject, permission
 	if !admission && access.ID != subject.EmployeeID {
 		return a.deny(ctx, 0, permission, "not_linked", ErrForbidden)
 	}
-	if admission && !time.Now().Before(subject.ExpiresAt) {
+	if !time.Now().Before(subject.ExpiresAt) {
 		return a.deny(ctx, access.ID, permission, "invalid_session", ErrUnauthenticated)
 	}
 	if !SessionCurrent(subject.AuthenticatedAt, access.AuthenticationCutoff) {

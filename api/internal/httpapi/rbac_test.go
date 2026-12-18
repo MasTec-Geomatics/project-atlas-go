@@ -292,8 +292,9 @@ func TestStreamFirstEvent(t *testing.T) {
 // Model time advancing past the admission credential without sleeping.
 func checkAdmittedStream(t *testing.T, atlas *pgxpool.Pool, actor identity.Subject, permission identity.Permission) {
 	t.Helper()
-	actor.ExpiresAt = time.Now().Add(-time.Second)
-	auth := identity.NewAuthorizer(testVerifier{subject: actor}, atlas)
+	expired := actor
+	expired.ExpiresAt = time.Now().Add(-time.Second)
+	auth := identity.NewAuthorizer(testVerifier{subject: expired}, atlas)
 	req := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(t.Context())
 	req.Header.Set("Authorization", "Bearer fixture-only")
 	if _, err := auth.Check(t.Context(), "Bearer fixture-only", permission); err != identity.ErrUnauthenticated {
@@ -306,9 +307,14 @@ func checkAdmittedStream(t *testing.T, atlas *pgxpool.Pool, actor identity.Subje
 	}
 	s := server{catalog: CatalogAccess{Authorizer: auth}}
 	w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
-	send := s.streamSender(w, req, actor, permission, time.Minute)
+	send := s.streamSender(w, req, expired, permission, time.Minute)
+	if send("expired-canary") || w.Code != http.StatusUnauthorized || strings.Contains(w.Body.String(), "canary") {
+		t.Errorf("expired %s stream returned %d %s", permission, w.Code, w.Body)
+	}
+	w = &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	send = s.streamSender(w, req, actor, permission, time.Minute)
 	if !send("progress") || !send("more") {
-		t.Fatalf("admitted %s stopped at credential expiry: %s", permission, w.Body)
+		t.Fatalf("valid %s stream stopped: %s", permission, w.Body)
 	}
 	if _, err := atlas.Exec(t.Context(), "DELETE FROM atlas_auth.role_permissions WHERE role_id=(SELECT id FROM atlas_auth.roles WHERE name='Single permission')"); err != nil {
 		t.Fatal(err)

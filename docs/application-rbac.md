@@ -34,7 +34,7 @@ The administrative set retains `manage_registry`, `manage_employees`, `manage_id
 
 Health and static state codes remain public. Missing or invalid credentials and sessions invalidated by a cutoff return 401. Unlinked subjects, inactive users with otherwise valid sessions and missing grants receive 403. Unavailable verification or policy lookup returns 503.
 
-Reference writes require a current permission check before submission. Open diagnostic streams recheck the verified link, user, cutoff and permission before each protected event. An event is withheld if access is lost. The original bearer token's expiry alone does not end a stream already admitted. Committed ETL jobs continue under service authority with the original actor.
+Reference writes require a current permission check before submission. Diagnostic streams check the bearer token’s expiry, identity link, user status, session cutoff and permission before each event. When the token expires or access is revoked, the stream withholds the event and closes. Reconnect with a valid token to receive further updates. Committed ETL jobs continue under service authority with the original actor.
 
 Database triggers record changes to the access tables. Successful administration requests also record the acting user. Permission checks record admission denials. Directory reads and rolled-back edits do not create change records.
 
