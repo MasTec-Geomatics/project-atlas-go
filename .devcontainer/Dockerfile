@@ -66,7 +66,7 @@ RUN mise use --global node@26.15.0 just@1.59.0 \
     && mise reshim
 
 # Authenticate the bootstrap before it verifies the signed CLI release.
-RUN curl -fsSL https://cli.coderabbit.ai/install.sh -o /tmp/cr-install \
+RUN curl -fsSL https://cli.coderabbit.ai/releases/0.9.9/install.sh -o /tmp/cr-install \
     && echo "84e1658cdcf5ec517a4f1ce4d752dea6a01981f33c6f015df8fda4ea641f1046  /tmp/cr-install" | sha256sum -c - \
     && CODERABBIT_VERSION=0.9.9 sh /tmp/cr-install </dev/null \
     && rm /tmp/cr-install \
