@@ -226,7 +226,9 @@ function LoadStatus({ load, label, name, askToCancel }: LoadStatusProps) {
     return (
       <Stack gap={4} align="start">
         <Text size="sm" c="var(--color-med-dk-gray)">
-          {load !== "waiting" && load.error ? `Retry queued · ${load.error}` : "waiting"}
+          {load !== "waiting" && load.error
+            ? `Retry queued · Run #${load.id} · ${load.error}`
+            : "waiting"}
         </Text>
         {load !== "waiting" && (
           <CancelButton runIds={[load.id]} name={name} askToCancel={askToCancel} />
@@ -257,6 +259,8 @@ function LoadStatus({ load, label, name, askToCancel }: LoadStatusProps) {
   }
 
   if (load.status === "succeeded") {
+    if (load.rows_loaded === 0)
+      return <Text size="sm">No matching records · prior data unchanged</Text>;
     return (
       <Stack gap={0}>
         <Text size="sm" c="var(--color-dk-green)">
@@ -274,7 +278,7 @@ function LoadStatus({ load, label, name, askToCancel }: LoadStatusProps) {
       <Text size="sm" c="var(--color-rust)">
         failed
       </Text>
-      {load.error !== null && <Text size="xs">{load.error}</Text>}
+      {load.error !== null && <Text size="xs">{`Run #${load.id} · ${load.error}`}</Text>}
     </Stack>
   );
 }
@@ -304,9 +308,13 @@ function AllStatesStatus({ boxes, label, name, askToCancel }: AllStatesStatusPro
   const done = loads.filter((load) => !isActive(load));
   const failed = done.filter((load) => load.status === "failed");
   const canceled = done.filter((load) => load.status === "canceled").length;
+  const empty = done.filter((load) => load.status === "succeeded" && load.rows_loaded === 0);
+  const noMatches = empty.length > 0 && (
+    <Text size="xs">{`${empty.map((load) => load.state).join(", ")} · No matching records · prior data unchanged`}</Text>
+  );
   const failures = failed.map((load) => (
     <Text key={load.id} size="xs" c="var(--color-rust)">
-      {`${load.state}: ${load.error ?? "no error recorded"}`}
+      {`${load.state}: Run #${load.id} · ${load.error ?? "no error recorded"}`}
     </Text>
   ));
 
@@ -333,7 +341,10 @@ function AllStatesStatus({ boxes, label, name, askToCancel }: AllStatesStatusPro
         {loads
           .filter((load) => load.status === "queued" && load.error)
           .map((load) => (
-            <Text key={load.id} size="xs">{`${load.state} · Retry queued · ${load.error}`}</Text>
+            <Text
+              key={load.id}
+              size="xs"
+            >{`${load.state} · Retry queued · Run #${load.id} · ${load.error}`}</Text>
           ))}
         {running.map((load) => (
           <RunningProgress key={load.id} load={load} label={label} includeState />
@@ -343,6 +354,7 @@ function AllStatesStatus({ boxes, label, name, askToCancel }: AllStatesStatusPro
           .map((load) => (
             <Text key={load.id} size="xs">{`${load.state} · Reconciling`}</Text>
           ))}
+        {noMatches}
         {failures}
         {active.length > 0 && (
           <Group>
@@ -360,6 +372,7 @@ function AllStatesStatus({ boxes, label, name, askToCancel }: AllStatesStatusPro
           succeeded
         </Text>
         <Text size="xs">{`${done.length} states`}</Text>
+        {noMatches}
       </Stack>
     );
   }
@@ -372,6 +385,7 @@ function AllStatesStatus({ boxes, label, name, askToCancel }: AllStatesStatusPro
           ? `${succeeded} succeeded, ${failed.length} failed`
           : `${succeeded} succeeded, ${failed.length} failed, ${canceled} canceled`}
       </Text>
+      {noMatches}
       {failures}
     </Stack>
   );

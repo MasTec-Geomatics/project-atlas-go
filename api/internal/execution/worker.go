@@ -7,8 +7,10 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/acquisition"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/spatial"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -119,10 +121,10 @@ func (w *loadWorker) handle(ctx context.Context, job *river.Job[LoadJob]) error 
 		FederalOnly: run.FederalOnly, Configuration: run.ConfigurationSnapshot, Attempt: run.OwnerAttempt,
 	})
 	if err != nil || publish == nil {
-		return w.recordFailure(ctx, job, owner, FailureCategory(err, "pipeline_preparation_failed"))
+		return w.recordFailure(ctx, job, owner, err, "pipeline_preparation_failed")
 	}
 	if err := w.publish(ctx, job, owner, publish); err != nil {
-		return w.recordFailure(ctx, job, owner, FailureCategory(err, "publication_failed"))
+		return w.recordFailure(ctx, job, owner, err, "publication_failed")
 	}
 	return nil
 }
@@ -221,7 +223,24 @@ func (w *loadWorker) publish(ctx context.Context, job *river.Job[LoadJob], owner
 	return tx.Commit(ctx)
 }
 
-func (w *loadWorker) recordFailure(ctx context.Context, job *river.Job[LoadJob], owner executiondb.LockOwnedExecutionParams, category string) error {
+// Request retries and provider cooldowns are handled by acquisition. Do not
+// restart a whole state on a deterministic error or an exhausted rate limit.
+func stopAcquisitionRetry(cause error) bool {
+	var f *acquisition.Failure
+	if errors.As(cause, &f) {
+		return !f.Retryable || f.Kind == acquisition.RateLimited
+	}
+	return errors.Is(cause, spatial.ErrTransformSize) || errors.Is(cause, spatial.ErrArchiveSize) ||
+		errors.Is(cause, spatial.ErrDatasetSelection) || errors.Is(cause, spatial.ErrFeatureSize)
+}
+
+func (w *loadWorker) recordFailure(ctx context.Context, job *river.Job[LoadJob], owner executiondb.LockOwnedExecutionParams, cause error, fallback string) error {
+	category := FailureCategory(cause, fallback)
+	terminal := stopAcquisitionRetry(cause) && ctx.Err() == nil
+	var f *acquisition.Failure
+	if errors.As(cause, &f) && w.logger != nil {
+		w.logger.WarnContext(ctx, "reference_acquisition_failed", "run_id", owner.ExecutionID, "attempt", job.Attempt, "category", category, "http_status", f.Status, "provider_code", f.ProviderCode, "retry_after_ms", f.RetryAfter.Milliseconds(), "request_retryable", f.Retryable)
+	}
 	recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	tx, err := w.pool.Begin(recovery)
@@ -250,7 +269,7 @@ func (w *loadWorker) recordFailure(ctx context.Context, job *river.Job[LoadJob],
 	case errors.Is(ctx.Err(), context.Canceled):
 		category = "worker_interrupted"
 		err = q.QueueForRetry(recovery, owner.ExecutionID)
-	case job.Attempt >= job.MaxAttempts:
+	case terminal || job.Attempt >= job.MaxAttempts:
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			category = "deadline_expiration"
 		}
@@ -264,7 +283,7 @@ func (w *loadWorker) recordFailure(ctx context.Context, job *river.Job[LoadJob],
 	if err != nil || tx.Commit(recovery) != nil {
 		return errors.New("failure_recording_unavailable")
 	}
-	if canceled {
+	if canceled || terminal {
 		return river.JobCancel(errors.New(category))
 	}
 	return errors.New(category)

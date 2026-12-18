@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -276,5 +277,14 @@ func TestUnknownLengthArchiveLimit(t *testing.T) {
 	}
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
 		t.Fatalf("oversized transfer left files: %v %v", files, err)
+	}
+}
+
+func TestNetworkUnreachable(t *testing.T) {
+	for _, cause := range []error{syscall.ENETUNREACH, syscall.EHOSTUNREACH} {
+		f := classify(t.Context(), &net.OpError{Op: "dial", Net: "tcp", Err: cause})
+		if f.Kind != NetworkUnreachable || f.Retryable {
+			t.Fatalf("unexpected network failure %+v", f)
+		}
 	}
 }

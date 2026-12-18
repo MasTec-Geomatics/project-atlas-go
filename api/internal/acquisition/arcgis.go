@@ -18,6 +18,7 @@ import (
 )
 
 type ArcGISPolicy struct {
+	BoundingBox  *[4]float64
 	PageSize     int
 	MaxFeatures  int
 	MaxPageBytes int64
@@ -29,8 +30,9 @@ type ArcGISResult struct {
 }
 
 type arcGISIDs struct {
-	ObjectIDField string  `json:"objectIdFieldName"`
-	IDs           []int64 `json:"objectIds"`
+	ExceededTransferLimit bool    `json:"exceededTransferLimit"`
+	ObjectIDField         string  `json:"objectIdFieldName"`
+	IDs                   []int64 `json:"objectIds"`
 }
 
 type arcGISSchema struct {
@@ -68,6 +70,16 @@ func (h *HTTP) AcquireArcGIS(ctx context.Context, rawURL string, policy ArcGISPo
 	if base.Get("where") == "" {
 		base.Set("where", "1=1")
 	}
+	if policy.BoundingBox != nil {
+		envelope, err := wfsBounds(*policy.BoundingBox, true)
+		if err != nil {
+			return ArcGISResult{}, err
+		}
+		base.Set("geometry", envelope)
+		base.Set("geometryType", "esriGeometryEnvelope")
+		base.Set("inSR", "4326")
+		base.Set("spatialRel", "esriSpatialRelIntersects")
+	}
 	indexQuery := cloneQuery(base)
 	indexQuery.Del("outFields")
 	indexQuery.Set("returnCountOnly", "true")
@@ -77,8 +89,8 @@ func (h *HTTP) AcquireArcGIS(ctx context.Context, rawURL string, policy ArcGISPo
 	if err := h.arcGISRequest(ctx, endpoint, indexQuery, policy.MaxPageBytes, &count); err != nil {
 		return ArcGISResult{}, err
 	}
-	if count.Count == nil || *count.Count < 1 || *count.Count > policy.MaxFeatures {
-		return ArcGISResult{}, &Failure{Kind: Incomplete}
+	if count.Count == nil || *count.Count < 0 || *count.Count > policy.MaxFeatures {
+		return ArcGISResult{}, &Failure{Kind: Incomplete, Detail: "arcgis_count_invalid"}
 	}
 
 	indexQuery.Del("returnCountOnly")
@@ -87,12 +99,16 @@ func (h *HTTP) AcquireArcGIS(ctx context.Context, rawURL string, policy ArcGISPo
 	if err := h.arcGISRequest(ctx, endpoint, indexQuery, policy.MaxPageBytes, &index); err != nil {
 		return ArcGISResult{}, err
 	}
-	if len(index.IDs) != *count.Count || index.ObjectIDField == "" {
-		return ArcGISResult{}, &Failure{Kind: Incomplete}
+	if index.IDs == nil || index.ExceededTransferLimit || len(index.IDs) != *count.Count || index.ObjectIDField == "" {
+		return ArcGISResult{}, &Failure{Kind: Incomplete, Detail: "arcgis_index_mismatch"}
+	}
+	if *count.Count == 0 {
+		// A matching empty ID list confirms no coverage. No artifact is needed.
+		return ArcGISResult{}, nil
 	}
 	slices.Sort(index.IDs)
 	if len(slices.Compact(index.IDs)) != len(index.IDs) {
-		return ArcGISResult{}, &Failure{Kind: Incomplete}
+		return ArcGISResult{}, &Failure{Kind: Incomplete, Detail: "arcgis_index_mismatch"}
 	}
 	fields := strings.Split(base.Get("outFields"), ",")
 	if len(fields) == 1 && strings.TrimSpace(fields[0]) == "" {
@@ -178,7 +194,7 @@ func verifyArcGISPage(page arcGISPage, idField string, batch []int64) error {
 		return &Failure{Kind: InvalidResponse}
 	}
 	if page.ExceededTransferLimit || len(page.Features) != len(batch) {
-		return &Failure{Kind: Incomplete}
+		return &Failure{Kind: Incomplete, Detail: "arcgis_batch_mismatch"}
 	}
 	if page.GeometryType == "" || len(page.Fields) == 0 || len(page.SpatialReference) == 0 {
 		return &Failure{Kind: InvalidResponse}
@@ -202,13 +218,13 @@ func verifyArcGISPage(page arcGISPage, idField string, batch []int64) error {
 		}
 		value, err := strconv.ParseInt(string(id), 10, 64)
 		if !ok || err != nil || ids[value] {
-			return &Failure{Kind: Incomplete}
+			return &Failure{Kind: Incomplete, Detail: "arcgis_batch_mismatch"}
 		}
 		ids[value] = true
 	}
 	for _, id := range batch {
 		if !ids[id] {
-			return &Failure{Kind: Incomplete}
+			return &Failure{Kind: Incomplete, Detail: "arcgis_batch_mismatch"}
 		}
 	}
 	return nil
@@ -250,7 +266,7 @@ func (h *HTTP) arcGISRequestOnce(ctx context.Context, endpoint *url.URL, query u
 		return classify(ctx, err)
 	}
 	if int64(len(raw)) > maxBytes {
-		return &Failure{Kind: Incomplete}
+		return &Failure{Kind: Incomplete, Detail: "arcgis_page_limit"}
 	}
 	var provider struct {
 		Error *struct {

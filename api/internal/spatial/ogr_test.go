@@ -83,6 +83,29 @@ func TestOGRKeepsWFSIdentity(t *testing.T) {
 	}
 }
 
+func TestOGRAuthorityAxisOrder(t *testing.T) {
+	bin, err := exec.LookPath("ogr2ogr")
+	if err != nil {
+		t.Skip("ogr2ogr required")
+	}
+	input := filepath.Join(t.TempDir(), "feature.gml")
+	data := `<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs" xmlns:gml="http://www.opengis.net/gml" xmlns:ms="https://fixture.example.org">
+ <gml:featureMember><ms:sample gml:id="site.1"><ms:point><gml:Point srsName="EPSG:4326"><gml:pos>32.5 -86.64</gml:pos></gml:Point></ms:point></ms:sample></gml:featureMember></wfs:FeatureCollection>`
+	if err := os.WriteFile(input, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	if err := TransformAuthorityGML(t.Context(), bin, input, 4096, &output); err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Geometry struct{ Coordinates [2]float64 }
+	}
+	if err := json.Unmarshal(output.Bytes(), &f); err != nil || f.Geometry.Coordinates != [2]float64{-86.64, 32.5} {
+		t.Fatalf("incorrect coordinates %s %v", output.Bytes(), err)
+	}
+}
+
 func TestTransformDiagnosticIsBoundedAndRedacted(t *testing.T) {
 	var diagnostic gdalDiagnostic
 	data := append([]byte("ERROR 4: provider details must not escape\n"), bytes.Repeat([]byte("x"), 8192)...)

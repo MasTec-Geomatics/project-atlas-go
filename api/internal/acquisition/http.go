@@ -45,11 +45,13 @@ const (
 	Canceled             FailureKind = "cancellation"
 	Deadline             FailureKind = "deadline_expiration"
 	ProviderBudget       FailureKind = "provider_budget_unavailable"
+	NetworkUnreachable   FailureKind = "network_unreachable"
 	NetworkFailure       FailureKind = "network_failure"
 )
 
 type Failure struct {
 	Kind         FailureKind
+	Detail       FailureKind // Optional, allowlisted reason for the operator.
 	Status       int
 	ProviderCode int
 	Retryable    bool
@@ -305,6 +307,8 @@ func classify(ctx context.Context, err error) *Failure {
 		return known
 	case errors.As(err, &dns):
 		return &Failure{Kind: DNS, Retryable: !dns.IsNotFound}
+	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
+		return &Failure{Kind: NetworkUnreachable}
 	case errors.Is(err, syscall.ECONNREFUSED):
 		return &Failure{Kind: ConnectionRefused, Retryable: true}
 	case errors.Is(err, syscall.ECONNRESET):
