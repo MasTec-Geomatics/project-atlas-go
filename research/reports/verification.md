@@ -52,3 +52,18 @@ The qualification review found older comparison routes and two missing cross-sta
 The [release tests](../tests/test_release.py) confirm that historical Texas BLE seed 8 never enters the TX package. Its historical query and clipping flag establish no statewide publication guarantee. The only TX proposal is transit. Missing permissions reject validation and disqualify the route in SQL. Migration 005 uses dated policies and matches the inventory ordering of same-day observations. It supersedes the earlier view definitions. The two Texas public-land comparisons resolve method 1313 to dataset 1311, All Public Lands, layer 166. Dataset 1313 is Native American Areas on a different method. The test checks the actual joined title. The export command retires a generated JSON package if its last proposal is withdrawn. Keep manually curated files outside the generated directory.
 
 Both evacuation alternatives remain on hold for authoritative terms. Prior MEMA permission labels were unsupported interpretations, corrected in the working catalog. The original labels are retained in signed revision `de155c9` for audit, with corrections in verification history. No publisher grant was revoked.
+
+## PR 44 evidence checks · 17 December 2026
+
+The new [bridge count](https://services1.arcgis.com/fI7ToVSY6ywRM8Si/arcgis/rest/services/MS_Railroad_Bridges/FeatureServer/0/query?where=1%3D1&returnCountOnly=true&f=json) in observation 1512 repeated the 2,185 result. Its lineage summary comes from [item metadata](https://www.arcgis.com/sharing/rest/content/items/69046820b639406f81b342fab2887b85?f=json) and [service edit metadata](https://services1.arcgis.com/fI7ToVSY6ywRM8Si/arcgis/rest/services/MS_Railroad_Bridges/FeatureServer/0?f=json) recorded separately in observations 1510 and 1511. Observation 1513 supersedes the earlier cemetery scope assumption.
+
+The [failed Verify build](https://github.com/MasTec-Geomatics/project-atlas-go/actions/runs/50156049717) used a floating CodeRabbit bootstrap that now serves the 1.0.0 installer. The [versioned 0.9.9 installer](https://cli.coderabbit.ai/releases/0.9.9/install.sh) downloaded successfully twice. Its SHA-256 was `84e1658cdcf5ec517a4f1ce4d752dea6a01981f33c6f015df8fda4ea641f1046`, matching both the original Dockerfile pin and [signed manifest](https://cli.coderabbit.ai/releases/0.9.9/SHA256SUMS). Both releases' manifests passed ECDSA and ML-DSA-65 verification against the keys from the checksum-pinned installer. The new bootstrap changes bundled version, verifier pins and timer cleanup. Retaining 0.9.9 requires only the versioned URL.
+
+Reproduce the byte check without executing the installer.
+
+```sh
+curl -fsSL https://cli.coderabbit.ai/releases/0.9.9/install.sh -o cr-install
+echo '84e1658cdcf5ec517a4f1ce4d752dea6a01981f33c6f015df8fda4ea641f1046  cr-install' | sha256sum -c -
+```
+
+The no-cache development image build reported `/tmp/cr-install: OK` and installed CLI 0.9.9. Both `just build-dev` and `just versions` passed afterward.
