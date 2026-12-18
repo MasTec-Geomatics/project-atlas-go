@@ -26,24 +26,24 @@ method,destination,compatibility,requirements,origin
 1023,utilities.water_wells,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1024,utilities.well_reports,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1025,utilities.plugging_reports,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
-1026,soils.map_units,existing,"Seed configuration only. Shorthand BBOX returned features in a bounded live check. The same hits request omitted a feature count, so full publication remains unverified.",Atlas f9ecbeff
+1026,soils.map_units,existing,GML3 hits and rows matched. Published two polygons in one small Alabama test area. State coverage unverified.,Atlas f9ecbeff
 1027,soils.geology_rock_units,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1028,soils.geology_faults,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1029,soils.geology_unit_names,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
-1030,soils.quaternary_faults,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1030,soils.quaternary_faults,unresolved,NASA mirror unreachable from IPv4-only worker. Retire this route before enabling its verified alternative.,Atlas f9ecbeff
 1031,environment.critical_habitat,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1032,environment.critical_habitat_proposed,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1033,environment.superfund_sites,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1034,environment.risk_index_tracts,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1035,environment.ecoregions,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
-1036,energy.transmission_lines_hifld,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1036,energy.transmission_lines_hifld,unresolved,NASA mirror unreachable from IPv4-only worker. Retire this route before enabling its verified alternative.,Atlas f9ecbeff
 1037,energy.transmission_lines_txdot,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1038,energy.transmission_lines_osm,existing,Seed configuration only. Verify the Texas PBF and line counts.,Atlas f9ecbeff
 1039,energy.crez_transmission_lines,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1040,energy.substations,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
-1041,energy.power_plants,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
-1042,energy.retail_service_territories,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
-1043,energy.wind_turbines,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1041,energy.power_plants,unresolved,NASA mirror unreachable from IPv4-only worker. Retire this route before enabling its verified alternative.,Atlas f9ecbeff
+1042,energy.retail_service_territories,unresolved,NASA mirror unreachable from IPv4-only worker. Retire this route before enabling its verified alternative.,Atlas f9ecbeff
+1043,energy.wind_turbines,existing,AK 144 valid published features. AL count zero and empty ID list. No AL replacement.,Atlas f9ecbeff
 1044,energy.solar_plants,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1045,energy.interstate_pipelines,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1046,energy.pipelines_coastal,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
@@ -72,7 +72,7 @@ method,destination,compatibility,requirements,origin
 1069,transportation.roads,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1070,transportation.functional_classification,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1071,transportation.railroads,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
-1072,transportation.special_use_airspace,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
+1072,transportation.special_use_airspace,existing,AL 40 valid published features after state-envelope retrieval and exact test outline clipping.,Atlas f9ecbeff
 1073,transportation.military_training_routes,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1074,transportation.class_airspace,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
 1075,transportation.airports,existing,Seed configuration only. Compare all IDs and geometry to provider output.,Atlas f9ecbeff
@@ -349,6 +349,10 @@ method,destination,compatibility,requirements,origin
 1343,energy.substations,configuration,Anonymous count 1064. Verify complete ID batches and geometry. 2015 points include taps. Validate with operator.,Atlas qualification
 1344,energy.natural_gas_pipelines,configuration,"Anonymous count 727. Verify complete ID batches and geometry. 2012 lines. No current location, excavation or crossing reliance.",Atlas qualification
 1345,utilities.water_wells,configuration,Anonymous count 181279. Verify complete ID batches and geometry. November 2024 point subset. Confirm well key and release rules.,Atlas qualification
+1346,soils.quaternary_faults,configuration,"NV screening outline. USGS ZIP, SHP/Qfaults_US_Database.shp, 18147 valid published geometries.",Atlas live pilot
+1347,energy.transmission_lines_hifld,configuration,"RI screening outline. Historical 2018 transmission lines, FID, 153 valid published geometries.",Atlas live pilot
+1348,energy.power_plants,configuration,"RI screening outline. August 2021 EIA plants, 75 valid published geometries.",Atlas live pilot
+1349,energy.retail_service_territories,configuration,"RI screening outline. Frozen August 2025 HIFLD copy, OBJECTID, 13 valid published geometries.",Atlas live pilot
 14,,unresolved,Confirm project and file selection before transfer,SurveyOS 3a53458
 15,,unresolved,Verify terms then pilot one area with version tracking,SurveyOS 3a53458
 16,,manual,Research individually via cited channel,SurveyOS 3a53458

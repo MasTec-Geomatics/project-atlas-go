@@ -42,6 +42,8 @@ The existing [ArcGIS adapter](../../api/internal/acquisition/arcgis.go) checks c
 | Package | Required allowed host | Existing adapter | Other considerations |
 | --- | --- | --- | --- |
 | [Federal](../exports/atlas-sources/federal.json) | www2.census.gov | Direct HTTP, ESRI Shapefile | State is null. Atlas resolves the FIPS template in both URL and internal layer. MS ZIP directory only sampled. |
+| Federal | earthquake.usgs.gov, www.eia.gov | Direct HTTP, ESRI Shapefile | USGS fault traces and historical EIA plants. |
+| Federal | services3.arcgis.com | ArcGIS REST, ESRIJSON | Transmission and retail territory snapshots. See [replacement checks](../../docs/federal-loader-checks.md). |
 | [TX](../exports/atlas-sources/TX.json) | services.arcgis.com | ArcGIS REST, ESRIJSON | [Texas transit](../states/tx/import.md) adds one licensed state distribution. Retain attribution and modification notices. |
 | [MS](../exports/atlas-sources/MS.json) | services1.arcgis.com | ArcGIS REST, ESRIJSON | One MEMA bridge service. No internal file layer applies to REST. |
 | MS | gis.mississippi.edu | ArcGIS REST, ESRIJSON | Six MARIS layers. Compare distinct FIDs and counts. |
@@ -59,4 +61,4 @@ The [112-row mapping](../exports/atlas-sources.csv) is historical evidence. Reim
 | Dynamic survey sessions, authenticated portals, missing WFS counts | Keep authorized session downloads manual. Prefer documented static alternatives. Require generic completeness evidence before automated publication. |
 | Restricted, unlicensed or stale releases | Request written scope and currency from the custodian. Preserve the gap when evidence is missing. No scraping or downstream sharing by default. |
 
-No new adapter is required by the 17 proposed imports. Any future capability requires separate approval and tests under [ADR 0021](../../docs/adr/0021-configuration-driven-etl-and-provider-adapters.md).
+No new adapter is required by the 21 proposed imports. Any future capability requires separate approval and tests under [ADR 0021](../../docs/adr/0021-configuration-driven-etl-and-provider-adapters.md).

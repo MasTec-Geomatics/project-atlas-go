@@ -1,6 +1,8 @@
-# Federal review · 17 December 2026
+# Federal review · 18 December 2026
 
 The [seed inventory](../../docs/source-inventory.md) identifies 24 federal definitions. Read the legacy IDs below against the catalog mapping. A named product, a particular release and a configured extraction can differ. For example, SurveyOS records 2025 TIGER products while the [Atlas migration](https://github.com/MasTec-Geomatics/Project-Atlas/blob/f9ecbeffbfdd7888c0f72036a7f2966cd1cf532b/api/migrations_reference/versions/2b65b1608073_reference_database.py) selects 2026. Preserve both vintages. [Fixture mapping history](https://github.com/MasTec-Geomatics/project-atlas-go/commit/f93dd3b012ea3696edca9fb2d81b9f90203fad810cce5a401a4d28e24045176e) establishes test lineage only.
+
+The [18 December worker pilots](../../docs/federal-loader-checks.md) supersede the earlier availability checks below. Use methods 1346–1349 in place of the NASA routes for seeds 30, 36, 41 and 42 respectively, subject to vintage and rights approval. Seeds 26, 43 and 72 retain their URLs. The original definitions remain in the mapping.
 
 ## Decisions by legacy ID
 
@@ -17,8 +19,8 @@ The [seed inventory](../../docs/source-inventory.md) identifies 24 federal defin
 
 The [SurveyOS federal assessment](https://github.com/TechSolvd/surveyos-reference/blob/3a53458f857ee934c516a137028b092b350f219c/reports/review-federal.md) distinguishes NGS station logs from daily observations, product discovery from selected TNM transfers and FEMA product IDs from effective-panel discovery. Retain these as separate decisions. [NPS](https://www.nps.gov/subjects/nationalregister/data-downloads.htm) offers unrestricted coordinate coverage only. Gaps require a custodian check.
 
-[Issue 18](https://github.com/MasTec-Geomatics/project-atlas-go/issues/18) and the [provider comparison](../../docs/provider-compatibility.md) document fixture differences including decimal conversion, XY geometry and rejection of empty results. Repeat those checks with permitted samples before approval. This review inspected documentation and FEMA metadata only. No new feature payload or bulk acquisition was validated. Other provider status, automation grants and redistribution remain open where the catalog lacks specific evidence.
+[Issue 18](https://github.com/MasTec-Geomatics/project-atlas-go/issues/18) and the [provider comparison](../../docs/provider-compatibility.md) document fixture differences including decimal conversion, XY geometry and rejection of empty results. Repeat those checks with permitted samples before approval. The original 17 December review inspected documentation and FEMA metadata only. Other provider status, automation grants and redistribution remain open where the catalog lacks specific evidence.
 
 ## Inventory boundary
 
-[80 dataset records](../exports/federal.csv) span 103 methods. The 48 inherited products, 24 configured extractions and eight additional records include distinct vintages and delivery choices. This measures catalog identities, not independent observations of the landscape. See [school district checks](../federal/README.md) for the one new federal proposal. [Energy evidence](../states/ms/energy.md) links the shared NPMS and EIA entries. [Source mapping](../exports/atlas-sources.csv) covers every historical ID including state templates and filter fields.
+[80 dataset records](../exports/federal.csv) span 107 methods. The 48 inherited products, 24 configured extractions and eight additional records include distinct vintages and delivery choices. This measures catalog identities, not independent observations of the landscape. See [school district checks](../federal/README.md) for the fifth federal proposal. [Energy evidence](../states/ms/energy.md) links the shared NPMS and EIA entries. [Source mapping](../exports/atlas-sources.csv) covers every historical ID including state templates and filter fields.
