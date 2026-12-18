@@ -63,7 +63,7 @@ func expectSQLState(t *testing.T, err error, state string) {
 	}
 }
 
-// IAM-4-U02/U03. Privileged direct writes must be attributed to the login
+// Privileged direct writes must be attributed to the login
 // even when that login cannot inspect or change the audit sink.
 func checkGraphAudit(t *testing.T, ctx context.Context, db *pgx.Conn) {
 	t.Helper()
@@ -161,7 +161,7 @@ func checkLastAdministrator(t *testing.T, ctx context.Context, first, second *pg
 	}
 	_, err := first.Exec(ctx, "INSERT INTO atlas_auth.policy_activation DEFAULT VALUES")
 	expectSQLState(t, err, "23514")
-	// IAM-4-C01. Each operation removes a different administrator. Exercise
+	// Each operation removes a different administrator. Exercise
 	// all 25 fixed orderings against the same seal with fresh identities.
 	changes := []struct{ name, sql string }{
 		{"edit", "DELETE FROM atlas_auth.role_permissions WHERE role_id=(SELECT role_id FROM atlas_auth.user_roles WHERE user_id=$1) AND permission='manage_roles'"},

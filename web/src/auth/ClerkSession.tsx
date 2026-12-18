@@ -6,7 +6,7 @@ import type { SessionProviderProps } from "@/auth/AdminSession";
 export function ClerkSession({ children }: SessionProviderProps) {
   const key = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
   if (!key) {
-    return <Alert title="Reference administration unavailable">Sign-in is not configured.</Alert>;
+    return <Alert title="Administration unavailable">Sign-in is not configured.</Alert>;
   }
   return (
     <ClerkProvider publishableKey={key}>

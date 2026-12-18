@@ -31,11 +31,11 @@ Managing direct logins and trust material adds operational work.
 
 Test grants on existing and future objects, including style access. Protect login lifecycle actions and credentials and restrict access to `atlas`.
 
-## Amendment accepted 2026-12-16
+## Login administration
 
-[Go ADR 0028](0028-centralized-identity-and-access-management.md) supersedes the original delegated login management requirement. Individual QGIS access, existing groups and all other controls in this ADR remain in force.
+Database administrators manage individual logins, password changes and group memberships directly in PostgreSQL. Review existing sessions when removing access. Atlas application roles confer no direct database privileges.
 
-Under the approved IAM design, an administrator initiates setup or reset. The employee authenticates freshly and uses a one-use authorization to set their own credential before direct login is enabled. This replaces the initial password, first-login rotation and self-service reset flow described in historical Python ADR 0022. [Go ADR 0022](0022-provider-communication-rate-limiting-and-failure-recovery.md) governs provider communication, rate limiting and failure recovery.
+Historical Python ADR 0022 describes delegated login management. That portal workflow is out of scope for Go. [Go ADR 0022](0022-provider-communication-rate-limiting-and-failure-recovery.md) governs provider communication, rate limiting and failure recovery.
 
 ## References
 

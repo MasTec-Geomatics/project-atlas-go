@@ -10,12 +10,18 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdminAccessRouteImport } from './routes/admin/access'
 import { Route as AdminReferenceIndexRouteImport } from './routes/admin/reference/index'
 import { Route as AdminReferenceSourcesRouteImport } from './routes/admin/reference/sources'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminAccessRoute = AdminAccessRouteImport.update({
+  id: '/admin/access',
+  path: '/admin/access',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminReferenceIndexRoute = AdminReferenceIndexRouteImport.update({
@@ -31,30 +37,40 @@ const AdminReferenceSourcesRoute = AdminReferenceSourcesRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin/access': typeof AdminAccessRoute
   '/admin/reference/sources': typeof AdminReferenceSourcesRoute
   '/admin/reference/': typeof AdminReferenceIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin/access': typeof AdminAccessRoute
   '/admin/reference/sources': typeof AdminReferenceSourcesRoute
   '/admin/reference': typeof AdminReferenceIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/admin/access': typeof AdminAccessRoute
   '/admin/reference/sources': typeof AdminReferenceSourcesRoute
   '/admin/reference/': typeof AdminReferenceIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/admin/reference/sources' | '/admin/reference/'
+  fullPaths:
+    '/' | '/admin/access' | '/admin/reference/sources' | '/admin/reference/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/admin/reference/sources' | '/admin/reference'
-  id: '__root__' | '/' | '/admin/reference/sources' | '/admin/reference/'
+  to: '/' | '/admin/access' | '/admin/reference/sources' | '/admin/reference'
+  id:
+    | '__root__'
+    | '/'
+    | '/admin/access'
+    | '/admin/reference/sources'
+    | '/admin/reference/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdminAccessRoute: typeof AdminAccessRoute
   AdminReferenceSourcesRoute: typeof AdminReferenceSourcesRoute
   AdminReferenceIndexRoute: typeof AdminReferenceIndexRoute
 }
@@ -66,6 +82,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/access': {
+      id: '/admin/access'
+      path: '/admin/access'
+      fullPath: '/admin/access'
+      preLoaderRoute: typeof AdminAccessRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/reference/': {
@@ -87,6 +110,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdminAccessRoute: AdminAccessRoute,
   AdminReferenceSourcesRoute: AdminReferenceSourcesRoute,
   AdminReferenceIndexRoute: AdminReferenceIndexRoute,
 }

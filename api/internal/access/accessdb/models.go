@@ -2,4 +2,4 @@
 // versions:
 //   sqlc v1.31.1
 
-package lifecycledb
+package accessdb

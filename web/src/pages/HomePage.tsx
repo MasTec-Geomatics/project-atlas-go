@@ -2,7 +2,7 @@ import { Anchor, Group, Stack, Text, Title } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
 
 /**
- * Homepage: the project title with its version, and a link to the Reference Loaders page.
+ * Homepage: the project title with its version, and links to administration pages.
  */
 export function HomePage() {
   const version = import.meta.env.VITE_APP_VERSION;
@@ -19,6 +19,9 @@ export function HomePage() {
 
       <Anchor component={Link} to="/admin/reference">
         Reference Loaders
+      </Anchor>
+      <Anchor component={Link} to="/admin/access">
+        Users and roles
       </Anchor>
     </Stack>
   );

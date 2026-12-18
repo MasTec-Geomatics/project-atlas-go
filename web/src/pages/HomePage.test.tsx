@@ -24,6 +24,14 @@ describe("HomePage", () => {
     expect(await screen.findByText("dev")).toBeInTheDocument();
   });
 
+  it("links to access administration", async () => {
+    renderRoute("/");
+    expect(await screen.findByRole("link", { name: "Users and roles" })).toHaveAttribute(
+      "href",
+      "/admin/access",
+    );
+  });
+
   it("links to the Reference Loaders page", async () => {
     renderRoute("/");
 

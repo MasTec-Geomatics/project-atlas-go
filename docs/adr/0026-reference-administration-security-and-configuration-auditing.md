@@ -38,9 +38,9 @@ Protect against SSRF, unsafe redirects, restricted destinations and DNS rebindin
 
 Source approval workflows, credential resolution and network egress enforcement remain [open](../open-decisions.md). Preserve individual QGIS roles under [ADR 0019](0019-read-only-reference-database-access.md).
 
-## Amendment accepted 2026-12-16
+## Application permissions
 
-[ADR 0028](0028-centralized-identity-and-access-management.md) defines delegated login management and the administrative role model with explicit permissions, elevated reference reads and attributed changes. Source approval workflows and outbound controls remain separate.
+Use [explicit permissions](../application-rbac.md) for reference reads, load control and configuration changes. Keep source approval and outbound access controls separate from application role assignments.
 
 ## References
 

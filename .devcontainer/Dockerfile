@@ -1,4 +1,4 @@
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS ci
 
 ARG DEV_USER=developer
 ARG USER_UID=1000
@@ -58,20 +58,22 @@ ENV MISE_TRUSTED_CONFIG_PATHS=/workspace
 ENV MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml GIT_NO_REPLACE_OBJECTS=1
 COPY --chown=${USER_UID}:${USER_GID} mise.toml ./
 
-# Bootstrap Socket before installing agent CLIs.
 RUN mise use --global node@26.15.0 just@1.59.0 \
-    && mise install \
-    && mise exec -- sfw npm install --global --prefix "$HOME/.local" \
-        @openai/codex@0.177.4 @anthropic-ai/claude-code@2.1.346 \
-    && mise reshim
-
-# Authenticate the bootstrap before it verifies the signed CLI release.
-RUN curl -fsSL https://cli.coderabbit.ai/install.sh -o /tmp/cr-install \
-    && echo "84e1658cdcf5ec517a4f1ce4d752dea6a01981f33c6f015df8fda4ea641f1046  /tmp/cr-install" | sha256sum -c - \
-    && CODERABBIT_VERSION=0.9.9 sh /tmp/cr-install </dev/null \
-    && rm /tmp/cr-install \
-    && coderabbit --version
+    && mise install
 
 # Login shells reset PATH on Debian.
 RUN echo "export PATH=\"\$HOME/.local/share/mise/shims:\$PATH\"" >> "$HOME/.profile"
 CMD ["sleep", "infinity"]
+
+FROM ci AS development
+RUN mise exec -- sfw npm install --global --prefix "$HOME/.local" \
+        @openai/codex@0.177.4 @anthropic-ai/claude-code@2.1.346 \
+    && mise reshim
+
+# Authenticate the bootstrap before it verifies the signed CLI release.
+ARG CODERABBIT_VERSION=0.9.9
+RUN curl -fsSL "https://cli.coderabbit.ai/releases/${CODERABBIT_VERSION}/install.sh" -o /tmp/cr-install \
+    && echo "84e1658cdcf5ec517a4f1ce4d752dea6a01981f33c6f015df8fda4ea641f1046  /tmp/cr-install" | sha256sum -c - \
+    && sh /tmp/cr-install </dev/null \
+    && rm /tmp/cr-install \
+    && coderabbit --version

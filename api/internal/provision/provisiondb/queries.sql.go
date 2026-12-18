@@ -12,7 +12,7 @@ import (
 )
 
 const activatePolicy = `-- name: ActivatePolicy :exec
-INSERT INTO atlas_auth.policy_activation (singleton) VALUES (true)
+INSERT INTO atlas_auth.policy_activation DEFAULT VALUES
 `
 
 func (q *Queries) ActivatePolicy(ctx context.Context) error {
@@ -20,295 +20,80 @@ func (q *Queries) ActivatePolicy(ctx context.Context) error {
 	return err
 }
 
-const activeEmployee = `-- name: ActiveEmployee :one
-SELECT authentication_cutoff FROM atlas_auth.users WHERE id = $1 AND status = 'active'
+const assignAdmin = `-- name: AssignAdmin :exec
+INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES($1,3)
 `
 
-func (q *Queries) ActiveEmployee(ctx context.Context, id int64) (pgtype.Timestamptz, error) {
-	row := q.db.QueryRow(ctx, activeEmployee, id)
-	var authentication_cutoff pgtype.Timestamptz
-	err := row.Scan(&authentication_cutoff)
-	return authentication_cutoff, err
-}
-
-const addIdentity = `-- name: AddIdentity :exec
-INSERT INTO atlas_auth.external_identities (issuer, subject, user_id) VALUES ($1, $2, $3)
-`
-
-type AddIdentityParams struct {
-	Issuer  string
-	Subject string
-	UserID  int64
-}
-
-func (q *Queries) AddIdentity(ctx context.Context, arg AddIdentityParams) error {
-	_, err := q.db.Exec(ctx, addIdentity, arg.Issuer, arg.Subject, arg.UserID)
+func (q *Queries) AssignAdmin(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, assignAdmin, userID)
 	return err
 }
 
-const assignSeed = `-- name: AssignSeed :execrows
-INSERT INTO atlas_auth.user_roles (user_id, role_id) VALUES ($1, $2)
-ON CONFLICT DO NOTHING
+const canBootstrap = `-- name: CanBootstrap :one
+SELECT NOT EXISTS(SELECT FROM atlas_auth.users) AND NOT EXISTS(SELECT FROM atlas_auth.bootstrap)
+    AND NOT EXISTS(SELECT FROM atlas_auth.policy_activation)
+    AND EXISTS(SELECT FROM atlas_auth.roles WHERE id=3 AND name='Admin' AND version=1 AND retired_at IS NULL)
+    AND (NOT EXISTS(SELECT FROM atlas_auth.reference_roles)
+        OR EXISTS(SELECT FROM atlas_auth.reference_roles l WHERE l.issuer=$1 AND l.subject=$2 AND role='admin')) AS allowed
 `
 
-type AssignSeedParams struct {
-	UserID int64
-	RoleID int64
+type CanBootstrapParams struct {
+	Issuer  string
+	Subject string
 }
 
-func (q *Queries) AssignSeed(ctx context.Context, arg AssignSeedParams) (int64, error) {
-	result, err := q.db.Exec(ctx, assignSeed, arg.UserID, arg.RoleID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) CanBootstrap(ctx context.Context, arg CanBootstrapParams) (pgtype.Bool, error) {
+	row := q.db.QueryRow(ctx, canBootstrap, arg.Issuer, arg.Subject)
+	var allowed pgtype.Bool
+	err := row.Scan(&allowed)
+	return allowed, err
 }
 
-const canSeed = `-- name: CanSeed :one
-SELECT EXISTS (
-    SELECT FROM atlas_auth.roles r
-    WHERE r.id = $1::bigint AND r.retired_at IS NULL AND r.version = 1
-      AND EXISTS (SELECT FROM atlas_auth.seed_permissions p WHERE p.role_id = r.id)
-      AND ARRAY(SELECT permission FROM atlas_auth.seed_permissions p WHERE p.role_id = r.id ORDER BY permission)
-        = ARRAY(SELECT permission FROM atlas_auth.role_permissions p WHERE p.role_id = r.id ORDER BY permission)
-      AND ($2::bigint = 0 OR NOT EXISTS (
-          SELECT permission FROM atlas_auth.seed_permissions p WHERE p.role_id = r.id
-          EXCEPT
-          SELECT permission FROM atlas_auth.effective_permissions e WHERE e.user_id = $2::bigint
-      ))
-      AND (NOT EXISTS (
-          SELECT FROM atlas_auth.seed_assignments h WHERE h.user_id = $3::bigint AND h.role_id = r.id
-      ) OR EXISTS (
-          SELECT FROM atlas_auth.user_roles u WHERE u.user_id = $3::bigint AND u.role_id = r.id
-      ))
-)
+const createUser = `-- name: CreateUser :one
+INSERT INTO atlas_auth.users(name,email,status) VALUES($1,$2,'active') RETURNING id
 `
 
-type CanSeedParams struct {
-	RoleID     int64
-	ApproverID int64
-	UserID     int64
-}
-
-// Match the original permission set exactly. A full administrator still
-// cannot delegate permissions they do not currently possess.
-func (q *Queries) CanSeed(ctx context.Context, arg CanSeedParams) (bool, error) {
-	row := q.db.QueryRow(ctx, canSeed, arg.RoleID, arg.ApproverID, arg.UserID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const createEmployee = `-- name: CreateEmployee :one
-INSERT INTO atlas_auth.users (name, email, status) VALUES ($1, $2, 'active') RETURNING id
-`
-
-type CreateEmployeeParams struct {
+type CreateUserParams struct {
 	Name  string
 	Email string
 }
 
-func (q *Queries) CreateEmployee(ctx context.Context, arg CreateEmployeeParams) (int64, error) {
-	row := q.db.QueryRow(ctx, createEmployee, arg.Name, arg.Email)
+func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (int64, error) {
+	row := q.db.QueryRow(ctx, createUser, arg.Name, arg.Email)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
 }
 
-const fullAdministrator = `-- name: FullAdministrator :one
-SELECT atlas_auth.full_admin($1::bigint)::boolean
+const link = `-- name: Link :exec
+INSERT INTO atlas_auth.external_identities(user_id,issuer,subject) VALUES($1,$2,$3)
 `
 
-func (q *Queries) FullAdministrator(ctx context.Context, userID int64) (bool, error) {
-	row := q.db.QueryRow(ctx, fullAdministrator, userID)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
-const initialRecovery = `-- name: InitialRecovery :one
-SELECT NOT EXISTS (SELECT FROM atlas_auth.reference_roles)
-    AND NOT EXISTS (SELECT FROM atlas_auth.recovery_seal)
-    AND (SELECT count(*) FROM atlas_auth.users WHERE atlas_auth.full_admin(id)) = 1
-    AND (SELECT count(*) FROM atlas_auth.seed_assignments WHERE role_id = 3) = 1
-`
-
-// A fresh installation has no legacy pair to review. Revoking its second
-// administrator must never reopen this one-time path.
-func (q *Queries) InitialRecovery(ctx context.Context) (pgtype.Bool, error) {
-	row := q.db.QueryRow(ctx, initialRecovery)
-	var column_1 pgtype.Bool
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
-const linkedUser = `-- name: LinkedUser :one
-SELECT u.id, u.name, u.email, u.authentication_cutoff,
-       u.status = 'active' AND i.retired_at IS NULL AS active
-FROM atlas_auth.external_identities i
-JOIN atlas_auth.users u ON i.user_id = u.id
-WHERE i.issuer = $1 AND i.subject = $2
-`
-
-type LinkedUserParams struct {
+type LinkParams struct {
+	UserID  int64
 	Issuer  string
 	Subject string
 }
 
-type LinkedUserRow struct {
-	ID                   int64
-	Name                 string
-	Email                string
-	AuthenticationCutoff pgtype.Timestamptz
-	Active               pgtype.Bool
+func (q *Queries) Link(ctx context.Context, arg LinkParams) error {
+	_, err := q.db.Exec(ctx, link, arg.UserID, arg.Issuer, arg.Subject)
+	return err
 }
 
-func (q *Queries) LinkedUser(ctx context.Context, arg LinkedUserParams) (LinkedUserRow, error) {
-	row := q.db.QueryRow(ctx, linkedUser, arg.Issuer, arg.Subject)
-	var i LinkedUserRow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Email,
-		&i.AuthenticationCutoff,
-		&i.Active,
-	)
-	return i, err
-}
-
-const lockProvisioning = `-- name: LockProvisioning :exec
+const lockPolicy = `-- name: LockPolicy :exec
 SELECT pg_advisory_xact_lock(28004)
 `
 
-// Before any authority read, take the same lock as all policy and legacy writers.
-func (q *Queries) LockProvisioning(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, lockProvisioning)
+func (q *Queries) LockPolicy(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockPolicy)
 	return err
-}
-
-const pairGrants = `-- name: PairGrants :one
-SELECT EXISTS (SELECT FROM atlas_auth.reference_roles r WHERE r.issuer = $1 AND r.subject = $2) AS assigned,
-       EXISTS (SELECT FROM atlas_auth.reference_roles r WHERE r.issuer = $1 AND r.subject = $2 AND role = 'admin') AS admin,
-       EXISTS (SELECT FROM atlas_auth.reference_roles r WHERE r.issuer = $1 AND r.subject = $2 AND role = 'maintainer') AS maintainer,
-       EXISTS (SELECT FROM atlas_auth.reference_roles WHERE role = 'admin') AS any_admin
-`
-
-type PairGrantsParams struct {
-	Issuer  string
-	Subject string
-}
-
-type PairGrantsRow struct {
-	Assigned   bool
-	Admin      bool
-	Maintainer bool
-	AnyAdmin   bool
-}
-
-func (q *Queries) PairGrants(ctx context.Context, arg PairGrantsParams) (PairGrantsRow, error) {
-	row := q.db.QueryRow(ctx, pairGrants, arg.Issuer, arg.Subject)
-	var i PairGrantsRow
-	err := row.Scan(
-		&i.Assigned,
-		&i.Admin,
-		&i.Maintainer,
-		&i.AnyAdmin,
-	)
-	return i, err
-}
-
-const policyState = `-- name: PolicyState :one
-SELECT EXISTS (SELECT FROM atlas_auth.bootstrap) AS sealed,
-       EXISTS (SELECT FROM atlas_auth.policy_activation) AS activated,
-       EXISTS (SELECT FROM atlas_auth.user_roles) AS assigned
-`
-
-type PolicyStateRow struct {
-	Sealed    bool
-	Activated bool
-	Assigned  bool
-}
-
-func (q *Queries) PolicyState(ctx context.Context) (PolicyStateRow, error) {
-	row := q.db.QueryRow(ctx, policyState)
-	var i PolicyStateRow
-	err := row.Scan(&i.Sealed, &i.Activated, &i.Assigned)
-	return i, err
-}
-
-const recordDecision = `-- name: RecordDecision :exec
-INSERT INTO audit.iam_events
-    (actor_id, actor_kind, service_principal, target_type, target_id, action, outcome, reason_code, safe_changes)
-VALUES (NULLIF($1::bigint,0),
-    CASE WHEN $1::bigint = 0 THEN 'service' ELSE 'employee' END,
-    CASE WHEN $1::bigint = 0 THEN session_user END,
-    'employee', $2::text, $3, $4, $5::text,
-    jsonb_build_object('approval', $6::text,
-        'link_created', $7::boolean,
-        'role_id', nullif($8::bigint,0),
-        'assigned', $9::boolean))
-`
-
-type RecordDecisionParams struct {
-	Actor       int64
-	Target      string
-	Action      string
-	Outcome     string
-	Reason      string
-	Approval    string
-	LinkCreated bool
-	RoleID      int64
-	Assigned    bool
-}
-
-func (q *Queries) RecordDecision(ctx context.Context, arg RecordDecisionParams) error {
-	_, err := q.db.Exec(ctx, recordDecision,
-		arg.Actor,
-		arg.Target,
-		arg.Action,
-		arg.Outcome,
-		arg.Reason,
-		arg.Approval,
-		arg.LinkCreated,
-		arg.RoleID,
-		arg.Assigned,
-	)
-	return err
-}
-
-const retireIdentity = `-- name: RetireIdentity :execrows
-UPDATE atlas_auth.external_identities SET retired_at = clock_timestamp()
-WHERE issuer = $1 AND subject = $2 AND user_id = $3 AND retired_at IS NULL
-`
-
-type RetireIdentityParams struct {
-	Issuer  string
-	Subject string
-	UserID  int64
-}
-
-func (q *Queries) RetireIdentity(ctx context.Context, arg RetireIdentityParams) (int64, error) {
-	result, err := q.db.Exec(ctx, retireIdentity, arg.Issuer, arg.Subject, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const sealBootstrap = `-- name: SealBootstrap :exec
-INSERT INTO atlas_auth.bootstrap (user_id) VALUES ($1)
+INSERT INTO atlas_auth.bootstrap(user_id) VALUES($1)
 `
 
 func (q *Queries) SealBootstrap(ctx context.Context, userID int64) error {
 	_, err := q.db.Exec(ctx, sealBootstrap, userID)
-	return err
-}
-
-const startCorrelation = `-- name: StartCorrelation :exec
-SELECT set_config('atlas.iam_correlation', gen_random_uuid()::text, true)
-`
-
-func (q *Queries) StartCorrelation(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, startCorrelation)
 	return err
 }

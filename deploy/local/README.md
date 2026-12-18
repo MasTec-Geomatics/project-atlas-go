@@ -4,9 +4,9 @@
 
 Import [doppler.env.example](doppler.env.example) into a dedicated **development** config in Doppler. Fill in the blank credentials there. Keep the example free of secrets and never put a populated environment file in the checkout. The local Just recipes load the example as a baseline. Doppler values take precedence.
 
-- Set `POSTGRES_PASSWORD`, `ATLAS_API_PASSWORD`, `ATLAS_IAM_PASSWORD` and `ATLAS_GRAFANA_PASSWORD` to separate, generated passwords for new volumes. All four are required. Use single-line passwords. With existing volumes, supply the existing database credentials and Grafana login. Bootstrap settings do not change accounts or rotate passwords on initialized volumes. Keep the volumes intact.
-- For sign-in, set `VITE_CLERK_PUBLISHABLE_KEY`, `CLERK_ISSUER`, `ATLAS_API_AUDIENCE` and `CLERK_JWT_KEY` from the same development instance. See the sign-in instructions below. The public key needs actual PEM line breaks. Keep Clerk secret keys out of the frontend.
-- Keep the database names `atlas` and `reference`, the Compose hostname `postgis` and the internal API port 8000. Compose supplies `PGUSER` and `PGPASSWORD` separately for each service. Leave credentials out of the two URLs. Never point this stack at a shared or production database. Startup applies migrations automatically.
+- Set `POSTGRES_PASSWORD`, `ATLAS_API_PASSWORD`, `ATLAS_ADMIN_PASSWORD`, `ATLAS_ETL_PASSWORD` and `ATLAS_GRAFANA_PASSWORD` to distinct generated single-line passwords for new volumes. On [retained volumes](#upgrading-a-retained-volume), supply existing credentials for existing logins. Bootstrap creates missing runtime logins without changing existing passwords.
+- For sign-in, set `VITE_CLERK_PUBLISHABLE_KEY`, `CLERK_ISSUER`, `ATLAS_API_AUDIENCE` and `CLERK_JWT_KEY` from the same development instance. See the sign-in instructions below. The public key needs actual PEM line breaks. Sign-in needs no Clerk management key.
+- Keep the database names `atlas` and `reference`, the Compose hostname `postgis` and the internal API port 8000. Compose supplies `PGUSER` and `PGPASSWORD` separately for each service. Use the credential-free database URLs in the example, including `sslmode=verify-full&sslrootcert=/db/ca.crt`. Update older Doppler overrides before starting. Never point this stack at a shared or production database. Startup applies migrations automatically.
 - Use `ATLAS_API_PORT` for the host API port. Keep `ATLAS_WEB_ORIGIN` in sync with `ATLAS_WEB_PORT`. The published ports are restricted to loopback. The default Grafana login name is `admin`.
 
 From the repository root, substitute your project and config names. Use the same config for every local command.
@@ -19,7 +19,7 @@ doppler run --project YOUR_PROJECT --config dev -- just local-down
 
 Open [Atlas](http://localhost:18000/admin/reference/sources) and [Grafana](http://localhost:13000). The direct API listens on `127.0.0.1:18080`. Grafana provisions Prometheus, Loki, Tempo and the Atlas API health dashboard. Only the public Clerk publishable key and application version enter the web build. Avoid printing resolved Compose configuration because it contains passwords.
 
-The API has separate authorization and IAM pools on `atlas` and an ordinary pool on `reference`. Check `GET /api/health` for process liveness and `GET /api/ready` for database connectivity. On an isolated stack, stop PostGIS briefly, call readiness and capture the `X-Request-ID` from the 503 response. In Grafana Explore, query Loki with `{service_name="atlas-api"} | request_id="<id>"`, open the corresponding `trace_id` in Tempo and check `atlas_http_requests_total{http_response_status_code="503"}` in Prometheus. Start PostGIS and verify readiness returns 200 again.
+The API has separate authorization and administration pools on `atlas` and an ordinary pool on `reference`. Check `GET /api/health` for process liveness and `GET /api/ready` for database connectivity. On an isolated stack, stop PostGIS briefly, call readiness and capture the `X-Request-ID` from the 503 response. In Grafana Explore, query Loki with `{service_name="atlas-api"} | request_id="<id>"`, open the corresponding `trace_id` in Tempo and check `atlas_http_requests_total{http_response_status_code="503"}` in Prometheus. Start PostGIS and verify readiness returns 200 again.
 
 This exercise was run locally. Grafana returned the correlated Loki log and Tempo error span, the Prometheus series for the 503 and the provisioned API dashboard. A deliberate DNS failure in an isolated queued load was also verified through the Loki worker event, matching Tempo extract span and Prometheus stage metric. Broader dashboard coverage is tracked in the implementation status.
 
@@ -27,14 +27,52 @@ The collector configuration follows Grafana's [Alloy OTLP pipeline](https://graf
 
 ## Local database migrations
 
-Use `doppler run --project YOUR_PROJECT --config dev -- docker compose --env-file deploy/local/doppler.env.example -f deploy/local/compose.yaml run --build --rm migrate atlas` and then the same command with `reference`. Each database maintains its own Goose version history. The reference target also migrates River in `atlas_jobs`. The executable checks the connected database name before writing and applies only forward migrations. It is separate from the HTTP startup path.
+Use `doppler run --project YOUR_PROJECT --config dev -- docker compose --env-file deploy/local/doppler.env.example -f deploy/local/compose.yaml run --build --rm migrate atlas` and then the same command with `reference`. Each database maintains its own Goose version history. The reference target also migrates the ETL River queue in `atlas_jobs`. The executable checks the connected database name before writing and applies only forward migrations. It is separate from the HTTP startup path.
 
-To exercise fresh-volume startup after building the migration image, run `deploy/local/test-startup.sh`. It delays initialization in a disposable Compose project, runs both migrations, tests first and repeat grant setup and removes only that project’s volumes.
+To exercise fresh-volume startup after building the migration image, run `deploy/local/test-startup.sh`. It delays initialization in a disposable Compose project, runs both migrations, tests first and repeat grant setup, exercises the restricted logins over TLS and removes only that project’s volumes.
 
-The one-shot `api-grants` service runs as the local owner after both migrations. It creates missing runtime logins, verifies existing logins without rotating their passwords and applies the [Atlas](atlas-grants.sql) and [reference](reference-api-grants.sql) grants. Reserve both names for these restricted roles. Correct any conflicting credentials or older excessive grants before starting the API. The API receives no owner password.
+The one-shot `api-grants` service runs as the local owner after both migrations. It creates missing runtime logins, verifies existing logins without rotating their passwords and applies the [Atlas](atlas-grants.sql) and [reference](reference-api-grants.sql) grants. It also applies the [ETL worker privileges](worker-grants.sql). Only initialization, migration and the grant step use the database owner.
 
 - `atlas_api` uses `ATLAS_API_PASSWORD` as its `PGPASSWORD` for [authorization and denials](../../docs/application-rbac.md#database-access) and reference operations.
-- `atlas_iam` uses `ATLAS_IAM_PASSWORD` with `ATLAS_IAM_USER=atlas_iam` only for [IAM administration](../../docs/iam-administration.md#atlas-grants). Neither the worker nor the web build receives these credentials.
+- `atlas_admin` uses `ATLAS_ADMIN_PASSWORD` for user, role and permission changes in `atlas`. It cannot connect to `reference` or manage PostgreSQL roles. The web build and ETL worker receive neither API credential.
+- `atlas_etl_worker` uses `ATLAS_ETL_PASSWORD` for ingestion and the ETL queue in `reference`. The worker can create publication objects in the ten approved schemas and use temporary tables.
+
+Before reuse the grant job checks role attributes, membership in either direction, role-specific settings, permission to disable triggers, and object ownership outside the ETL loader exception. Resolve excessive grants before restarting services.
+
+### Upgrading a retained volume
+
+Before starting this version, back up both databases and cluster roles. Stop prior API instances and workers, including any orphaned containers. Keep the data volumes. For a volume that ran an earlier access-management build, have the database administrator do the following under isolation.
+
+1. Set the retired service logins `atlas_iam`, `atlas_iam_worker`, `atlas_iam_authority`, `atlas_iam_worker_authority` and `atlas_iam_executor` to `NOLOGIN` where present. Drain their sessions and remove role memberships that could allow impersonation. Retire their secrets.
+2. Keep `atlas_role_owner` and `atlas_signal_owner` at `NOLOGIN`. Remove their role creation, signaling and role administration privileges. Before revoking any dependent grant, preserve authorized reader and maintainer memberships under a DBA-controlled grantor. Review outstanding suspensions and disable affected direct logins before reconnecting clients.
+3. Configure a new password for `atlas_admin`. Run the forward migrations with the required ownership privileges, including ownership of any retired privileged routines. Verify access against the saved inventory. Manage individual PostgreSQL logins, credentials, sessions and group memberships directly through the DBA. Disabling an Atlas account affects application access only.
+
+The local grants restrict database connections and create missing `reference_reader` and `reference_maintainer` groups. New ETL publications use the [reader and maintainer defaults](../../docs/grants-rehearsal.md). Existing layer grants, restricted views, styles and ownership are preserved. Bootstrap revokes all database privileges from `PUBLIC` on `atlas` and `reference` before probing logins. Before upgrading a retained volume, verify explicit `CONNECT` grants for each approved login on its required databases. A login relying on `PUBLIC` will lose access. For a volume with previously published layers, review the [adoption checks](../../docs/cutover-runbook.md#approve-inherited-publication-targets) and arrange loader ownership of approved objects before refreshing them. The startup job never transfers ownership. Keep host provisioning credentials outside Compose and verify explicit database access for those logins.
+
+### Local transport security
+
+The network-isolated `tls` setup uses OpenSSL from the PostGIS image to issue a one-year development certificate. The issuing key exists only in temporary memory. PostgreSQL accepts TCP connections only over TLS with SCRAM, and clients verify the server name using the public certificate in `db-ca`.
+
+For renewal, stop the local stack and replace the `db-ca` and `postgis-tls` certificate volumes together. Preserve the data volumes. Keep this setup local.
+
+### Production PostgreSQL TLS
+
+Use the database hostname in DNS, the certificate and every client connection. Use Certbot with the existing DNS provider’s [DNS-01 challenge](https://letsencrypt.org/docs/challenge-types/#dns-01-challenge) to obtain a publicly trusted Let's Encrypt certificate. Limit DNS access to validation records. Keep the database host private. For example, configure [native PostgreSQL TLS](https://www.postgresql.org/docs/18/ssl-tcp.html) in `postgresql.conf` with the actual hostname in place of `db.example.org`.
+
+```ini
+ssl = on
+ssl_cert_file = '/etc/letsencrypt/live/db.example.org/fullchain.pem'
+ssl_key_file = '/etc/letsencrypt/live/db.example.org/privkey.pem'
+password_encryption = 'scram-sha-256'
+```
+
+Give PostgreSQL directory traversal and read access to the certificate and key. Keep the private key root-owned with mode `0640` and a dedicated PostgreSQL group. Use [Certbot's renewal timer and deploy hook](https://certbot.eff.org/docs/using.html#renewing-certificates) to reload PostgreSQL after successful renewal. Check the new certificate on a fresh connection.
+
+In `pg_hba.conf`, allow only approved login, database and network combinations with `hostssl` and `scram-sha-256`. Remove overlapping plaintext rules. For example, `hostssl atlas atlas_api 192.0.2.10/32 scram-sha-256` allows one API host. Keep separate usernames and passwords for each service. Existing passwords must have [SCRAM verifiers](https://www.postgresql.org/docs/18/auth-password.html).
+
+Use `postgres://db.example.org/atlas?sslmode=verify-full&sslrootcert=system` and the equivalent `reference` URL for all Atlas clients, including workers and host commands. Supply credentials separately. For QGIS and other [libpq clients](https://www.postgresql.org/docs/18/libpq-ssl.html), use `verify-full` with `sslrootcert=system` where supported or point `sslrootcert` to the existing system CA bundle. No client certificate is required.
+
+### Reference API grants
 
 In `reference`, grant `USAGE` on `atlas_etl` and `SELECT` on its `datasets`, `sources` and `source_revisions` tables for catalog reads. Add only the privileges needed for enabled operations. Unqualified names below belong to `atlas_etl`.
 
@@ -70,15 +108,13 @@ A validation failure identifies legacy IDs and leaves the candidate catalog unch
 
 ## Reference catalog authorization
 
-Run both migrations. Configure the development tenant to include exactly the configured `ATLAS_API_AUDIENCE` in the standard session token. Set the matching Clerk issuer and keys, rebuild the web image and recreate the API via Doppler. Follow the [reviewed host procedure](../../docs/identity-foundation.md) to bootstrap the designated administrator and link approved legacy assignments. A legacy grant alone cannot authorize sign-in. Keep the provisioning login outside Compose.
+Run both migrations. Configure the development tenant to include exactly the configured `ATLAS_API_AUDIENCE` in the standard session token. Set the matching Clerk issuer and keys, rebuild the web image and recreate the API via Doppler. Follow the [host procedure](../../docs/identity-foundation.md) to bootstrap the designated administrator. For an existing installation, have the DBA [review existing identities and grants](../../docs/identity-foundation.md#upgrading-an-existing-installation) before switching. A legacy grant alone cannot authorize sign-in. Keep the provisioning login outside Compose.
 
 Open `http://localhost:18000/admin/reference/sources` and sign in. For localhost, use the configured ingress port in both the origin and browser URL. For example, set `ATLAS_WEB_PORT=18001` and `ATLAS_WEB_ORIGIN=http://localhost:18001` in Doppler before starting the stack, then open `http://localhost:18001/admin/reference/sources`. The API compares the signed session's authorized party against that single origin. HTTP is allowed only in development for localhost, 127.0.0.1 or [::1]. All other origins and the Clerk issuer require HTTPS.
 
-For authorized invitation and session management, configure the backend-only `CLERK_SECRET_KEY` in Doppler for the same tenant. Leave it unset for ordinary local tests. See [Clerk release checks](../../docs/iam-administration.md#clerk-and-release-evidence).
+Open [Access administration](http://localhost:18000/admin/access) as an administrator to manage Atlas users, roles and permissions. Manage authentication through the identity provider. Even catalog reads require `view_reference` from [Atlas permissions](../../docs/application-rbac.md).
 
-Atlas enforces its own permissions. Even catalog reads require `view_reference` from the [activated graph](../../docs/application-rbac.md). Use the [transition procedure](../../docs/iam-transition.md) for an existing Phase 3 seal. The local ETL worker still uses the initialization login. Use disposable fixtures only until the worker is isolated (IAM-6-Q07).
-
-The local Compose worker starts after the reference migration service completes. It uses a named artifact volume and configurable concurrency. The API and worker can be built and released separately. The default local stack serves the home page and keeps protected routes closed until sign-in is configured.
+The ETL worker starts after migrations and grant setup. It uses a named artifact volume and configurable concurrency. The API and worker can be built and released separately. The default local stack serves the home page and keeps protected routes closed until sign-in is configured.
 
 ### State coverage and clipping
 

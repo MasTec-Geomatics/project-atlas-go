@@ -10,7 +10,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/clerkadmin"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/database"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
@@ -48,8 +47,7 @@ func run() (result error) {
 		return err
 	}
 
-	pools, err := database.Open(ctx, os.Getenv("ATLAS_DATABASE_URL"), os.Getenv("REFERENCE_DATABASE_URL"),
-		os.Getenv("ATLAS_IAM_USER"), os.Getenv("ATLAS_IAM_PASSWORD"))
+	pools, err := database.Open(ctx, os.Getenv("ATLAS_DATABASE_URL"), os.Getenv("REFERENCE_DATABASE_URL"), os.Getenv("ATLAS_ADMIN_PASSWORD"))
 	if err != nil {
 		return err
 	}
@@ -69,10 +67,7 @@ func run() (result error) {
 	}
 	store := registry.NewStore(pools.Reference)
 	catalog := httpapi.CatalogAccess{
-		IAM: &httpapi.IAMAccess{
-			DB: pools.IAM, Verifier: verifier,
-			Provider: clerkadmin.New(os.Getenv("CLERK_ISSUER"), os.Getenv("CLERK_SECRET_KEY")),
-		},
+		Admin:   pools.Admin,
 		Checks:  checks,
 		Sources: httpapi.SourceAccess{Index: registrydb.New(pools.Reference), Store: &store},
 		Loads:   httpapi.LoadAccess{Queries: executiondb.New(pools.Reference), Queue: queue},

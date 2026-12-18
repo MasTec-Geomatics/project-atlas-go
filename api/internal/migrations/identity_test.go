@@ -115,6 +115,67 @@ func TestIdentityMigration(t *testing.T) {
 	defer func() { _ = conn.Close(context.Background()) }()
 	checkIdentityConstraints(t, ctx, conn)
 	checkDirectAudit(t, ctx, conn)
+	if err := conn.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Upgrade the previous release without losing the user graph or history.
+	if _, err := provider.UpTo(ctx, 12); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.ExecContext(ctx, `
+		CREATE ROLE atlas_iam LOGIN;
+		GRANT USAGE ON SCHEMA atlas_auth, audit TO atlas_iam;
+		GRANT SELECT, UPDATE(status) ON atlas_auth.users TO atlas_iam;
+		GRANT INSERT ON audit.iam_events TO atlas_iam;
+		INSERT INTO atlas_auth.users(name,email,status) VALUES
+		    ('user','user@example.test','active'), ('former','former@example.test','active');
+		INSERT INTO atlas_auth.external_identities(user_id, issuer, subject) VALUES (1,'issuer','known');
+		INSERT INTO atlas_auth.user_roles(user_id,role_id) VALUES (1,2);
+		UPDATE atlas_auth.users SET status='inactive' WHERE id=2;
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Up(ctx, Atlas, dsn); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = upgraded.Close(ctx) }()
+	requireGraphState(t, ctx, upgraded, `
+		SELECT EXISTS (SELECT FROM atlas_auth.external_identities
+			WHERE user_id=1 AND issuer='issuer' AND subject='known' AND retired_at IS NULL)
+		   AND EXISTS (SELECT FROM atlas_auth.effective_permissions
+			WHERE user_id=1 AND permission='view_reference')
+		   AND EXISTS (SELECT FROM audit.iam_events WHERE action='user_roles.insert')
+		   AND NOT has_column_privilege('atlas_iam','atlas_auth.users','status','UPDATE')
+		   AND NOT has_table_privilege('atlas_iam','audit.iam_events','INSERT')
+		   AND NOT has_schema_privilege('atlas_iam','atlas_auth_archive','USAGE')
+		   AND to_regclass('atlas_auth.external_effects') IS NULL
+		   AND to_regclass('atlas_auth.seed_assignments') IS NULL
+		   AND to_regclass('atlas_auth.recovery_seal') IS NULL
+		   AND EXISTS (SELECT FROM atlas_auth_archive.seed_assignments WHERE user_id=1 AND role_id=2)`)
+	var cutoff time.Time
+	if err := upgraded.QueryRow(ctx, "UPDATE atlas_auth.users SET status='inactive' WHERE id=1 RETURNING authentication_cutoff").Scan(&cutoff); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := upgraded.Exec(ctx, `
+		UPDATE atlas_auth.users SET status='active' WHERE id=1
+	`); err != nil {
+		t.Fatal(err)
+	}
+	var activeCutoff time.Time
+	if err := upgraded.QueryRow(ctx, "SELECT authentication_cutoff FROM atlas_auth.users WHERE id=1").Scan(&activeCutoff); err != nil || !activeCutoff.After(cutoff) {
+		t.Fatal("reactivation must invalidate sessions from the inactive interval", err)
+	}
+	requireGraphState(t, ctx, upgraded, `
+        SELECT (SELECT version=3 FROM atlas_auth.users WHERE id=1)
+		   AND NOT EXISTS (TABLE atlas_auth.user_roles)
+		   AND (SELECT count(*)=2 AND bool_and(user_id=2) FROM atlas_auth_archive.external_effects)`)
 }
 
 func checkIdentityConstraints(t *testing.T, ctx context.Context, conn *pgx.Conn) {

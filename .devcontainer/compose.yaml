@@ -29,6 +29,7 @@ services:
     build:
       context: ..
       dockerfile: .devcontainer/Dockerfile
+      target: ${DEV_TARGET:-development}
       args:
         USER_UID: ${DEV_UID:-1000}
         USER_GID: ${DEV_GID:-1000}

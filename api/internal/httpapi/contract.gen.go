@@ -8,7 +8,6 @@ import (
 	"compress/flate"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -21,66 +20,33 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// Defines values for IAMEmployeeChangeAction.
+// Defines values for AccessChangeAction.
 const (
-	Confirm        IAMEmployeeChangeAction = "confirm"
-	CreateEmployee IAMEmployeeChangeAction = "create_employee"
-	Deactivate     IAMEmployeeChangeAction = "deactivate"
-	EditEmployee   IAMEmployeeChangeAction = "edit_employee"
-	Invite         IAMEmployeeChangeAction = "invite"
-	Link           IAMEmployeeChangeAction = "link"
-	Reactivate     IAMEmployeeChangeAction = "reactivate"
-	Recover        IAMEmployeeChangeAction = "recover"
-	Unlink         IAMEmployeeChangeAction = "unlink"
+	Activate   AccessChangeAction = "activate"
+	Assign     AccessChangeAction = "assign"
+	CreateRole AccessChangeAction = "create_role"
+	CreateUser AccessChangeAction = "create_user"
+	Deactivate AccessChangeAction = "deactivate"
+	EditRole   AccessChangeAction = "edit_role"
+	Revoke     AccessChangeAction = "revoke"
 )
 
-// Valid indicates whether the value is a known member of the IAMEmployeeChangeAction enum.
-func (e IAMEmployeeChangeAction) Valid() bool {
+// Valid indicates whether the value is a known member of the AccessChangeAction enum.
+func (e AccessChangeAction) Valid() bool {
 	switch e {
-	case Confirm:
+	case Activate:
 		return true
-	case CreateEmployee:
-		return true
-	case Deactivate:
-		return true
-	case EditEmployee:
-		return true
-	case Invite:
-		return true
-	case Link:
-		return true
-	case Reactivate:
-		return true
-	case Recover:
-		return true
-	case Unlink:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for IAMRoleChangeAction.
-const (
-	AssignRole IAMRoleChangeAction = "assign_role"
-	CreateRole IAMRoleChangeAction = "create_role"
-	EditRole   IAMRoleChangeAction = "edit_role"
-	RetireRole IAMRoleChangeAction = "retire_role"
-	RevokeRole IAMRoleChangeAction = "revoke_role"
-)
-
-// Valid indicates whether the value is a known member of the IAMRoleChangeAction enum.
-func (e IAMRoleChangeAction) Valid() bool {
-	switch e {
-	case AssignRole:
+	case Assign:
 		return true
 	case CreateRole:
 		return true
+	case CreateUser:
+		return true
+	case Deactivate:
+		return true
 	case EditRole:
 		return true
-	case RetireRole:
-		return true
-	case RevokeRole:
+	case Revoke:
 		return true
 	default:
 		return false
@@ -105,6 +71,53 @@ func (e SourceModeHistoryVersionState) Valid() bool {
 	}
 }
 
+// AccessAdmin defines model for AccessAdmin.
+type AccessAdmin struct {
+	Permissions []string     `json:"permissions"`
+	Roles       []AccessRole `json:"roles"`
+	Users       []AccessUser `json:"users"`
+}
+
+// AccessAssignment defines model for AccessAssignment.
+type AccessAssignment struct {
+	AssignmentId string `json:"assignment_id"`
+	RoleId       string `json:"role_id"`
+}
+
+// AccessChange defines model for AccessChange.
+type AccessChange struct {
+	Action       AccessChangeAction `json:"action"`
+	AssignmentId *string            `json:"assignment_id,omitempty"`
+	Email        *string            `json:"email,omitempty"`
+	Name         *string            `json:"name,omitempty"`
+	Permissions  *[]string          `json:"permissions,omitempty"`
+	RoleId       *string            `json:"role_id,omitempty"`
+	Subject      *string            `json:"subject,omitempty"`
+	UserId       *string            `json:"user_id,omitempty"`
+	Version      *string            `json:"version,omitempty"`
+}
+
+// AccessChangeAction defines model for AccessChange.Action.
+type AccessChangeAction string
+
+// AccessRole defines model for AccessRole.
+type AccessRole struct {
+	Id          string   `json:"id"`
+	Name        string   `json:"name"`
+	Permissions []string `json:"permissions"`
+	Version     string   `json:"version"`
+}
+
+// AccessUser defines model for AccessUser.
+type AccessUser struct {
+	Assignments []AccessAssignment `json:"assignments"`
+	Email       string             `json:"email"`
+	Id          string             `json:"id"`
+	Name        string             `json:"name"`
+	Status      string             `json:"status"`
+	Version     string             `json:"version"`
+}
+
 // CheckRequest A link to open before saving it, from the **Check link** button.
 //
 // Attributes:
@@ -125,174 +138,6 @@ type CheckRequest struct {
 	// SourceLayer Layer to sample for a WFS service.
 	SourceLayer *string `json:"source_layer,omitempty"`
 	State       string  `json:"state"`
-}
-
-// IAMAccessRead defines model for IAMAccessRead.
-type IAMAccessRead struct {
-	Assignments []IAMAssignment `json:"assignments"`
-	Permissions []string        `json:"permissions"`
-}
-
-// IAMAssignment The assignment instance ID and current role version are both required for revocation. Retired roles contribute no permissions.
-type IAMAssignment struct {
-	AssignmentId string   `json:"assignment_id"`
-	Name         string   `json:"name"`
-	Permissions  []string `json:"permissions"`
-
-	// RoleId Positive decimal string through 9223372036854775807. Preserve as text.
-	RoleId IAMDecimal `json:"role_id"`
-
-	// Version Positive decimal string through 9223372036854775807. Preserve as text.
-	Version IAMDecimal `json:"version"`
-}
-
-// IAMDecimal Positive decimal string through 9223372036854775807. Preserve as text.
-type IAMDecimal = string
-
-// IAMEmployee defines model for IAMEmployee.
-type IAMEmployee struct {
-	Email string `json:"email"`
-
-	// Id Positive decimal string through 9223372036854775807. Preserve as text.
-	Id             IAMDecimal `json:"id"`
-	Name           string     `json:"name"`
-	PendingEffects []string   `json:"pending_effects"`
-	Status         string     `json:"status"`
-
-	// Version Positive decimal string through 9223372036854775807. Preserve as text.
-	Version IAMDecimal `json:"version"`
-}
-
-// IAMEmployeeChange Create requires name and email. All other commands require user_id and the current employee version. Edit replaces name and email. Invite requires issuer and an exact subject or a provider-bound invitation. Link and recover require issuer and subject. Recover and unlink require link_id. Confirm requires enrollment_id and independent approval for privileged links and recovery.
-type IAMEmployeeChange struct {
-	Action       IAMEmployeeChangeAction `json:"action"`
-	Email        string                  `json:"email,omitempty"`
-	EnrollmentId string                  `json:"enrollment_id,omitempty"`
-	Issuer       string                  `json:"issuer,omitempty"`
-
-	// LinkId Positive decimal string through 9223372036854775807. Preserve as text.
-	LinkId  IAMDecimal `json:"link_id,omitempty"`
-	Name    string     `json:"name,omitempty"`
-	Subject string     `json:"subject,omitempty"`
-
-	// UserId Positive decimal string through 9223372036854775807. Preserve as text.
-	UserId IAMDecimal `json:"user_id,omitempty"`
-
-	// Version Positive decimal string through 9223372036854775807. Preserve as text.
-	Version IAMDecimal `json:"version,omitempty"`
-}
-
-// IAMEmployeeChangeAction defines model for IAMEmployeeChange.Action.
-type IAMEmployeeChangeAction string
-
-// IAMEmployeeResult The committed decision and any external effect state. An empty enrollment_id means this command did not open an enrollment. Unsupported or ambiguous invitations require review.
-type IAMEmployeeResult struct {
-	EnrollmentId string `json:"enrollment_id"`
-	OperationId  string `json:"operation_id"`
-	State        string `json:"state"`
-
-	// UserId Positive decimal string through 9223372036854775807. Preserve as text.
-	UserId IAMDecimal `json:"user_id"`
-
-	// Version Positive decimal string through 9223372036854775807. Preserve as text.
-	Version IAMDecimal `json:"version"`
-}
-
-// IAMEnrollment defines model for IAMEnrollment.
-type IAMEnrollment struct {
-	Action    string    `json:"action"`
-	ExpiresAt time.Time `json:"expires_at"`
-	Id        string    `json:"id"`
-
-	// RequestedBy Positive decimal string through 9223372036854775807. Preserve as text.
-	RequestedBy IAMDecimal `json:"requested_by"`
-	State       string     `json:"state"`
-}
-
-// IAMEnrollmentProof defines model for IAMEnrollmentProof.
-type IAMEnrollmentProof struct {
-	EnrollmentId string `json:"enrollment_id"`
-}
-
-// IAMError defines model for IAMError.
-type IAMError struct {
-	Detail string `json:"detail"`
-}
-
-// IAMEvent Safe audit summary. An actor ID of zero indicates a service or unauthenticated actor.
-type IAMEvent struct {
-	Action string `json:"action"`
-
-	// ActorId Decimal actor ID, or "0" for a service or unauthenticated actor.
-	ActorId       string `json:"actor_id"`
-	ActorKind     string `json:"actor_kind"`
-	CorrelationId string `json:"correlation_id"`
-
-	// Id Positive decimal string through 9223372036854775807. Preserve as text.
-	Id         IAMDecimal `json:"id"`
-	OccurredAt time.Time  `json:"occurred_at"`
-	Outcome    string     `json:"outcome"`
-	ReasonCode string     `json:"reason_code"`
-	TargetId   string     `json:"target_id"`
-	TargetType string     `json:"target_type"`
-}
-
-// IAMLink defines model for IAMLink.
-type IAMLink struct {
-	// Id Positive decimal string through 9223372036854775807. Preserve as text.
-	Id      IAMDecimal `json:"id"`
-	Issuer  string     `json:"issuer"`
-	Retired bool       `json:"retired"`
-	Subject string     `json:"subject"`
-}
-
-// IAMPermission defines model for IAMPermission.
-type IAMPermission struct {
-	Administrative bool   `json:"administrative"`
-	Name           string `json:"name"`
-}
-
-// IAMRole defines model for IAMRole.
-type IAMRole struct {
-	// Id Positive decimal string through 9223372036854775807. Preserve as text.
-	Id          IAMDecimal `json:"id"`
-	Name        string     `json:"name"`
-	Permissions []string   `json:"permissions"`
-	Retired     bool       `json:"retired"`
-
-	// Version Positive decimal string through 9223372036854775807. Preserve as text.
-	Version IAMDecimal `json:"version"`
-}
-
-// IAMRoleChange Create or edit with a name and the complete permission list. Every command except creation requires role_id and the current role version. Assign and revoke require user_id. Revoke also requires assignment_id from the current effective access response.
-type IAMRoleChange struct {
-	Action       IAMRoleChangeAction `json:"action"`
-	AssignmentId string              `json:"assignment_id,omitempty"`
-	Name         string              `json:"name,omitempty"`
-	Permissions  []string            `json:"permissions,omitempty"`
-
-	// RoleId Positive decimal string through 9223372036854775807. Preserve as text.
-	RoleId IAMDecimal `json:"role_id,omitempty"`
-
-	// UserId Positive decimal string through 9223372036854775807. Preserve as text.
-	UserId IAMDecimal `json:"user_id,omitempty"`
-
-	// Version Positive decimal string through 9223372036854775807. Preserve as text.
-	Version IAMDecimal `json:"version,omitempty"`
-}
-
-// IAMRoleChangeAction defines model for IAMRoleChange.Action.
-type IAMRoleChangeAction string
-
-// IAMRoleResult defines model for IAMRoleResult.
-type IAMRoleResult struct {
-	OperationId string `json:"operation_id"`
-
-	// RoleId Positive decimal string through 9223372036854775807. Preserve as text.
-	RoleId IAMDecimal `json:"role_id"`
-
-	// Version Positive decimal string through 9223372036854775807. Preserve as text.
-	Version IAMDecimal `json:"version"`
 }
 
 // LayerRead A layer, with the names the admin page shows.
@@ -571,53 +416,11 @@ type StateRead struct {
 	Name string `json:"name"`
 }
 
-// IAMListAuditParams defines parameters for IAMListAudit.
-type IAMListAuditParams struct {
-	// Before Exclusive ID cursor. Omit for the first page of up to 100 entries.
-	Before *IAMDecimal `form:"before,omitempty" json:"before,omitempty"`
-}
-
-// IAMListEmployeesParams defines parameters for IAMListEmployees.
-type IAMListEmployeesParams struct {
-	// After Exclusive ID cursor. Omit for the first page of up to 100 entries.
-	After *IAMDecimal `form:"after,omitempty" json:"after,omitempty"`
-}
-
-// IAMChangeEmployeeParams defines parameters for IAMChangeEmployee.
-type IAMChangeEmployeeParams struct {
-	// IdempotencyKey Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.
-	IdempotencyKey string `json:"Idempotency-Key"`
-}
-
-// IAMProveEnrollmentParams defines parameters for IAMProveEnrollment.
-type IAMProveEnrollmentParams struct {
-	// IdempotencyKey Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.
-	IdempotencyKey string `json:"Idempotency-Key"`
-}
-
-// IAMListRolesParams defines parameters for IAMListRoles.
-type IAMListRolesParams struct {
-	// After Exclusive ID cursor. Omit for the first page of up to 100 entries.
-	After *IAMDecimal `form:"after,omitempty" json:"after,omitempty"`
-}
-
-// IAMChangeRoleParams defines parameters for IAMChangeRole.
-type IAMChangeRoleParams struct {
-	// IdempotencyKey Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.
-	IdempotencyKey string `json:"Idempotency-Key"`
-}
-
 // ReferenceStartLoadsJSONBody defines body for ReferenceStartLoads for application/json ContentType.
 type ReferenceStartLoadsJSONBody = []LoadRequest
 
-// IAMChangeEmployeeJSONRequestBody defines body for IAMChangeEmployee for application/json ContentType.
-type IAMChangeEmployeeJSONRequestBody = IAMEmployeeChange
-
-// IAMProveEnrollmentJSONRequestBody defines body for IAMProveEnrollment for application/json ContentType.
-type IAMProveEnrollmentJSONRequestBody = IAMEnrollmentProof
-
-// IAMChangeRoleJSONRequestBody defines body for IAMChangeRole for application/json ContentType.
-type IAMChangeRoleJSONRequestBody = IAMRoleChange
+// ChangeAccessAdminJSONRequestBody defines body for ChangeAccessAdmin for application/json ContentType.
+type ChangeAccessAdminJSONRequestBody = AccessChange
 
 // ReferenceStartLoadsJSONRequestBody defines body for ReferenceStartLoads for application/json ContentType.
 type ReferenceStartLoadsJSONRequestBody = ReferenceStartLoadsJSONBody
@@ -639,36 +442,12 @@ type ServerInterface interface {
 	// HealthHealthCheck Health Check
 	// (GET /api/health)
 	HealthHealthCheck(w http.ResponseWriter, r *http.Request)
-	// IAMListAudit List audit events by descending ID
-	// (GET /api/v1/iam/audit)
-	IAMListAudit(w http.ResponseWriter, r *http.Request, params IAMListAuditParams)
-	// IAMListEmployees List employees by ascending ID
-	// (GET /api/v1/iam/employees)
-	IAMListEmployees(w http.ResponseWriter, r *http.Request, params IAMListEmployeesParams)
-	// IAMChangeEmployee Manage employees, invitations and links with full administrative authority
-	// (POST /api/v1/iam/employees)
-	IAMChangeEmployee(w http.ResponseWriter, r *http.Request, params IAMChangeEmployeeParams)
-	// IAMGetAccess Read effective access and contributing assignments
-	// (GET /api/v1/iam/employees/{id}/access)
-	IAMGetAccess(w http.ResponseWriter, r *http.Request, id IAMDecimal)
-	// IAMListEnrollments List employee enrollments
-	// (GET /api/v1/iam/employees/{id}/enrollments)
-	IAMListEnrollments(w http.ResponseWriter, r *http.Request, id IAMDecimal)
-	// IAMListLinks List employee identity links
-	// (GET /api/v1/iam/employees/{id}/links)
-	IAMListLinks(w http.ResponseWriter, r *http.Request, id IAMDecimal)
-	// IAMProveEnrollment Prove the intended account with fresh provider authentication
-	// (POST /api/v1/iam/enrollments/prove)
-	IAMProveEnrollment(w http.ResponseWriter, r *http.Request, params IAMProveEnrollmentParams)
-	// IAMListPermissions List registered permissions
-	// (GET /api/v1/iam/permissions)
-	IAMListPermissions(w http.ResponseWriter, r *http.Request)
-	// IAMListRoles List roles by ascending ID
-	// (GET /api/v1/iam/roles)
-	IAMListRoles(w http.ResponseWriter, r *http.Request, params IAMListRolesParams)
-	// IAMChangeRole Manage roles and assignments with full administrative authority
-	// (POST /api/v1/iam/roles)
-	IAMChangeRole(w http.ResponseWriter, r *http.Request, params IAMChangeRoleParams)
+
+	// (GET /api/v1/admin/access)
+	GetAccessAdmin(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/v1/admin/access)
+	ChangeAccessAdmin(w http.ResponseWriter, r *http.Request)
 	// ReferenceListLayers List Layers
 	// (GET /api/v1/reference/layers)
 	ReferenceListLayers(w http.ResponseWriter, r *http.Request)
@@ -716,63 +495,13 @@ func (_ Unimplemented) HealthHealthCheck(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// IAMListAudit List audit events by descending ID
-// (GET /api/v1/iam/audit)
-func (_ Unimplemented) IAMListAudit(w http.ResponseWriter, r *http.Request, params IAMListAuditParams) {
+// (GET /api/v1/admin/access)
+func (_ Unimplemented) GetAccessAdmin(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// IAMListEmployees List employees by ascending ID
-// (GET /api/v1/iam/employees)
-func (_ Unimplemented) IAMListEmployees(w http.ResponseWriter, r *http.Request, params IAMListEmployeesParams) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// IAMChangeEmployee Manage employees, invitations and links with full administrative authority
-// (POST /api/v1/iam/employees)
-func (_ Unimplemented) IAMChangeEmployee(w http.ResponseWriter, r *http.Request, params IAMChangeEmployeeParams) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// IAMGetAccess Read effective access and contributing assignments
-// (GET /api/v1/iam/employees/{id}/access)
-func (_ Unimplemented) IAMGetAccess(w http.ResponseWriter, r *http.Request, id IAMDecimal) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// IAMListEnrollments List employee enrollments
-// (GET /api/v1/iam/employees/{id}/enrollments)
-func (_ Unimplemented) IAMListEnrollments(w http.ResponseWriter, r *http.Request, id IAMDecimal) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// IAMListLinks List employee identity links
-// (GET /api/v1/iam/employees/{id}/links)
-func (_ Unimplemented) IAMListLinks(w http.ResponseWriter, r *http.Request, id IAMDecimal) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// IAMProveEnrollment Prove the intended account with fresh provider authentication
-// (POST /api/v1/iam/enrollments/prove)
-func (_ Unimplemented) IAMProveEnrollment(w http.ResponseWriter, r *http.Request, params IAMProveEnrollmentParams) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// IAMListPermissions List registered permissions
-// (GET /api/v1/iam/permissions)
-func (_ Unimplemented) IAMListPermissions(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// IAMListRoles List roles by ascending ID
-// (GET /api/v1/iam/roles)
-func (_ Unimplemented) IAMListRoles(w http.ResponseWriter, r *http.Request, params IAMListRolesParams) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// IAMChangeRole Manage roles and assignments with full administrative authority
-// (POST /api/v1/iam/roles)
-func (_ Unimplemented) IAMChangeRole(w http.ResponseWriter, r *http.Request, params IAMChangeRoleParams) {
+// (POST /api/v1/admin/access)
+func (_ Unimplemented) ChangeAccessAdmin(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -871,30 +600,11 @@ func (siw *ServerInterfaceWrapper) HealthHealthCheck(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
-// IAMListAudit operation middleware
-func (siw *ServerInterfaceWrapper) IAMListAudit(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params IAMListAuditParams
-
-	// ------------- Optional query parameter "before" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
-		}
-		return
-	}
+// GetAccessAdmin operation middleware
+func (siw *ServerInterfaceWrapper) GetAccessAdmin(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.IAMListAudit(w, r, params)
+		siw.Handler.GetAccessAdmin(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -904,290 +614,11 @@ func (siw *ServerInterfaceWrapper) IAMListAudit(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
-// IAMListEmployees operation middleware
-func (siw *ServerInterfaceWrapper) IAMListEmployees(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params IAMListEmployeesParams
-
-	// ------------- Optional query parameter "after" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
-		}
-		return
-	}
+// ChangeAccessAdmin operation middleware
+func (siw *ServerInterfaceWrapper) ChangeAccessAdmin(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.IAMListEmployees(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// IAMChangeEmployee operation middleware
-func (siw *ServerInterfaceWrapper) IAMChangeEmployee(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params IAMChangeEmployeeParams
-
-	headers := r.Header
-
-	// ------------- Required header parameter "Idempotency-Key" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
-		var IdempotencyKey string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
-			return
-		}
-
-		params.IdempotencyKey = IdempotencyKey
-
-	} else {
-		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.IAMChangeEmployee(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// IAMGetAccess operation middleware
-func (siw *ServerInterfaceWrapper) IAMGetAccess(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id IAMDecimal
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.IAMGetAccess(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// IAMListEnrollments operation middleware
-func (siw *ServerInterfaceWrapper) IAMListEnrollments(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id IAMDecimal
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.IAMListEnrollments(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// IAMListLinks operation middleware
-func (siw *ServerInterfaceWrapper) IAMListLinks(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id IAMDecimal
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.IAMListLinks(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// IAMProveEnrollment operation middleware
-func (siw *ServerInterfaceWrapper) IAMProveEnrollment(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params IAMProveEnrollmentParams
-
-	headers := r.Header
-
-	// ------------- Required header parameter "Idempotency-Key" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
-		var IdempotencyKey string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
-			return
-		}
-
-		params.IdempotencyKey = IdempotencyKey
-
-	} else {
-		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.IAMProveEnrollment(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// IAMListPermissions operation middleware
-func (siw *ServerInterfaceWrapper) IAMListPermissions(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.IAMListPermissions(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// IAMListRoles operation middleware
-func (siw *ServerInterfaceWrapper) IAMListRoles(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params IAMListRolesParams
-
-	// ------------- Optional query parameter "after" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.IAMListRoles(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// IAMChangeRole operation middleware
-func (siw *ServerInterfaceWrapper) IAMChangeRole(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params IAMChangeRoleParams
-
-	headers := r.Header
-
-	// ------------- Required header parameter "Idempotency-Key" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
-		var IdempotencyKey string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
-			return
-		}
-
-		params.IdempotencyKey = IdempotencyKey
-
-	} else {
-		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.IAMChangeRole(w, r, params)
+		siw.Handler.ChangeAccessAdmin(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1543,34 +974,10 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/v1/reference/sources/import", wrapper.ReferenceImportSources)
 	})
 	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/api/v1/iam/employees", wrapper.IAMListEmployees)
+		r.Get(options.BaseURL+"/api/v1/admin/access", wrapper.GetAccessAdmin)
 	})
 	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/api/v1/iam/employees", wrapper.IAMChangeEmployee)
-	})
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/api/v1/iam/roles", wrapper.IAMListRoles)
-	})
-	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/api/v1/iam/roles", wrapper.IAMChangeRole)
-	})
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/api/v1/iam/audit", wrapper.IAMListAudit)
-	})
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/api/v1/iam/permissions", wrapper.IAMListPermissions)
-	})
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/api/v1/iam/employees/{id}/access", wrapper.IAMGetAccess)
-	})
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/api/v1/iam/employees/{id}/links", wrapper.IAMListLinks)
-	})
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/api/v1/iam/employees/{id}/enrollments", wrapper.IAMListEnrollments)
-	})
-	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/api/v1/iam/enrollments/prove", wrapper.IAMProveEnrollment)
+		r.Post(options.BaseURL+"/api/v1/admin/access", wrapper.ChangeAccessAdmin)
 	})
 
 	return r
@@ -1581,142 +988,116 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"x1ve6Ovr6+v/PwA=",
+	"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",
+	"3d3/DgA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

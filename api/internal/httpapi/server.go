@@ -35,7 +35,7 @@ func New(version string, ready func(context.Context) error, catalog CatalogAcces
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(contract)
 	})
-	return HandlerWithOptions(handler, ChiServerOptions{BaseRouter: router, ErrorHandlerFunc: handler.parameterError})
+	return HandlerWithOptions(handler, ChiServerOptions{BaseRouter: router, Middlewares: []MiddlewareFunc{handler.authorizeAdmin}})
 }
 
 func (s server) HealthHealthCheck(w http.ResponseWriter, _ *http.Request) {

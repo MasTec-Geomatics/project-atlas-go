@@ -12,6 +12,8 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      DEV_TARGET: ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,5 +22,5 @@ jobs:
         with:
           just-version: 1.59.0
       - run: just build-dev
-      - run: just versions
+      - run: just tool-versions
       - run: just verify-workflow
