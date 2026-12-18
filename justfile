@@ -111,8 +111,11 @@ shell: dev
 stop:
     {{ compose }} down
 
-versions:
-    {{ run }} -T development bash -ec 'mise --version; just --version; go version; bun --version; node --version; golangci-lint version; ogr2ogr --version; sfw --version; codex --version; claude --version; coderabbit --version'
+tool-versions:
+    {{ run }} -T development bash -ec 'mise --version; just --version; go version; bun --version; node --version; golangci-lint version; ogr2ogr --version; sfw --version'
+
+versions: tool-versions
+    {{ run }} -T development bash -ec 'codex --version; claude --version; coderabbit --version'
 
 login-codex: (check-volumes "codex")
     {{ run }} codex codex login --device-auth
@@ -393,6 +396,9 @@ lint: api-analysis web-lint
 api-security:
     cd api && sfw go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
+web-security:
+    cd web && bun audit
+
 api-unit:
     cd api && go test -race -cover -skip '{{ integration }}' ./...
 
@@ -420,9 +426,9 @@ build: api-build web-build
 # CI uses the same component recipes in independent jobs.
 verify-api: _ready api-deps api-contract api-lint api-test api-build api-security
 
-verify-web: _ready web-deps web-contract web-format-check web-lint web-test web-build
+verify-web: _ready web-deps web-contract web-format-check web-lint web-test web-build web-security
 
-verify: _ready validate deps api-contract web-contract format-check lint test test-integration test-acceptance build api-security
+verify: _ready validate deps api-contract web-contract format-check lint test test-integration test-acceptance build api-security web-security
 
 local-up:
     docker compose --env-file deploy/local/doppler.env.example -f deploy/local/compose.yaml up --build --wait

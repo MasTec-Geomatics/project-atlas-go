@@ -113,13 +113,15 @@ images and current vulnerability data.
 | `test-acceptance` | Run every Bash suite in tests/acceptance with a read-only checkout, loopback only and no provider state |
 | `build` | Go build across api and TypeScript plus Vite+ build in web |
 | `api-security` | Run pinned govulncheck against current vulnerability data. Errors and reachable findings fail verification. |
+| `web-security` | Run Bun’s built-in audit on the frontend lockfile, including development dependencies. |
 
 The API and Web workflows invoke `verify-api` and `verify-web`. They share
 the component recipes with local verification, including oapi-codegen,
-sqlc and Orval regeneration. The Verify workflow builds the tool image
-with `build-dev`, smoke-tests the CLIs and runs `verify-workflow` for
+sqlc and Orval regeneration. The Verify workflow sets `DEV_TARGET=ci` to build only the
+shared tools, checks `just tool-versions` and runs `verify-workflow` for
 tooling, isolation, recovery and acceptance. Each job must pass.
-The vulnerability scan runs after tests and builds so a new advisory
+Local `just build-dev` also installs the agent CLIs, checked by `just versions`.
+The vulnerability scans run after tests and builds so a new advisory
 does not hide their results.
 
 Keep the `integration` expression in the justfile current when adding
