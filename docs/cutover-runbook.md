@@ -4,7 +4,7 @@ Production adoption requires owner approval and an approved maintenance window. 
 
 Before cutover, rehearse the maintainer’s unsaved-link inspection workflow (SRC-02) with approved providers. The installed-source checks route does not inspect candidate links.
 
-For a candidate containing centralized IAM, apply the [identity migration and rollback gates](iam-roadmap.md#migration-and-rollback) before routing traffic. Never restore an older authorization path that would reinstate revoked access.
+Follow the [access transition](identity-foundation.md#upgrading-an-existing-installation) before routing traffic. Keep obsolete authorization paths offline so rollback cannot reinstate revoked access.
 
 ## Inventory and rehearse
 
@@ -57,7 +57,7 @@ Repeat the approval check after the frozen import, before enabling workers. Neve
 2. Freeze Python source edits, including the separate administration interface and direct writes. Quiesce Python publication and scheduling. Reject new submission, drain or explicitly cancel running work, verify its queue is empty, and record the last successful publication per scope.
 3. After all writes stop, capture a fresh recovery backup and role inventory. Record the recovery point and checksum, verify a restore in isolation, and keep this backup separate from rehearsal data. Stop if verification fails.
 4. Export the frozen Python catalog again in a read-only transaction. Apply approved migrations and import this export only after rehearsal succeeds. Compare every source by ID, coverage, provider, retrieval settings, filters, enabled and heavy flags, licensing and attribution against the active Go revisions. Check publication views and grants. Resolve discrepancies before switching, including existing IDs skipped by the importer. Retain the verified export for rollback.
-5. Verify candidate API readiness, Clerk roles, the isolated worker queue, stage telemetry and capacity. Bring up the Go workers after the Python publisher is confirmed quiescent.
+5. Verify candidate API readiness, Clerk authentication, Atlas permissions, the ETL queue, stage telemetry and capacity. Bring up the Go workers after the Python publisher is confirmed quiescent.
 6. Switch the frontend and API together through Traefik. Keep Python read-only and enable Go edits only after catalog verification. Smoke-test sign-in, layer browse, an approved load, stage monitoring, and QGIS read connectivity. Record telemetry and run IDs.
 7. Keep the prior Python images and configuration available during the rollback window. Review load outcomes, provider failures and reference grants before closing the window.
 

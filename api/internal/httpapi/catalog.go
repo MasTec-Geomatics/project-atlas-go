@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/identity"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/monitor"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
@@ -23,7 +25,7 @@ type Authorizer interface {
 }
 
 type CatalogAccess struct {
-	IAM        *IAMAccess
+	Admin      *pgxpool.Pool
 	Reader     Catalog
 	Authorizer Authorizer
 	Loads      LoadAccess

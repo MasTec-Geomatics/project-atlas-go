@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Acceptance test IAM-3-B03 (docs/iam-acceptance.md): the public API contract
+# Acceptance test for host-only initialization: the public API contract
 # has no bootstrap path or operation, under any HTTP method.
 # Reads only the published contract: no server, database or network is used.
 
@@ -61,7 +61,7 @@ fixture() {
     printf '{"paths":{"/a":%s},"components":{"pathItems":{"t":%s}}}' "$2" "$3" >"$tmp/$1.json"
     actual="$(jq -r "$program" "$tmp/$1.json")"
     if [[ "$actual" != "$4" ]]; then
-        printf 'FAIL IAM-3-B03 self-check %s: got [%s]\n' "$1" "$actual" >&2
+        printf 'FAIL bootstrap self-check %s: got [%s]\n' "$1" "$actual" >&2
         exit 1
     fi
 }
@@ -74,8 +74,8 @@ fixture target "{$ref}" "$boot" "$finding"
 report="$(jq -r "$program" "$root/contracts/openapi.json")"
 
 if [[ -n "$report" ]]; then
-    printf 'FAIL IAM-3-B03:\n%s\n' "$report" >&2
+    printf 'FAIL bootstrap:\n%s\n' "$report" >&2
     exit 1
 fi
 
-printf 'IAM-3-B03: no bootstrap route in the public contract\n'
+printf 'bootstrap: no bootstrap route in the public contract\n'

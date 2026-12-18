@@ -6,13 +6,13 @@ Project atlas {
   database_type: 'PostgreSQL'
   Note: '''
   Geomatics working data. Public GIS layers live in the separate reference database (ADR 0017).
-  Audit operational writes in audit.record_changes and IAM decisions in audit.iam_events. Exclude audit sinks and all secret material.
+  Audit operational writes in audit.record_changes and application access changes in audit.iam_events. Exclude audit sinks and all secret material.
   '''
 }
 
 // ---------------------------------------------------------------
-// Target under accepted Go ADR 0028. Remaining domain tables derive from the Python design.
-// Implemented atlas_auth.reference_roles is migration input only.
+// Application access under Go ADR 0016. Remaining domain tables derive from the Python design.
+// This logical model omits historical and migration-only tables.
 
 Table atlas_auth.users {
   id bigint [pk, increment]
@@ -20,7 +20,7 @@ Table atlas_auth.users {
   email text [not null, note: 'Contact only. Never use as a linking key.']
   status text [not null, note: 'pending, active or inactive']
   authentication_cutoff timestamptz
-  deactivation_id uuid [note: 'Current deactivation operation. Cleared on activation.']
+  deactivation_id uuid [note: 'Retained for historical attribution only.']
   version bigint [not null, default: 1]
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
@@ -52,8 +52,10 @@ Table atlas_auth.permissions {
   administrative boolean [not null, default: false]
 }
 
-Table atlas_auth.recovery_seal {
+Table atlas_auth.bootstrap {
   singleton boolean [pk, default: true]
+  user_id bigint [not null, ref: > atlas_auth.users.id]
+  sealed_at timestamptz [not null]
 }
 
 Table atlas_auth.phase3_links {
@@ -62,71 +64,6 @@ Table atlas_auth.phase3_links {
 
 Table atlas_auth.policy_activation {
   singleton boolean [pk, default: true]
-}
-
-Table atlas_auth.policy_receipts {
-  actor_id bigint [not null, ref: > atlas_auth.users.id]
-  key_hash bytea [not null]
-  request_hash bytea [not null]
-  role_id bigint [not null, ref: > atlas_auth.roles.id]
-  version bigint [not null]
-  operation_id uuid [unique, not null]
-  indexes {
-    (actor_id, key_hash) [pk]
-  }
-}
-
-Table atlas_auth.seed_permissions {
-  role_id bigint [not null, ref: > atlas_auth.roles.id]
-  permission text [not null, ref: > atlas_auth.permissions.name]
-  indexes {
-    (role_id, permission) [pk]
-  }
-}
-
-Table atlas_auth.seed_assignments {
-  user_id bigint [not null, ref: > atlas_auth.users.id]
-  role_id bigint [not null, ref: > atlas_auth.roles.id]
-  indexes {
-    (user_id, role_id) [pk]
-  }
-}
-
-Table atlas_auth.enrollments {
-  id uuid [pk]
-  user_id bigint [not null, ref: > atlas_auth.users.id]
-  action text [not null]
-  issuer text [not null]
-  subject text [not null]
-  link_id bigint [ref: > atlas_auth.external_identities.id]
-  requested_by bigint [not null, ref: > atlas_auth.users.id]
-  independent boolean [not null]
-  expires_at timestamptz [not null]
-  state text [not null]
-}
-
-Table atlas_auth.lifecycle_receipts {
-  actor_scope bytea [not null]
-  key_hash bytea [not null]
-  request_hash bytea [not null]
-  operation_id uuid [not null, unique]
-  user_id bigint [not null, ref: > atlas_auth.users.id]
-  version bigint [not null]
-  enrollment_id uuid [ref: > atlas_auth.enrollments.id]
-  state text [not null]
-  indexes {
-    (actor_scope, key_hash) [pk]
-  }
-}
-
-Table atlas_auth.external_effects {
-  operation_id uuid [not null]
-  user_id bigint [not null, ref: > atlas_auth.users.id]
-  kind text [not null]
-  state text [not null]
-  indexes {
-    (operation_id, user_id, kind) [pk]
-  }
 }
 
 Table atlas_auth.user_roles {
@@ -147,48 +84,6 @@ Table atlas_auth.role_permissions {
   }
 }
 
-Table atlas_auth.database_accounts {
-  id bigint [pk, increment]
-  user_id bigint [not null, ref: > atlas_auth.users.id]
-  cluster_key text [not null]
-  login_name text [not null]
-  desired_state text [not null, note: 'setup, enabled, disabled or revoked']
-  generation bigint [not null]
-  indexes {
-    (user_id, cluster_key) [unique]
-    (cluster_key, login_name) [unique]
-  }
-}
-
-Table atlas_auth.approved_database_roles {
-  id bigint [pk, increment]
-  group_name text [unique, not null, note: 'Closed set of reference_reader and reference_maintainer']
-}
-
-Table atlas_auth.database_role_grants {
-  account_id bigint [pk, ref: - atlas_auth.database_accounts.id]
-  database_role_id bigint [not null, ref: > atlas_auth.approved_database_roles.id]
-  Note: 'Desired direct group only. Absence means no grant.'
-}
-
-Table atlas_auth.operations {
-  id bigint [pk, increment]
-  actor_id bigint [not null, ref: > atlas_auth.users.id]
-  target_user_id bigint [ref: > atlas_auth.users.id]
-  account_id bigint [ref: > atlas_auth.database_accounts.id]
-  action text [not null]
-  request_key uuid [not null]
-  safe_request_fingerprint text [not null]
-  generation bigint [not null]
-  state text [not null]
-  created_at timestamptz [not null]
-  indexes {
-    (actor_id, request_key) [unique]
-    (state, created_at)
-  }
-  Note: 'Exactly one target, employee for invitations or account for SQL operations. No credential payload.'
-}
-
 Table audit.iam_events {
   id bigint [pk, increment]
   occurred_at timestamptz [not null]
@@ -201,7 +96,6 @@ Table audit.iam_events {
   outcome text [not null]
   reason_code text
   correlation_id uuid [not null]
-  operation_id bigint [ref: > atlas_auth.operations.id]
   safe_changes jsonb
   Note: 'Append-only. Only the identifier matching actor_kind is populated. Allowlisted deltas only.'
 }
@@ -460,20 +354,10 @@ TableGroup users_and_roles {
   atlas_auth.roles
   atlas_auth.permissions
   atlas_auth.user_roles
-  atlas_auth.enrollments
-  atlas_auth.lifecycle_receipts
-  atlas_auth.external_effects
   atlas_auth.role_permissions
   atlas_auth.phase3_links
   atlas_auth.policy_activation
-  atlas_auth.recovery_seal
-  atlas_auth.policy_receipts
-  atlas_auth.seed_permissions
-  atlas_auth.seed_assignments
-  atlas_auth.database_accounts
-  atlas_auth.approved_database_roles
-  atlas_auth.database_role_grants
-  atlas_auth.operations
+  atlas_auth.bootstrap
 }
 
 TableGroup projects {

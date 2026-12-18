@@ -142,7 +142,7 @@ it.each([401, 403])("drops protected data and aborts session requests on %i", as
   await act(async () => {
     await expect(referenceListLayers()).rejects.toMatchObject({ status });
   });
-  expect(await screen.findByText("Reference access denied")).toBeVisible();
+  expect(await screen.findByText("Access denied")).toBeVisible();
   expect(screen.queryByText("first session")).not.toBeInTheDocument();
   expect(signals[0]?.aborted).toBe(true);
   await user.click(screen.getByText("Retry access"));

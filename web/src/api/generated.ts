@@ -497,244 +497,68 @@ export interface SourceImportResult {
   applied: boolean;
 }
 
-/**
- * Positive decimal string through 9223372036854775807. Preserve as text.
- * @pattern ^[1-9][0-9]{0,18}$
- */
-export type IAMDecimal = string;
+export interface AccessAssignment {
+  /** @pattern ^[1-9][0-9]{0,18}$ */
+  role_id: string;
+  assignment_id: string;
+}
 
-export interface IAMEmployee {
-  id: IAMDecimal;
-  version: IAMDecimal;
+export interface AccessUser {
+  /** @pattern ^[1-9][0-9]{0,18}$ */
+  id: string;
+  /** @pattern ^[1-9][0-9]{0,18}$ */
+  version: string;
   name: string;
   email: string;
   status: string;
-  pending_effects: string[];
+  assignments: AccessAssignment[];
 }
 
-export interface IAMRole {
-  id: IAMDecimal;
-  version: IAMDecimal;
-  name: string;
-  retired: boolean;
-  permissions: string[];
-}
-
-export interface IAMPermission {
-  name: string;
-  administrative: boolean;
-}
-
-export interface IAMLink {
-  id: IAMDecimal;
-  issuer: string;
-  subject: string;
-  retired: boolean;
-}
-
-export interface IAMEnrollment {
+export interface AccessRole {
+  /** @pattern ^[1-9][0-9]{0,18}$ */
   id: string;
-  action: string;
-  state: string;
-  requested_by: IAMDecimal;
-  expires_at: string;
-}
-
-/**
- * The assignment instance ID and current role version are both required for revocation. Retired roles contribute no permissions.
- */
-export interface IAMAssignment {
-  assignment_id: string;
-  role_id: IAMDecimal;
-  version: IAMDecimal;
+  /** @pattern ^[1-9][0-9]{0,18}$ */
+  version: string;
   name: string;
   permissions: string[];
 }
 
-export interface IAMAccessRead {
+export interface AccessAdmin {
+  users: AccessUser[];
+  roles: AccessRole[];
   permissions: string[];
-  assignments: IAMAssignment[];
 }
 
-/**
- * Safe audit summary. An actor ID of zero indicates a service or unauthenticated actor.
- */
-export interface IAMEvent {
-  id: IAMDecimal;
-  /**
-   * Decimal actor ID, or "0" for a service or unauthenticated actor.
-   * @pattern ^(0|[1-9][0-9]{0,18})$
-   */
-  actor_id: string;
-  occurred_at: string;
-  actor_kind: string;
-  action: string;
-  outcome: string;
-  target_type: string;
-  target_id: string;
-  reason_code: string;
-  correlation_id: string;
-}
+export type AccessChangeAction = (typeof AccessChangeAction)[keyof typeof AccessChangeAction];
 
-export type IAMEmployeeChangeAction =
-  (typeof IAMEmployeeChangeAction)[keyof typeof IAMEmployeeChangeAction];
-
-export const IAMEmployeeChangeAction = {
-  create_employee: "create_employee",
-  edit_employee: "edit_employee",
+export const AccessChangeAction = {
+  create_user: "create_user",
+  activate: "activate",
   deactivate: "deactivate",
-  reactivate: "reactivate",
-  invite: "invite",
-  confirm: "confirm",
-  link: "link",
-  unlink: "unlink",
-  recover: "recover",
-} as const;
-
-/**
- * Create requires name and email. All other commands require user_id and the current employee version. Edit replaces name and email. Invite requires issuer and an exact subject or a provider-bound invitation. Link and recover require issuer and subject. Recover and unlink require link_id. Confirm requires enrollment_id and independent approval for privileged links and recovery.
- */
-export type IAMEmployeeChange = unknown &
-  unknown &
-  unknown &
-  unknown &
-  unknown &
-  unknown & {
-    action: IAMEmployeeChangeAction;
-    user_id?: IAMDecimal;
-    version?: IAMDecimal;
-    name?: string;
-    email?: string;
-    issuer?: string;
-    subject?: string;
-    link_id?: IAMDecimal;
-    enrollment_id?: string;
-  };
-
-export type IAMRoleChangeAction = (typeof IAMRoleChangeAction)[keyof typeof IAMRoleChangeAction];
-
-export const IAMRoleChangeAction = {
+  assign: "assign",
+  revoke: "revoke",
   create_role: "create_role",
   edit_role: "edit_role",
-  retire_role: "retire_role",
-  assign_role: "assign_role",
-  revoke_role: "revoke_role",
 } as const;
 
-/**
- * Create or edit with a name and the complete permission list. Every command except creation requires role_id and the current role version. Assign and revoke require user_id. Revoke also requires assignment_id from the current effective access response.
- */
-export type IAMRoleChange = unknown &
-  unknown &
-  unknown & {
-    action: IAMRoleChangeAction;
-    role_id?: IAMDecimal;
-    version?: IAMDecimal;
-    name?: string;
-    permissions?: string[];
-    user_id?: IAMDecimal;
-    assignment_id?: string;
-  };
-
-export interface IAMEnrollmentProof {
-  enrollment_id: string;
-}
-
-/**
- * The committed decision and any external effect state. An empty enrollment_id means this command did not open an enrollment. Unsupported or ambiguous invitations require review.
- */
-export interface IAMEmployeeResult {
-  user_id: IAMDecimal;
-  version: IAMDecimal;
-  operation_id: string;
-  enrollment_id: string;
-  state: string;
-}
-
-export interface IAMRoleResult {
-  role_id: IAMDecimal;
-  version: IAMDecimal;
-  operation_id: string;
-}
-
-export interface IAMError {
-  detail: string;
+export interface AccessChange {
+  action: AccessChangeAction;
+  /** @pattern ^[1-9][0-9]{0,18}$ */
+  user_id?: string;
+  /** @pattern ^[1-9][0-9]{0,18}$ */
+  role_id?: string;
+  /** @pattern ^[1-9][0-9]{0,18}$ */
+  version?: string;
+  assignment_id?: string;
+  name?: string;
+  email?: string;
+  subject?: string;
+  permissions?: string[];
 }
 
 export type HealthHealthCheck200 = { [key: string]: string };
 
-export type IAMListEmployeesParams = {
-  /** Exclusive ID cursor. Omit for the first page of up to 100 entries. */
-  after?: IAMDecimal;
-};
-
-export type IAMChangeEmployeeHeaders = {
-  /**
-   * Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.
-   * @minLength 1
-   * @maxLength 128
-   */
-  "Idempotency-Key": string;
-};
-
-export type IAMListRolesParams = {
-  /** Exclusive ID cursor. Omit for the first page of up to 100 entries. */
-  after?: IAMDecimal;
-};
-
-export type IAMChangeRoleHeaders = {
-  /**
-   * Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.
-   * @minLength 1
-   * @maxLength 128
-   */
-  "Idempotency-Key": string;
-};
-
-export type IAMListAuditParams = {
-  /** Exclusive ID cursor. Omit for the first page of up to 100 entries. */
-  before?: IAMDecimal;
-};
-
-export type IAMProveEnrollmentHeaders = {
-  /**
-   * Nonblank key of at most 128 UTF-8 bytes. Reuse only for an identical retry of this operation.
-   * @minLength 1
-   * @maxLength 128
-   */
-  "Idempotency-Key": string;
-};
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
-
-const getHeaders = (
-  ...sources: (RequestInit["headers"] | Record<string, string | undefined>)[]
-) => {
-  const seen = new Set<string>();
-  const layers: [string, string | readonly string[]][][] = [];
-  for (const source of sources.reverse()) {
-    if (!source) continue;
-    const entries =
-      source instanceof Headers
-        ? source.entries()
-        : Symbol.iterator in source
-          ? Array.from(
-              source as Iterable<Iterable<string>>,
-              (entry) => Array.from(entry) as [string, string],
-            )
-          : Object.entries<string | readonly string[] | undefined>(source);
-    const layer: [string, string | readonly string[]][] = [];
-    for (const [name, value] of entries) {
-      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, value]);
-    }
-    for (const [name] of layer) seen.add(name.toLowerCase());
-    layers.push(layer);
-  }
-  return Object.fromEntries(layers.reverse().flat()) as Extract<
-    RequestInit["headers"],
-    Record<string, unknown>
-  >;
-};
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
   const result = { queryKey } as T & { queryKey: K };
@@ -2923,870 +2747,91 @@ export const useReferenceImportSources = <
   return useMutation(getReferenceImportSourcesMutationOptions(options), queryClient);
 };
 
-export type iAMListEmployeesResponse200 = {
-  data: IAMEmployee[];
+export type getAccessAdminResponse200 = {
+  data: AccessAdmin;
   status: 200;
 };
 
-export type iAMListEmployeesResponse400 = {
-  data: IAMError;
-  status: 400;
-};
-
-export type iAMListEmployeesResponse401 = {
-  data: IAMError;
+export type getAccessAdminResponse401 = {
+  data: void;
   status: 401;
 };
 
-export type iAMListEmployeesResponse403 = {
-  data: IAMError;
+export type getAccessAdminResponse403 = {
+  data: void;
   status: 403;
 };
 
-export type iAMListEmployeesResponse503 = {
-  data: IAMError;
+export type getAccessAdminResponse503 = {
+  data: void;
   status: 503;
 };
 
-export type iAMListEmployeesResponseSuccess = iAMListEmployeesResponse200 & {
+export type getAccessAdminResponseSuccess = getAccessAdminResponse200 & {
   headers: Headers;
 };
-export type iAMListEmployeesResponseError = (
-  | iAMListEmployeesResponse400
-  | iAMListEmployeesResponse401
-  | iAMListEmployeesResponse403
-  | iAMListEmployeesResponse503
+export type getAccessAdminResponseError = (
+  | getAccessAdminResponse401
+  | getAccessAdminResponse403
+  | getAccessAdminResponse503
 ) & {
   headers: Headers;
 };
 
-export const getIAMListEmployeesUrl = (params?: IAMListEmployeesParams) => {
-  const normalizedParams = new URLSearchParams();
+export type getAccessAdminResponse = getAccessAdminResponseSuccess | getAccessAdminResponseError;
 
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value));
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0
-    ? `/api/v1/iam/employees?${stringifiedParams}`
-    : `/api/v1/iam/employees`;
+export const getGetAccessAdminUrl = () => {
+  return `/api/v1/admin/access`;
 };
 
-/**
- * @summary List employees by ascending ID
- */
-export const iAMListEmployees = async (
-  params?: IAMListEmployeesParams,
+export const getAccessAdmin = async (
   options?: Parameters<typeof customFetch>[1],
-): Promise<iAMListEmployeesResponseSuccess> => {
-  return customFetch<iAMListEmployeesResponseSuccess>(getIAMListEmployeesUrl(params), {
+): Promise<getAccessAdminResponse> => {
+  return customFetch<getAccessAdminResponse>(getGetAccessAdminUrl(), {
     ...options,
     method: "GET",
   });
 };
 
-export const getIAMListEmployeesQueryKey = (params?: IAMListEmployeesParams) => {
-  return [`/api/v1/iam/employees`, ...(params ? [params] : [])] as const;
+export const getGetAccessAdminQueryKey = () => {
+  return [`/api/v1/admin/access`] as const;
 };
 
-export const getIAMListEmployeesQueryOptions = <
-  TData = Awaited<ReturnType<typeof iAMListEmployees>>,
-  TError = ErrorType<IAMError>,
->(
-  params?: IAMListEmployeesParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListEmployees>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getIAMListEmployeesQueryKey(params);
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof iAMListEmployees>>> = ({ signal }) =>
-    iAMListEmployees(params, { signal, ...requestOptions });
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof iAMListEmployees>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
-};
-
-export type IAMListEmployeesQueryResult = NonNullable<Awaited<ReturnType<typeof iAMListEmployees>>>;
-export type IAMListEmployeesQueryError = ErrorType<IAMError>;
-
-/** @summary List employees by ascending ID */
-export function useIAMListEmployees<
-  TData = Awaited<ReturnType<typeof iAMListEmployees>>,
-  TError = ErrorType<IAMError>,
->(
-  params: undefined | IAMListEmployeesParams,
-  options: {
-    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListEmployees>>, TError, TData>> &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof iAMListEmployees>>,
-          TError,
-          Awaited<ReturnType<typeof iAMListEmployees>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List employees by ascending ID */
-export function useIAMListEmployees<
-  TData = Awaited<ReturnType<typeof iAMListEmployees>>,
-  TError = ErrorType<IAMError>,
->(
-  params?: IAMListEmployeesParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListEmployees>>, TError, TData>> &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof iAMListEmployees>>,
-          TError,
-          Awaited<ReturnType<typeof iAMListEmployees>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List employees by ascending ID */
-export function useIAMListEmployees<
-  TData = Awaited<ReturnType<typeof iAMListEmployees>>,
-  TError = ErrorType<IAMError>,
->(
-  params?: IAMListEmployeesParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListEmployees>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List employees by ascending ID */
-export function useIAMListEmployees<
-  TData = Awaited<ReturnType<typeof iAMListEmployees>>,
-  TError = ErrorType<IAMError>,
->(
-  params?: IAMListEmployeesParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListEmployees>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getIAMListEmployeesQueryOptions(params, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-export type iAMChangeEmployeeResponse200 = {
-  data: IAMEmployeeResult;
-  status: 200;
-};
-
-export type iAMChangeEmployeeResponse400 = {
-  data: IAMError;
-  status: 400;
-};
-
-export type iAMChangeEmployeeResponse401 = {
-  data: IAMError;
-  status: 401;
-};
-
-export type iAMChangeEmployeeResponse403 = {
-  data: IAMError;
-  status: 403;
-};
-
-export type iAMChangeEmployeeResponse409 = {
-  data: IAMError;
-  status: 409;
-};
-
-export type iAMChangeEmployeeResponse503 = {
-  data: IAMError;
-  status: 503;
-};
-
-export type iAMChangeEmployeeResponseSuccess = iAMChangeEmployeeResponse200 & {
-  headers: Headers;
-};
-export type iAMChangeEmployeeResponseError = (
-  | iAMChangeEmployeeResponse400
-  | iAMChangeEmployeeResponse401
-  | iAMChangeEmployeeResponse403
-  | iAMChangeEmployeeResponse409
-  | iAMChangeEmployeeResponse503
-) & {
-  headers: Headers;
-};
-
-export const getIAMChangeEmployeeUrl = () => {
-  return `/api/v1/iam/employees`;
-};
-
-/**
- * @summary Manage employees, invitations and links with full administrative authority
- */
-export const iAMChangeEmployee = async (
-  iAMEmployeeChange: IAMEmployeeChange,
-  headers: IAMChangeEmployeeHeaders,
-  options?: Parameters<typeof customFetch>[1],
-): Promise<iAMChangeEmployeeResponseSuccess> => {
-  return customFetch<iAMChangeEmployeeResponseSuccess>(getIAMChangeEmployeeUrl(), {
-    ...options,
-    method: "POST",
-    headers: getHeaders(options?.headers, headers),
-    body: JSON.stringify(iAMEmployeeChange),
-  });
-};
-
-export const getIAMChangeEmployeeMutationKey = () => ["iAMChangeEmployee"] as const;
-
-export const getIAMChangeEmployeeMutationOptions = <
-  TError = ErrorType<IAMError>,
-  TContext = unknown,
+export const getGetAccessAdminQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAccessAdmin>>,
+  TError = ErrorType<void>,
 >(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof iAMChangeEmployee>>,
-    TError,
-    IAMChangeEmployeeMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof iAMChangeEmployee>>,
-  TError,
-  IAMChangeEmployeeMutationVariables,
-  TContext
-> => {
-  const mutationKey = getIAMChangeEmployeeMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof iAMChangeEmployee>>,
-    IAMChangeEmployeeMutationVariables
-  > = (props) => {
-    const { data, headers } = props ?? {};
-
-    return iAMChangeEmployee(data, headers, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type IAMChangeEmployeeMutationResult = NonNullable<
-  Awaited<ReturnType<typeof iAMChangeEmployee>>
->;
-export type IAMChangeEmployeeMutationBody = IAMEmployeeChange;
-export type IAMChangeEmployeeMutationError = ErrorType<IAMError>;
-export type IAMChangeEmployeeMutationVariables = {
-  data: IAMEmployeeChange;
-  headers: IAMChangeEmployeeHeaders;
-};
-
-/** @summary Manage employees, invitations and links with full administrative authority */
-export const useIAMChangeEmployee = <TError = ErrorType<IAMError>, TContext = unknown>(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof iAMChangeEmployee>>,
-      TError,
-      IAMChangeEmployeeMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof iAMChangeEmployee>>,
-  TError,
-  IAMChangeEmployeeMutationVariables,
-  TContext
-> => {
-  return useMutation(getIAMChangeEmployeeMutationOptions(options), queryClient);
-};
-
-export type iAMListRolesResponse200 = {
-  data: IAMRole[];
-  status: 200;
-};
-
-export type iAMListRolesResponse400 = {
-  data: IAMError;
-  status: 400;
-};
-
-export type iAMListRolesResponse401 = {
-  data: IAMError;
-  status: 401;
-};
-
-export type iAMListRolesResponse403 = {
-  data: IAMError;
-  status: 403;
-};
-
-export type iAMListRolesResponse503 = {
-  data: IAMError;
-  status: 503;
-};
-
-export type iAMListRolesResponseSuccess = iAMListRolesResponse200 & {
-  headers: Headers;
-};
-export type iAMListRolesResponseError = (
-  | iAMListRolesResponse400
-  | iAMListRolesResponse401
-  | iAMListRolesResponse403
-  | iAMListRolesResponse503
-) & {
-  headers: Headers;
-};
-
-export const getIAMListRolesUrl = (params?: IAMListRolesParams) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value));
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0
-    ? `/api/v1/iam/roles?${stringifiedParams}`
-    : `/api/v1/iam/roles`;
-};
-
-/**
- * @summary List roles by ascending ID
- */
-export const iAMListRoles = async (
-  params?: IAMListRolesParams,
-  options?: Parameters<typeof customFetch>[1],
-): Promise<iAMListRolesResponseSuccess> => {
-  return customFetch<iAMListRolesResponseSuccess>(getIAMListRolesUrl(params), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export const getIAMListRolesQueryKey = (params?: IAMListRolesParams) => {
-  return [`/api/v1/iam/roles`, ...(params ? [params] : [])] as const;
-};
-
-export const getIAMListRolesQueryOptions = <
-  TData = Awaited<ReturnType<typeof iAMListRoles>>,
-  TError = ErrorType<IAMError>,
->(
-  params?: IAMListRolesParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListRoles>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getIAMListRolesQueryKey(params);
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof iAMListRoles>>> = ({ signal }) =>
-    iAMListRoles(params, { signal, ...requestOptions });
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof iAMListRoles>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
-};
-
-export type IAMListRolesQueryResult = NonNullable<Awaited<ReturnType<typeof iAMListRoles>>>;
-export type IAMListRolesQueryError = ErrorType<IAMError>;
-
-/** @summary List roles by ascending ID */
-export function useIAMListRoles<
-  TData = Awaited<ReturnType<typeof iAMListRoles>>,
-  TError = ErrorType<IAMError>,
->(
-  params: undefined | IAMListRolesParams,
-  options: {
-    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListRoles>>, TError, TData>> &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof iAMListRoles>>,
-          TError,
-          Awaited<ReturnType<typeof iAMListRoles>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List roles by ascending ID */
-export function useIAMListRoles<
-  TData = Awaited<ReturnType<typeof iAMListRoles>>,
-  TError = ErrorType<IAMError>,
->(
-  params?: IAMListRolesParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListRoles>>, TError, TData>> &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof iAMListRoles>>,
-          TError,
-          Awaited<ReturnType<typeof iAMListRoles>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List roles by ascending ID */
-export function useIAMListRoles<
-  TData = Awaited<ReturnType<typeof iAMListRoles>>,
-  TError = ErrorType<IAMError>,
->(
-  params?: IAMListRolesParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListRoles>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List roles by ascending ID */
-export function useIAMListRoles<
-  TData = Awaited<ReturnType<typeof iAMListRoles>>,
-  TError = ErrorType<IAMError>,
->(
-  params?: IAMListRolesParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListRoles>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getIAMListRolesQueryOptions(params, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-export type iAMChangeRoleResponse200 = {
-  data: IAMRoleResult;
-  status: 200;
-};
-
-export type iAMChangeRoleResponse400 = {
-  data: IAMError;
-  status: 400;
-};
-
-export type iAMChangeRoleResponse401 = {
-  data: IAMError;
-  status: 401;
-};
-
-export type iAMChangeRoleResponse403 = {
-  data: IAMError;
-  status: 403;
-};
-
-export type iAMChangeRoleResponse409 = {
-  data: IAMError;
-  status: 409;
-};
-
-export type iAMChangeRoleResponse503 = {
-  data: IAMError;
-  status: 503;
-};
-
-export type iAMChangeRoleResponseSuccess = iAMChangeRoleResponse200 & {
-  headers: Headers;
-};
-export type iAMChangeRoleResponseError = (
-  | iAMChangeRoleResponse400
-  | iAMChangeRoleResponse401
-  | iAMChangeRoleResponse403
-  | iAMChangeRoleResponse409
-  | iAMChangeRoleResponse503
-) & {
-  headers: Headers;
-};
-
-export const getIAMChangeRoleUrl = () => {
-  return `/api/v1/iam/roles`;
-};
-
-/**
- * @summary Manage roles and assignments with full administrative authority
- */
-export const iAMChangeRole = async (
-  iAMRoleChange: IAMRoleChange,
-  headers: IAMChangeRoleHeaders,
-  options?: Parameters<typeof customFetch>[1],
-): Promise<iAMChangeRoleResponseSuccess> => {
-  return customFetch<iAMChangeRoleResponseSuccess>(getIAMChangeRoleUrl(), {
-    ...options,
-    method: "POST",
-    headers: getHeaders(options?.headers, headers),
-    body: JSON.stringify(iAMRoleChange),
-  });
-};
-
-export const getIAMChangeRoleMutationKey = () => ["iAMChangeRole"] as const;
-
-export const getIAMChangeRoleMutationOptions = <
-  TError = ErrorType<IAMError>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof iAMChangeRole>>,
-    TError,
-    IAMChangeRoleMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof iAMChangeRole>>,
-  TError,
-  IAMChangeRoleMutationVariables,
-  TContext
-> => {
-  const mutationKey = getIAMChangeRoleMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof iAMChangeRole>>,
-    IAMChangeRoleMutationVariables
-  > = (props) => {
-    const { data, headers } = props ?? {};
-
-    return iAMChangeRole(data, headers, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type IAMChangeRoleMutationResult = NonNullable<Awaited<ReturnType<typeof iAMChangeRole>>>;
-export type IAMChangeRoleMutationBody = IAMRoleChange;
-export type IAMChangeRoleMutationError = ErrorType<IAMError>;
-export type IAMChangeRoleMutationVariables = { data: IAMRoleChange; headers: IAMChangeRoleHeaders };
-
-/** @summary Manage roles and assignments with full administrative authority */
-export const useIAMChangeRole = <TError = ErrorType<IAMError>, TContext = unknown>(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof iAMChangeRole>>,
-      TError,
-      IAMChangeRoleMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof iAMChangeRole>>,
-  TError,
-  IAMChangeRoleMutationVariables,
-  TContext
-> => {
-  return useMutation(getIAMChangeRoleMutationOptions(options), queryClient);
-};
-
-export type iAMListAuditResponse200 = {
-  data: IAMEvent[];
-  status: 200;
-};
-
-export type iAMListAuditResponse400 = {
-  data: IAMError;
-  status: 400;
-};
-
-export type iAMListAuditResponse401 = {
-  data: IAMError;
-  status: 401;
-};
-
-export type iAMListAuditResponse403 = {
-  data: IAMError;
-  status: 403;
-};
-
-export type iAMListAuditResponse503 = {
-  data: IAMError;
-  status: 503;
-};
-
-export type iAMListAuditResponseSuccess = iAMListAuditResponse200 & {
-  headers: Headers;
-};
-export type iAMListAuditResponseError = (
-  | iAMListAuditResponse400
-  | iAMListAuditResponse401
-  | iAMListAuditResponse403
-  | iAMListAuditResponse503
-) & {
-  headers: Headers;
-};
-
-export const getIAMListAuditUrl = (params?: IAMListAuditParams) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value));
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0
-    ? `/api/v1/iam/audit?${stringifiedParams}`
-    : `/api/v1/iam/audit`;
-};
-
-/**
- * @summary List audit events by descending ID
- */
-export const iAMListAudit = async (
-  params?: IAMListAuditParams,
-  options?: Parameters<typeof customFetch>[1],
-): Promise<iAMListAuditResponseSuccess> => {
-  return customFetch<iAMListAuditResponseSuccess>(getIAMListAuditUrl(params), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export const getIAMListAuditQueryKey = (params?: IAMListAuditParams) => {
-  return [`/api/v1/iam/audit`, ...(params ? [params] : [])] as const;
-};
-
-export const getIAMListAuditQueryOptions = <
-  TData = Awaited<ReturnType<typeof iAMListAudit>>,
-  TError = ErrorType<IAMError>,
->(
-  params?: IAMListAuditParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListAudit>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getIAMListAuditQueryKey(params);
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof iAMListAudit>>> = ({ signal }) =>
-    iAMListAudit(params, { signal, ...requestOptions });
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof iAMListAudit>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
-};
-
-export type IAMListAuditQueryResult = NonNullable<Awaited<ReturnType<typeof iAMListAudit>>>;
-export type IAMListAuditQueryError = ErrorType<IAMError>;
-
-/** @summary List audit events by descending ID */
-export function useIAMListAudit<
-  TData = Awaited<ReturnType<typeof iAMListAudit>>,
-  TError = ErrorType<IAMError>,
->(
-  params: undefined | IAMListAuditParams,
-  options: {
-    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListAudit>>, TError, TData>> &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof iAMListAudit>>,
-          TError,
-          Awaited<ReturnType<typeof iAMListAudit>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List audit events by descending ID */
-export function useIAMListAudit<
-  TData = Awaited<ReturnType<typeof iAMListAudit>>,
-  TError = ErrorType<IAMError>,
->(
-  params?: IAMListAuditParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListAudit>>, TError, TData>> &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof iAMListAudit>>,
-          TError,
-          Awaited<ReturnType<typeof iAMListAudit>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List audit events by descending ID */
-export function useIAMListAudit<
-  TData = Awaited<ReturnType<typeof iAMListAudit>>,
-  TError = ErrorType<IAMError>,
->(
-  params?: IAMListAuditParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListAudit>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List audit events by descending ID */
-export function useIAMListAudit<
-  TData = Awaited<ReturnType<typeof iAMListAudit>>,
-  TError = ErrorType<IAMError>,
->(
-  params?: IAMListAuditParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListAudit>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getIAMListAuditQueryOptions(params, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-export type iAMListPermissionsResponse200 = {
-  data: IAMPermission[];
-  status: 200;
-};
-
-export type iAMListPermissionsResponse400 = {
-  data: IAMError;
-  status: 400;
-};
-
-export type iAMListPermissionsResponse401 = {
-  data: IAMError;
-  status: 401;
-};
-
-export type iAMListPermissionsResponse403 = {
-  data: IAMError;
-  status: 403;
-};
-
-export type iAMListPermissionsResponse503 = {
-  data: IAMError;
-  status: 503;
-};
-
-export type iAMListPermissionsResponseSuccess = iAMListPermissionsResponse200 & {
-  headers: Headers;
-};
-export type iAMListPermissionsResponseError = (
-  | iAMListPermissionsResponse400
-  | iAMListPermissionsResponse401
-  | iAMListPermissionsResponse403
-  | iAMListPermissionsResponse503
-) & {
-  headers: Headers;
-};
-
-export const getIAMListPermissionsUrl = () => {
-  return `/api/v1/iam/permissions`;
-};
-
-/**
- * @summary List registered permissions
- */
-export const iAMListPermissions = async (
-  options?: Parameters<typeof customFetch>[1],
-): Promise<iAMListPermissionsResponseSuccess> => {
-  return customFetch<iAMListPermissionsResponseSuccess>(getIAMListPermissionsUrl(), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export const getIAMListPermissionsQueryKey = () => {
-  return [`/api/v1/iam/permissions`] as const;
-};
-
-export const getIAMListPermissionsQueryOptions = <
-  TData = Awaited<ReturnType<typeof iAMListPermissions>>,
-  TError = ErrorType<IAMError>,
->(options?: {
-  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListPermissions>>, TError, TData>>;
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccessAdmin>>, TError, TData>>;
   request?: SecondParameter<typeof customFetch>;
 }) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getIAMListPermissionsQueryKey();
+  const queryKey = queryOptions?.queryKey ?? getGetAccessAdminQueryKey();
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof iAMListPermissions>>> = ({ signal }) =>
-    iAMListPermissions({ signal, ...requestOptions });
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getAccessAdmin>>> = ({ signal }) =>
+    getAccessAdmin({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof iAMListPermissions>>,
+    Awaited<ReturnType<typeof getAccessAdmin>>,
     TError,
     TData
   > & { queryKey: DataTag<QueryKey, TData, TError> };
 };
 
-export type IAMListPermissionsQueryResult = NonNullable<
-  Awaited<ReturnType<typeof iAMListPermissions>>
->;
-export type IAMListPermissionsQueryError = ErrorType<IAMError>;
+export type GetAccessAdminQueryResult = NonNullable<Awaited<ReturnType<typeof getAccessAdmin>>>;
+export type GetAccessAdminQueryError = ErrorType<void>;
 
-/** @summary List registered permissions */
-export function useIAMListPermissions<
-  TData = Awaited<ReturnType<typeof iAMListPermissions>>,
-  TError = ErrorType<IAMError>,
+export function useGetAccessAdmin<
+  TData = Awaited<ReturnType<typeof getAccessAdmin>>,
+  TError = ErrorType<void>,
 >(
   options: {
-    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListPermissions>>, TError, TData>> &
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccessAdmin>>, TError, TData>> &
       Pick<
         DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof iAMListPermissions>>,
+          Awaited<ReturnType<typeof getAccessAdmin>>,
           TError,
-          Awaited<ReturnType<typeof iAMListPermissions>>
+          Awaited<ReturnType<typeof getAccessAdmin>>
         >,
         "initialData"
       >;
@@ -3794,20 +2839,17 @@ export function useIAMListPermissions<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List registered permissions */
-export function useIAMListPermissions<
-  TData = Awaited<ReturnType<typeof iAMListPermissions>>,
-  TError = ErrorType<IAMError>,
+export function useGetAccessAdmin<
+  TData = Awaited<ReturnType<typeof getAccessAdmin>>,
+  TError = ErrorType<void>,
 >(
   options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof iAMListPermissions>>, TError, TData>
-    > &
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccessAdmin>>, TError, TData>> &
       Pick<
         UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof iAMListPermissions>>,
+          Awaited<ReturnType<typeof getAccessAdmin>>,
           TError,
-          Awaited<ReturnType<typeof iAMListPermissions>>
+          Awaited<ReturnType<typeof getAccessAdmin>>
         >,
         "initialData"
       >;
@@ -3815,29 +2857,27 @@ export function useIAMListPermissions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List registered permissions */
-export function useIAMListPermissions<
-  TData = Awaited<ReturnType<typeof iAMListPermissions>>,
-  TError = ErrorType<IAMError>,
+export function useGetAccessAdmin<
+  TData = Awaited<ReturnType<typeof getAccessAdmin>>,
+  TError = ErrorType<void>,
 >(
   options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListPermissions>>, TError, TData>>;
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccessAdmin>>, TError, TData>>;
     request?: SecondParameter<typeof customFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List registered permissions */
-export function useIAMListPermissions<
-  TData = Awaited<ReturnType<typeof iAMListPermissions>>,
-  TError = ErrorType<IAMError>,
+export function useGetAccessAdmin<
+  TData = Awaited<ReturnType<typeof getAccessAdmin>>,
+  TError = ErrorType<void>,
 >(
   options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListPermissions>>, TError, TData>>;
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccessAdmin>>, TError, TData>>;
     request?: SecondParameter<typeof customFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getIAMListPermissionsQueryOptions(options);
+  const queryOptions = getGetAccessAdminQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;
@@ -3846,576 +2886,91 @@ export function useIAMListPermissions<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-export type iAMGetAccessResponse200 = {
-  data: IAMAccessRead;
-  status: 200;
+export type changeAccessAdminResponse204 = {
+  data: void;
+  status: 204;
 };
 
-export type iAMGetAccessResponse400 = {
-  data: IAMError;
+export type changeAccessAdminResponse400 = {
+  data: void;
   status: 400;
 };
 
-export type iAMGetAccessResponse401 = {
-  data: IAMError;
+export type changeAccessAdminResponse401 = {
+  data: void;
   status: 401;
 };
 
-export type iAMGetAccessResponse403 = {
-  data: IAMError;
+export type changeAccessAdminResponse403 = {
+  data: void;
   status: 403;
 };
 
-export type iAMGetAccessResponse503 = {
-  data: IAMError;
-  status: 503;
-};
-
-export type iAMGetAccessResponseSuccess = iAMGetAccessResponse200 & {
-  headers: Headers;
-};
-export type iAMGetAccessResponseError = (
-  | iAMGetAccessResponse400
-  | iAMGetAccessResponse401
-  | iAMGetAccessResponse403
-  | iAMGetAccessResponse503
-) & {
-  headers: Headers;
-};
-
-export const getIAMGetAccessUrl = (id: IAMDecimal) => {
-  return `/api/v1/iam/employees/${id}/access`;
-};
-
-/**
- * @summary Read effective access and contributing assignments
- */
-export const iAMGetAccess = async (
-  id: IAMDecimal,
-  options?: Parameters<typeof customFetch>[1],
-): Promise<iAMGetAccessResponseSuccess> => {
-  return customFetch<iAMGetAccessResponseSuccess>(getIAMGetAccessUrl(id), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export const getIAMGetAccessQueryKey = (id: IAMDecimal) => {
-  return [`/api/v1/iam/employees/${id}/access`] as const;
-};
-
-export const getIAMGetAccessQueryOptions = <
-  TData = Awaited<ReturnType<typeof iAMGetAccess>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetAccess>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getIAMGetAccessQueryKey(id);
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof iAMGetAccess>>> = ({ signal }) =>
-    iAMGetAccess(id, { signal, ...requestOptions });
-
-  return {
-    queryKey,
-    queryFn,
-    enabled: id !== null && id !== undefined,
-    ...queryOptions,
-  } as UseQueryOptions<Awaited<ReturnType<typeof iAMGetAccess>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-};
-
-export type IAMGetAccessQueryResult = NonNullable<Awaited<ReturnType<typeof iAMGetAccess>>>;
-export type IAMGetAccessQueryError = ErrorType<IAMError>;
-
-/** @summary Read effective access and contributing assignments */
-export function useIAMGetAccess<
-  TData = Awaited<ReturnType<typeof iAMGetAccess>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options: {
-    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetAccess>>, TError, TData>> &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof iAMGetAccess>>,
-          TError,
-          Awaited<ReturnType<typeof iAMGetAccess>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Read effective access and contributing assignments */
-export function useIAMGetAccess<
-  TData = Awaited<ReturnType<typeof iAMGetAccess>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetAccess>>, TError, TData>> &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof iAMGetAccess>>,
-          TError,
-          Awaited<ReturnType<typeof iAMGetAccess>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Read effective access and contributing assignments */
-export function useIAMGetAccess<
-  TData = Awaited<ReturnType<typeof iAMGetAccess>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetAccess>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Read effective access and contributing assignments */
-export function useIAMGetAccess<
-  TData = Awaited<ReturnType<typeof iAMGetAccess>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMGetAccess>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getIAMGetAccessQueryOptions(id, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-export type iAMListLinksResponse200 = {
-  data: IAMLink[];
-  status: 200;
-};
-
-export type iAMListLinksResponse400 = {
-  data: IAMError;
-  status: 400;
-};
-
-export type iAMListLinksResponse401 = {
-  data: IAMError;
-  status: 401;
-};
-
-export type iAMListLinksResponse403 = {
-  data: IAMError;
-  status: 403;
-};
-
-export type iAMListLinksResponse503 = {
-  data: IAMError;
-  status: 503;
-};
-
-export type iAMListLinksResponseSuccess = iAMListLinksResponse200 & {
-  headers: Headers;
-};
-export type iAMListLinksResponseError = (
-  | iAMListLinksResponse400
-  | iAMListLinksResponse401
-  | iAMListLinksResponse403
-  | iAMListLinksResponse503
-) & {
-  headers: Headers;
-};
-
-export const getIAMListLinksUrl = (id: IAMDecimal) => {
-  return `/api/v1/iam/employees/${id}/links`;
-};
-
-/**
- * @summary List employee identity links
- */
-export const iAMListLinks = async (
-  id: IAMDecimal,
-  options?: Parameters<typeof customFetch>[1],
-): Promise<iAMListLinksResponseSuccess> => {
-  return customFetch<iAMListLinksResponseSuccess>(getIAMListLinksUrl(id), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export const getIAMListLinksQueryKey = (id: IAMDecimal) => {
-  return [`/api/v1/iam/employees/${id}/links`] as const;
-};
-
-export const getIAMListLinksQueryOptions = <
-  TData = Awaited<ReturnType<typeof iAMListLinks>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListLinks>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getIAMListLinksQueryKey(id);
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof iAMListLinks>>> = ({ signal }) =>
-    iAMListLinks(id, { signal, ...requestOptions });
-
-  return {
-    queryKey,
-    queryFn,
-    enabled: id !== null && id !== undefined,
-    ...queryOptions,
-  } as UseQueryOptions<Awaited<ReturnType<typeof iAMListLinks>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-};
-
-export type IAMListLinksQueryResult = NonNullable<Awaited<ReturnType<typeof iAMListLinks>>>;
-export type IAMListLinksQueryError = ErrorType<IAMError>;
-
-/** @summary List employee identity links */
-export function useIAMListLinks<
-  TData = Awaited<ReturnType<typeof iAMListLinks>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options: {
-    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListLinks>>, TError, TData>> &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof iAMListLinks>>,
-          TError,
-          Awaited<ReturnType<typeof iAMListLinks>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List employee identity links */
-export function useIAMListLinks<
-  TData = Awaited<ReturnType<typeof iAMListLinks>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListLinks>>, TError, TData>> &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof iAMListLinks>>,
-          TError,
-          Awaited<ReturnType<typeof iAMListLinks>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List employee identity links */
-export function useIAMListLinks<
-  TData = Awaited<ReturnType<typeof iAMListLinks>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListLinks>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List employee identity links */
-export function useIAMListLinks<
-  TData = Awaited<ReturnType<typeof iAMListLinks>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListLinks>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getIAMListLinksQueryOptions(id, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-export type iAMListEnrollmentsResponse200 = {
-  data: IAMEnrollment[];
-  status: 200;
-};
-
-export type iAMListEnrollmentsResponse400 = {
-  data: IAMError;
-  status: 400;
-};
-
-export type iAMListEnrollmentsResponse401 = {
-  data: IAMError;
-  status: 401;
-};
-
-export type iAMListEnrollmentsResponse403 = {
-  data: IAMError;
-  status: 403;
-};
-
-export type iAMListEnrollmentsResponse503 = {
-  data: IAMError;
-  status: 503;
-};
-
-export type iAMListEnrollmentsResponseSuccess = iAMListEnrollmentsResponse200 & {
-  headers: Headers;
-};
-export type iAMListEnrollmentsResponseError = (
-  | iAMListEnrollmentsResponse400
-  | iAMListEnrollmentsResponse401
-  | iAMListEnrollmentsResponse403
-  | iAMListEnrollmentsResponse503
-) & {
-  headers: Headers;
-};
-
-export const getIAMListEnrollmentsUrl = (id: IAMDecimal) => {
-  return `/api/v1/iam/employees/${id}/enrollments`;
-};
-
-/**
- * @summary List employee enrollments
- */
-export const iAMListEnrollments = async (
-  id: IAMDecimal,
-  options?: Parameters<typeof customFetch>[1],
-): Promise<iAMListEnrollmentsResponseSuccess> => {
-  return customFetch<iAMListEnrollmentsResponseSuccess>(getIAMListEnrollmentsUrl(id), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export const getIAMListEnrollmentsQueryKey = (id: IAMDecimal) => {
-  return [`/api/v1/iam/employees/${id}/enrollments`] as const;
-};
-
-export const getIAMListEnrollmentsQueryOptions = <
-  TData = Awaited<ReturnType<typeof iAMListEnrollments>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListEnrollments>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getIAMListEnrollmentsQueryKey(id);
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof iAMListEnrollments>>> = ({ signal }) =>
-    iAMListEnrollments(id, { signal, ...requestOptions });
-
-  return {
-    queryKey,
-    queryFn,
-    enabled: id !== null && id !== undefined,
-    ...queryOptions,
-  } as UseQueryOptions<Awaited<ReturnType<typeof iAMListEnrollments>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-};
-
-export type IAMListEnrollmentsQueryResult = NonNullable<
-  Awaited<ReturnType<typeof iAMListEnrollments>>
->;
-export type IAMListEnrollmentsQueryError = ErrorType<IAMError>;
-
-/** @summary List employee enrollments */
-export function useIAMListEnrollments<
-  TData = Awaited<ReturnType<typeof iAMListEnrollments>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options: {
-    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListEnrollments>>, TError, TData>> &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof iAMListEnrollments>>,
-          TError,
-          Awaited<ReturnType<typeof iAMListEnrollments>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List employee enrollments */
-export function useIAMListEnrollments<
-  TData = Awaited<ReturnType<typeof iAMListEnrollments>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof iAMListEnrollments>>, TError, TData>
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof iAMListEnrollments>>,
-          TError,
-          Awaited<ReturnType<typeof iAMListEnrollments>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List employee enrollments */
-export function useIAMListEnrollments<
-  TData = Awaited<ReturnType<typeof iAMListEnrollments>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListEnrollments>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List employee enrollments */
-export function useIAMListEnrollments<
-  TData = Awaited<ReturnType<typeof iAMListEnrollments>>,
-  TError = ErrorType<IAMError>,
->(
-  id: IAMDecimal,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof iAMListEnrollments>>, TError, TData>>;
-    request?: SecondParameter<typeof customFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getIAMListEnrollmentsQueryOptions(id, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-export type iAMProveEnrollmentResponse200 = {
-  data: IAMEmployeeResult;
-  status: 200;
-};
-
-export type iAMProveEnrollmentResponse400 = {
-  data: IAMError;
-  status: 400;
-};
-
-export type iAMProveEnrollmentResponse401 = {
-  data: IAMError;
-  status: 401;
-};
-
-export type iAMProveEnrollmentResponse403 = {
-  data: IAMError;
-  status: 403;
-};
-
-export type iAMProveEnrollmentResponse409 = {
-  data: IAMError;
+export type changeAccessAdminResponse409 = {
+  data: void;
   status: 409;
 };
 
-export type iAMProveEnrollmentResponse503 = {
-  data: IAMError;
+export type changeAccessAdminResponse503 = {
+  data: void;
   status: 503;
 };
 
-export type iAMProveEnrollmentResponseSuccess = iAMProveEnrollmentResponse200 & {
+export type changeAccessAdminResponseSuccess = changeAccessAdminResponse204 & {
   headers: Headers;
 };
-export type iAMProveEnrollmentResponseError = (
-  | iAMProveEnrollmentResponse400
-  | iAMProveEnrollmentResponse401
-  | iAMProveEnrollmentResponse403
-  | iAMProveEnrollmentResponse409
-  | iAMProveEnrollmentResponse503
+export type changeAccessAdminResponseError = (
+  | changeAccessAdminResponse400
+  | changeAccessAdminResponse401
+  | changeAccessAdminResponse403
+  | changeAccessAdminResponse409
+  | changeAccessAdminResponse503
 ) & {
   headers: Headers;
 };
 
-export const getIAMProveEnrollmentUrl = () => {
-  return `/api/v1/iam/enrollments/prove`;
+export type changeAccessAdminResponse =
+  | changeAccessAdminResponseSuccess
+  | changeAccessAdminResponseError;
+
+export const getChangeAccessAdminUrl = () => {
+  return `/api/v1/admin/access`;
 };
 
 /**
- * @summary Prove the intended account with fresh provider authentication
+ * Create a user with name, email and subject under the authenticated issuer. Activate or deactivate with user_id and user version. Assign or revoke with user_id, role_id and role version. Revoke also requires assignment_id. Create a role with name and permissions. Editing also requires role_id and role version.
  */
-export const iAMProveEnrollment = async (
-  iAMEnrollmentProof: IAMEnrollmentProof,
-  headers: IAMProveEnrollmentHeaders,
+export const changeAccessAdmin = async (
+  accessChange: AccessChange,
   options?: Parameters<typeof customFetch>[1],
-): Promise<iAMProveEnrollmentResponseSuccess> => {
-  return customFetch<iAMProveEnrollmentResponseSuccess>(getIAMProveEnrollmentUrl(), {
+): Promise<changeAccessAdminResponse> => {
+  return customFetch<changeAccessAdminResponse>(getChangeAccessAdminUrl(), {
     ...options,
     method: "POST",
-    headers: getHeaders(options?.headers, headers),
-    body: JSON.stringify(iAMEnrollmentProof),
+    body: JSON.stringify(accessChange),
   });
 };
 
-export const getIAMProveEnrollmentMutationKey = () => ["iAMProveEnrollment"] as const;
+export const getChangeAccessAdminMutationKey = () => ["changeAccessAdmin"] as const;
 
-export const getIAMProveEnrollmentMutationOptions = <
-  TError = ErrorType<IAMError>,
+export const getChangeAccessAdminMutationOptions = <
+  TError = ErrorType<void>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof iAMProveEnrollment>>,
+    Awaited<ReturnType<typeof changeAccessAdmin>>,
     TError,
-    IAMProveEnrollmentMutationVariables,
+    ChangeAccessAdminMutationVariables,
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof iAMProveEnrollment>>,
+  Awaited<ReturnType<typeof changeAccessAdmin>>,
   TError,
-  IAMProveEnrollmentMutationVariables,
+  ChangeAccessAdminMutationVariables,
   TContext
 > => {
-  const mutationKey = getIAMProveEnrollmentMutationKey();
+  const mutationKey = getChangeAccessAdminMutationKey();
   const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
       ? options
@@ -4423,44 +2978,41 @@ export const getIAMProveEnrollmentMutationOptions = <
     : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof iAMProveEnrollment>>,
-    IAMProveEnrollmentMutationVariables
+    Awaited<ReturnType<typeof changeAccessAdmin>>,
+    ChangeAccessAdminMutationVariables
   > = (props) => {
-    const { data, headers } = props ?? {};
+    const { data } = props ?? {};
 
-    return iAMProveEnrollment(data, headers, requestOptions);
+    return changeAccessAdmin(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
 };
 
-export type IAMProveEnrollmentMutationResult = NonNullable<
-  Awaited<ReturnType<typeof iAMProveEnrollment>>
+export type ChangeAccessAdminMutationResult = NonNullable<
+  Awaited<ReturnType<typeof changeAccessAdmin>>
 >;
-export type IAMProveEnrollmentMutationBody = IAMEnrollmentProof;
-export type IAMProveEnrollmentMutationError = ErrorType<IAMError>;
-export type IAMProveEnrollmentMutationVariables = {
-  data: IAMEnrollmentProof;
-  headers: IAMProveEnrollmentHeaders;
-};
+export type ChangeAccessAdminMutationBody = AccessChange;
+export type ChangeAccessAdminMutationError = ErrorType<void>;
+export type ChangeAccessAdminMutationVariables = { data: AccessChange };
 
-/** @summary Prove the intended account with fresh provider authentication */
-export const useIAMProveEnrollment = <TError = ErrorType<IAMError>, TContext = unknown>(
+/** Create a user with name, email and subject under the authenticated issuer. Activate or deactivate with user_id and user version. Assign or revoke with user_id, role_id and role version. Revoke also requires assignment_id. Create a role with name and permissions. Editing also requires role_id and role version. */
+export const useChangeAccessAdmin = <TError = ErrorType<void>, TContext = unknown>(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof iAMProveEnrollment>>,
+      Awaited<ReturnType<typeof changeAccessAdmin>>,
       TError,
-      IAMProveEnrollmentMutationVariables,
+      ChangeAccessAdminMutationVariables,
       TContext
     >;
     request?: SecondParameter<typeof customFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
-  Awaited<ReturnType<typeof iAMProveEnrollment>>,
+  Awaited<ReturnType<typeof changeAccessAdmin>>,
   TError,
-  IAMProveEnrollmentMutationVariables,
+  ChangeAccessAdminMutationVariables,
   TContext
 > => {
-  return useMutation(getIAMProveEnrollmentMutationOptions(options), queryClient);
+  return useMutation(getChangeAccessAdminMutationOptions(options), queryClient);
 };

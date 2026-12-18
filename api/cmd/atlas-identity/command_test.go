@@ -112,7 +112,7 @@ func TestIdentityCommand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return input{Token: token, Request: provision.Request{Action: provision.Bootstrap, Issuer: issuer, Subject: name, Approval: "IAM-1", Name: "Designated", Email: "admin@example.org"}}
+		return input{Token: token, Request: provision.Request{Issuer: issuer, Subject: name, Name: "Designated", Email: "admin@example.org"}}
 	}
 	invoke := func(in input) (int64, error) {
 		t.Helper()

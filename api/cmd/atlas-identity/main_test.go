@@ -11,9 +11,9 @@ import (
 )
 
 func TestInput(t *testing.T) {
-	const valid = `{"request":{"action":"link","issuer":"https://test.example","subject":"subject","approver_id":12,"approval":"CHANGE-1"},"token":"proof","approver_token":"independent"}`
+	const valid = `{"request":{"issuer":"https://test.example","subject":"subject"},"token":"proof"}`
 	got, err := readInput(strings.NewReader(valid))
-	if err != nil || got.Request.Subject != "subject" || got.Request.ApproverID != 12 || got.Token != "proof" || got.ApproverToken != "independent" {
+	if err != nil || got.Request.Subject != "subject" || got.Token != "proof" {
 		t.Fatal("lost mapping or proof")
 	}
 	for _, bad := range []string{"", "null", valid + "{}", `{"request":{"approver":{"subject":"secret"}}}`, `{"unknown":"secret"}`, valid + strings.Repeat(" ", 65536)} {
