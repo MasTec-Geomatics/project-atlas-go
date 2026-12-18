@@ -1,0 +1,772 @@
+method,name,type,description,domain
+1285,CNTLCMT,esriFieldTypeString,CNTLCMT,
+1285,CNTLID,esriFieldTypeDouble,CNTLID,
+1285,CPDATE,esriFieldTypeDouble,CPDATE,
+1285,EAST,esriFieldTypeString,EAST,
+1285,EASTX,esriFieldTypeDouble,EASTX,
+1285,ELEV,esriFieldTypeDouble,ELEV,
+1285,LOCAL1,esriFieldTypeString,LOCAL1,
+1285,LOCAL2,esriFieldTypeString,LOCAL2,
+1285,LOCAL3,esriFieldTypeString,LOCAL3,
+1285,LOCAL4,esriFieldTypeString,LOCAL4,
+1285,LOCAL5,esriFieldTypeString,LOCAL5,
+1285,MONTYPE,esriFieldTypeString,MONTYPE,
+1285,NORTH,esriFieldTypeString,NORTH,
+1285,NORTHY,esriFieldTypeDouble,NORTHY,
+1285,OBJECTID,esriFieldTypeOID,OBJECTID,
+1285,PHOTOVISIBLE,esriFieldTypeString,PHOTOVISIBLE,
+1285,PID,esriFieldTypeString,PID,
+1285,REACH,esriFieldTypeString,REACH,
+1285,STATIONTYP,esriFieldTypeString,STATIONTYP,WS2_Station_Type
+1285,STEWARD1,esriFieldTypeString,STEWARD1,
+1285,STEWARD2,esriFieldTypeString,STEWARD2,
+1285,SURVEYOR,esriFieldTypeString,SURVEYOR,
+1285,Shape,esriFieldTypeGeometry,Shape,
+1286,COUNTY,esriFieldTypeString,COUNTY,
+1286,DATA_DATE,esriFieldTypeString,DATA_DATE,
+1286,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1286,DATA_SRCE,esriFieldTypeString,DATA_SRCE,
+1286,DATUM_TAG,esriFieldTypeString,DATUM_TAG,
+1286,DEC_LAT,esriFieldTypeString,DEC_LAT,
+1286,DEC_LONG,esriFieldTypeString,DEC_LONG,
+1286,DESCRIPTIVE_ID,esriFieldTypeInteger,DESCRIPTIVE_ID,
+1286,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1286,DIST_RATE,esriFieldTypeString,DIST_RATE,
+1286,ELEVATION,esriFieldTypeString,ELEVATION,
+1286,ELEV_CHECK,esriFieldTypeString,ELEV_CHECK,
+1286,ELEV_CLASS,esriFieldTypeString,ELEV_CLASS,
+1286,ELEV_DATUM,esriFieldTypeString,ELEV_DATUM,
+1286,ELEV_ORDER,esriFieldTypeString,ELEV_ORDER,
+1286,ELEV_SRCE,esriFieldTypeString,ELEV_SRCE,
+1286,ELLIP_HT,esriFieldTypeString,ELLIP_HT,
+1286,ELLIP_SRCE,esriFieldTypeString,ELLIP_SRCE,
+1286,ELLP_CLASS,esriFieldTypeString,ELLP_CLASS,
+1286,ELLP_ORDER,esriFieldTypeString,ELLP_ORDER,
+1286,FIRST_RECV,esriFieldTypeString,FIRST_RECV,
+1286,FTYPE,esriFieldTypeString,FTYPE,
+1286,GEODETICPROVIDER,esriFieldTypeInteger,GEODETICPROVIDER,WS2_GeodeticProvider
+1286,GEODETICTYPE,esriFieldTypeInteger,GEODETICTYPE,WS2_GeodeticType
+1286,LAST_COND,esriFieldTypeString,LAST_COND,
+1286,LAST_RECBY,esriFieldTypeString,LAST_RECBY,
+1286,LAST_RECV,esriFieldTypeString,LAST_RECV,
+1286,LAT,esriFieldTypeString,LAT,
+1286,LOADDATE,esriFieldTypeDate,LOADDATE,
+1286,LONG_,esriFieldTypeString,LONG_,
+1286,NAME,esriFieldTypeString,NAME,
+1286,OBJECTID,esriFieldTypeOID,OBJECTID,
+1286,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1286,PERMANENT_IDENTIFIER_ASSIGNER,esriFieldTypeString,PERMANENT_IDENTIFIER_ASSIGNER,
+1286,PID,esriFieldTypeString,PID,
+1286,POS_CHECK,esriFieldTypeString,POS_CHECK,
+1286,POS_DATUM,esriFieldTypeString,POS_DATUM,
+1286,POS_ORDER,esriFieldTypeString,POS_ORDER,
+1286,POS_SRCE,esriFieldTypeString,POS_SRCE,
+1286,QUAD,esriFieldTypeString,QUAD,
+1286,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1286,SAT_DATE,esriFieldTypeString,SAT_DATE,
+1286,SAT_USE,esriFieldTypeString,SAT_USE,
+1286,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1286,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1286,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1286,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1286,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1286,STABILITY,esriFieldTypeString,STABILITY,
+1286,STATE,esriFieldTypeString,STATE,
+1286,Shape,esriFieldTypeGeometry,Shape,
+1287,ADDR1,esriFieldTypeString,ADDR1,
+1287,ADDR2,esriFieldTypeString,ADDR2,
+1287,ADDR3,esriFieldTypeString,ADDR3,
+1287,ASSEDVALUE,esriFieldTypeInteger,ASSEDVALUE,
+1287,BLOCK,esriFieldTypeString,BLOCK,
+1287,COUNTY,esriFieldTypeString,COUNTY,
+1287,CULTIVATEDACRES,esriFieldTypeDouble,CULTIVATEDACRES,
+1287,CULTIVATEDVALUE,esriFieldTypeInteger,CULTIVATEDVALUE,
+1287,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1287,DEEDBOOK,esriFieldTypeString,DEEDBOOK,
+1287,DEEDDATE,esriFieldTypeDate,DEEDDATE,
+1287,DEEDPAGE,esriFieldTypeSmallInteger,DEEDPAGE,
+1287,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1287,HOMESTEAD,esriFieldTypeString,HOMESTEAD,
+1287,IMPROVEDVALUE,esriFieldTypeInteger,IMPROVEDVALUE,
+1287,LEGALDESCRIPTION1,esriFieldTypeString,LEGALDESCRIPTION1,
+1287,LEGALDESCRIPTION2,esriFieldTypeString,LEGALDESCRIPTION2,
+1287,LOADDATE,esriFieldTypeDate,LOADDATE,
+1287,LOT,esriFieldTypeString,LOT,
+1287,OBJECTID,esriFieldTypeOID,OBJECTID,
+1287,OWNERNAME,esriFieldTypeString,OWNERNAME,
+1287,OWNER_CLASSIFICATION,esriFieldTypeInteger,OWNER_CLASSIFICATION,WS2_OwnerClass Domain
+1287,PARCELACREAGE,esriFieldTypeDouble,PARCELACREAGE,
+1287,PARCELID,esriFieldTypeString,PARCELID,
+1287,PARCELZONING,esriFieldTypeString,PARCELZONING,
+1287,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1287,PLSSSECTION,esriFieldTypeSmallInteger,PLSSSECTION,
+1287,PPIN,esriFieldTypeInteger,PPIN,
+1287,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1287,RANGE,esriFieldTypeString,RANGE,
+1287,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1287,SCL_DIST,esriFieldTypeString,SCL_DIST,
+1287,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1287,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1287,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1287,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1287,STATE,esriFieldTypeString,STATE,
+1287,STEWARD,esriFieldTypeString,STEWARD,
+1287,SUBDIVISION_NAME,esriFieldTypeString,SUBDIVISION_NAME,
+1287,SUP_DIST,esriFieldTypeString,SUP_DIST,
+1287,Shape,esriFieldTypeGeometry,Shape,
+1287,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1287,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1287,TOTALASSESSMENT,esriFieldTypeInteger,TOTALASSESSMENT,
+1287,TOWNSHIP,esriFieldTypeString,TOWNSHIP,
+1287,TRUEVALUE,esriFieldTypeInteger,TRUEVALUE,
+1287,UNCULTIVATEDACRES,esriFieldTypeInteger,UNCULTIVATEDACRES,
+1287,UNCULTIVATEDVALUE,esriFieldTypeInteger,UNCULTIVATEDVALUE,
+1287,ZIP,esriFieldTypeInteger,ZIP,
+1288,AREANO,esriFieldTypeDouble,Area of Parcel as Number,
+1288,AREATXT,esriFieldTypeString,Area of Parcel as Text,
+1288,CNTYFIPS,esriFieldTypeString,County FIPS Code,
+1288,CNTYNAME,esriFieldTypeString,County Name,
+1288,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1288,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1288,IMPROVVAL,esriFieldTypeInteger,Improved Value,
+1288,LANDVAL,esriFieldTypeInteger,Land Value,
+1288,LEGDECFULL,esriFieldTypeString,Full Legal Description,
+1288,LOADDATE,esriFieldTypeDate,LOADDATE,
+1288,MADDPREF,esriFieldTypeString,Mailing Address Prefix,
+1288,MADDRNO,esriFieldTypeString,Mailing Address Number,
+1288,MADDSTNAME,esriFieldTypeString,MADDSTNAME,
+1288,MADDSTR,esriFieldTypeString,Mailing Address Street Name,
+1288,MADDSTSUF,esriFieldTypeString,Mailing Address Street Suffix,
+1288,MADDSTTYP,esriFieldTypeString,Mailing Address Street Type,
+1288,MAILADD,esriFieldTypeString,Full Mailing Address,
+1288,MCITY,esriFieldTypeString,Mailing Address City,
+1288,MSTATE,esriFieldTypeString,Mailing Address State,
+1288,MUNIT,esriFieldTypeString,Mailing Address Unit Number,
+1288,MZIP,esriFieldTypeString,Mailing Address Zip,
+1288,NPARNO,esriFieldTypeString,National Parcel Number,
+1288,OBJECTID,esriFieldTypeOID,OBJECTID,
+1288,OWNER_CLASSIFICATION,esriFieldTypeInteger,OWNER_CLASSIFICATION,WS2_OwnerClass Domain
+1288,OWNFRST,esriFieldTypeString,Owner First Name,
+1288,OWNLAST,esriFieldTypeString,Owner Last Name,
+1288,OWNNAME,esriFieldTypeString,Full Owner Name,
+1288,OWNTYPE,esriFieldTypeString,Owner Classification or Type,
+1288,PARNO,esriFieldTypeString,Local Parcel Number,
+1288,PARUSECODE,esriFieldTypeString,Tax Parcel Use Code,
+1288,PARUSEDESC,esriFieldTypeString,Tax Parcel Use Code Description,
+1288,PARVAL,esriFieldTypeInteger,Total Parcel Value,
+1288,PARVALTYPE,esriFieldTypeString,Type of Value Reported,
+1288,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1288,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1288,REVISEDDATE,esriFieldTypeDate,Last Revised Date,
+1288,SADDPREF,esriFieldTypeString,Site Address Prefix,
+1288,SADDSTNAME,esriFieldTypeString,SADDSTNAME,
+1288,SADDSTR,esriFieldTypeString,Site Address Street Name,
+1288,SADDSTSUF,esriFieldTypeString,Site Address Street Suffix,
+1288,SADDSTTYP,esriFieldTypeString,Site Address Street Type,
+1288,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1288,SCITY,esriFieldTypeString,Site Address City,
+1288,SITEADD,esriFieldTypeString,Full Site Address,
+1288,SOURCEAGENT,esriFieldTypeString,SOURCEAGENT,
+1288,SOURCEDATE,esriFieldTypeDate,Source Document Date,
+1288,SOURCEREF,esriFieldTypeString,Source Document Link or Reference,
+1288,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1288,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1288,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1288,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1288,STFIPS,esriFieldTypeString,State FIPS Code,
+1288,STNAME,esriFieldTypeString,State Name,
+1288,STRUCT,esriFieldTypeString,Structure Indicator,
+1288,SUBCONDO,esriFieldTypeString,Subdivision or Condo Name,
+1288,SUBOWNTYPE,esriFieldTypeString,Subsurface Owner Type,
+1288,SUBSURFOWN,esriFieldTypeString,SUBSURFOWN,
+1288,SUNIT,esriFieldTypeString,Site Address Unit Number,
+1288,Shape,esriFieldTypeGeometry,Shape,
+1288,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1288,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1289,AIRPORT_CLASS,esriFieldTypeInteger,AIRPORT_CLASS,WS2_AirportClass Domain
+1289,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1289,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1289,FAA_AIRPORT_CODE,esriFieldTypeString,FAA_AIRPORT_CODE,
+1289,FCODE,esriFieldTypeInteger,FCode,WS2_AirportComplex FCode
+1289,FIELD,esriFieldTypeString,FIELD,
+1289,FTYPE,esriFieldTypeInteger,FType,
+1289,GNIS_ID,esriFieldTypeString,GNIS_ID,
+1289,LATITUDE,esriFieldTypeDouble,LATITUDE,
+1289,LOADDATE,esriFieldTypeDate,LOADDATE,
+1289,LONGITUDE,esriFieldTypeDouble,LONGITUDE,
+1289,NAME,esriFieldTypeString,NAME,
+1289,OBJECTID,esriFieldTypeOID,OBJECTID,
+1289,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1289,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1289,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1289,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1289,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1289,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1289,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1289,STATE,esriFieldTypeString,STATE,
+1289,Shape,esriFieldTypeGeometry,Shape,
+1290,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1290,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1290,FEATURE_TYPE,esriFieldTypeSmallInteger,FEATURE_TYPE,WS2_PavementType
+1290,LOADDATE,esriFieldTypeDate,LOADDATE,
+1290,OBJECTID,esriFieldTypeOID,OBJECTID,
+1290,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1290,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1290,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1290,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1290,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1290,Shape,esriFieldTypeGeometry,Shape,
+1290,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1291,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1291,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1291,FEATURE_TYPE,esriFieldTypeSmallInteger,FEATURE_TYPE,WS2_PavementType
+1291,LOADDATE,esriFieldTypeDate,LOADDATE,
+1291,OBJECTID,esriFieldTypeOID,OBJECTID,
+1291,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1291,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1291,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1291,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1291,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1291,Shape,esriFieldTypeGeometry,Shape,
+1291,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1292,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1292,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1292,FCODE,esriFieldTypeInteger,FCode,WS2_RailFeature FCode
+1292,GNIS_ID,esriFieldTypeString,GNIS_ID,
+1292,LOADDATE,esriFieldTypeDate,LOADDATE,
+1292,MILES,esriFieldTypeDouble,MILES,
+1292,NAME,esriFieldTypeString,NAME,
+1292,OBJECTID,esriFieldTypeOID,OBJECTID,
+1292,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1292,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1292,RAIL_CLASS,esriFieldTypeInteger,RAIL_CLASS,WS2_RailClass Domain
+1292,RAIL_USAGE,esriFieldTypeInteger,RAIL_USAGE,WS2_TransUsage Domain
+1292,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1292,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1292,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1292,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1292,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1292,Shape,esriFieldTypeGeometry,Shape,
+1292,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1293,ADD_ACCUR,esriFieldTypeSmallInteger,ADD_ACCUR,
+1293,ALIAS1,esriFieldTypeString,ALIAS1,
+1293,ALIAS1_TYP,esriFieldTypeString,ALIAS1_TYP,
+1293,ALIAS2,esriFieldTypeString,ALIAS2,
+1293,ALIAS2_TYP,esriFieldTypeString,ALIAS2_TYP,
+1293,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1293,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1293,LOADDATE,esriFieldTypeDate,LOADDATE,
+1293,L_F_ADD,esriFieldTypeDouble,L_F_ADD,
+1293,L_T_ADD,esriFieldTypeDouble,L_T_ADD,
+1293,NAME,esriFieldTypeString,NAME,
+1293,NAME_ACCUR,esriFieldTypeSmallInteger,NAME_ACCUR,WS2_Source_3
+1293,OBJECTID,esriFieldTypeOID,OBJECTID,
+1293,PRE_DIR,esriFieldTypeString,PRE_DIR,
+1293,PRE_TYPE,esriFieldTypeString,PRE_TYPE,
+1293,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1293,R_F_ADD,esriFieldTypeDouble,R_F_ADD,
+1293,R_T_ADD,esriFieldTypeDouble,R_T_ADD,
+1293,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1293,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1293,STREET,esriFieldTypeString,STREET,
+1293,SUF_DIR,esriFieldTypeString,SUF_DIR,
+1293,Shape,esriFieldTypeGeometry,Shape,
+1293,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1293,TYPE,esriFieldTypeString,TYPE,
+1294,ACRES,esriFieldTypeDouble,ACRES,
+1294,ACRES_1,esriFieldTypeDouble,ACRES_1,
+1294,BASIN,esriFieldTypeString,BASIN,
+1294,FID,esriFieldTypeOID,FID,
+1294,FID_,esriFieldTypeInteger,FID_,
+1294,FIPS_C,esriFieldTypeString,FIPS_C,
+1294,GlobalID,esriFieldTypeString,GlobalID,
+1294,HUC_10,esriFieldTypeString,HUC_10,
+1294,HUC_12,esriFieldTypeString,HUC_12,
+1294,HUC_2,esriFieldTypeString,HUC_2,
+1294,HUC_4,esriFieldTypeString,HUC_4,
+1294,HUC_6,esriFieldTypeString,HUC_6,
+1294,HUC_8,esriFieldTypeString,HUC_8,
+1294,HUC_89,esriFieldTypeString,HUC_89,
+1294,HU_10_DS,esriFieldTypeString,HU_10_DS,
+1294,HU_10_GNIS,esriFieldTypeString,HU_10_GNIS,
+1294,HU_10_MOD,esriFieldTypeString,HU_10_MOD,
+1294,HU_10_NAME,esriFieldTypeString,HU_10_NAME,
+1294,HU_10_TYPE,esriFieldTypeString,HU_10_TYPE,
+1294,HU_12_DS,esriFieldTypeString,HU_12_DS,
+1294,HU_12_GNIS,esriFieldTypeString,HU_12_GNIS,
+1294,HU_12_MOD,esriFieldTypeString,HU_12_MOD,
+1294,HU_12_NAME,esriFieldTypeString,HU_12_NAME,
+1294,HU_12_TYPE,esriFieldTypeString,HU_12_TYPE,
+1294,HU_8_STATE,esriFieldTypeString,HU_8_STATE,
+1294,META_ID,esriFieldTypeString,META_ID,
+1294,NCONTRB_A,esriFieldTypeDouble,NCONTRB_A,
+1294,OBJECTID,esriFieldTypeInteger,OBJECTID,
+1294,REGION,esriFieldTypeString,REGION,
+1294,SHAPE_Area,esriFieldTypeDouble,SHAPE_Area,
+1294,SHAPE_Leng,esriFieldTypeDouble,SHAPE_Leng,
+1294,SQ_MILES,esriFieldTypeDouble,SQ_MILES,
+1294,STATES,esriFieldTypeString,STATES,
+1294,SUBBASIN,esriFieldTypeString,SUBBASIN,
+1294,SUBREGION,esriFieldTypeString,SUBREGION,
+1294,Shape,esriFieldTypeGeometry,Shape,
+1295,COLLECTIONTYPE,esriFieldTypeSmallInteger,COLLECTIONTYPE,
+1295,COLLECTOR,esriFieldTypeSmallInteger,COLLECTOR,
+1295,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1295,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1295,LOADDATE,esriFieldTypeDate,LOADDATE,
+1295,OBJECTID,esriFieldTypeOID,OBJECTID,
+1295,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1295,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1295,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1295,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1295,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1295,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1295,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1295,Shape,esriFieldTypeGeometry,Shape,
+1295,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1295,YEAR_,esriFieldTypeInteger,YEAR_,
+1296,COLLECTIONTYPE,esriFieldTypeSmallInteger,COLLECTIONTYPE,WS2_ShorelineCollection
+1296,COLLECTOR,esriFieldTypeSmallInteger,COLLECTOR,WS2_ShorelineCollector
+1296,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1296,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1296,FTYPE,esriFieldTypeSmallInteger,FTYPE,WS2_ShorelineFeatureTypeCode
+1296,LOADDATE,esriFieldTypeDate,LOADDATE,
+1296,OBJECTID,esriFieldTypeOID,OBJECTID,
+1296,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1296,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1296,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1296,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1296,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1296,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1296,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1296,Shape,esriFieldTypeGeometry,Shape,
+1296,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1296,YEAR_,esriFieldTypeDate,YEAR_,
+1297,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1297,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1297,LOADDATE,esriFieldTypeDate,LOADDATE,
+1297,OBJECTID,esriFieldTypeOID,OBJECTID,
+1297,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1297,PLSSID,esriFieldTypeString,PLSSID,
+1297,PRINCIPAL_MERIDIAN,esriFieldTypeString,PRINCIPAL_MERIDIAN,WS2_PrincipalMeridian Domain
+1297,PRINCIPAL_MERIDIAN_CODE,esriFieldTypeString,PRINCIPAL_MERIDIAN_CODE,WS2_PrincipalMeridianCode Domain
+1297,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1297,RANGE_DIRECTION,esriFieldTypeString,RANGE_DIRECTION,WS2_TownshipRangeDirection
+1297,RANGE_FRACTION,esriFieldTypeString,RANGE_FRACTION,
+1297,RANGE_NUMBER,esriFieldTypeString,RANGE_NUMBER,
+1297,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1297,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1297,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1297,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1297,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1297,STATE_ABBREVIATION,esriFieldTypeString,STATE_ABBREVIATION,WS2_USStateAlphaCode
+1297,STEWARD,esriFieldTypeString,STEWARD,
+1297,Shape,esriFieldTypeGeometry,Shape,
+1297,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1297,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1297,TOWNSHIP_DIRECTION,esriFieldTypeString,TOWNSHIP_DIRECTION,WS2_TownshipTownDirection
+1297,TOWNSHIP_DUPLICATE_CODE,esriFieldTypeInteger,Township_Duplicate_Code,WS2_DuplicateCode Domain
+1297,TOWNSHIP_FRACTION,esriFieldTypeString,TOWNSHIP_FRACTION,
+1297,TOWNSHIP_LABEL,esriFieldTypeString,TOWNSHIP_LABEL,
+1297,TOWNSHIP_NUMBER,esriFieldTypeString,TOWNSHIP_NUMBER,
+1297,UPDATE_DATE,esriFieldTypeDate,UPDATE_DATE,
+1298,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1298,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1298,FIRST_DIVISIONID,esriFieldTypeString,FIRST_DIVISIONID,
+1298,FIRST_DIVISION_DUPLICATE_CODE,esriFieldTypeInteger,First_Division_Duplicate_Code,WS2_DuplicateCode Domain
+1298,FIRST_DIVISION_LABEL,esriFieldTypeString,FIRST_DIVISION_LABEL,
+1298,FIRST_DIVISION_NUMBER,esriFieldTypeString,FIRST_DIVISION_NUMBER,
+1298,FIRST_DIVISION_TEXT,esriFieldTypeString,FIRST_DIVISION_TEXT,
+1298,FIRST_DIVISION_TYPE,esriFieldTypeString,FIRST_DIVISION_TYPE,
+1298,LOADDATE,esriFieldTypeDate,LOADDATE,
+1298,OBJECTID,esriFieldTypeOID,OBJECTID,
+1298,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1298,PLSSID,esriFieldTypeString,PLSSID,
+1298,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1298,RANGE,esriFieldTypeSmallInteger,RANGE,
+1298,RANGE_D,esriFieldTypeString,RANGE_D,
+1298,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1298,SECTION,esriFieldTypeSmallInteger,SECTION,
+1298,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1298,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1298,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1298,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1298,Shape,esriFieldTypeGeometry,Shape,
+1298,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1298,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1298,TOWNSHIP,esriFieldTypeSmallInteger,TOWNSHIP,
+1298,TOWNSHIP_D,esriFieldTypeString,TOWNSHIP_D,
+1299,FRSTDIVDUP,esriFieldTypeString,First Division Duplicate,
+1299,FRSTDIVID,esriFieldTypeString,First Division Identifer,
+1299,FRSTDIVLAB,esriFieldTypeString,First Division Label,
+1299,FRSTDIVNO,esriFieldTypeString,First Division Number,
+1299,FRSTDIVTXT,esriFieldTypeString,First Division Type Description,
+1299,FRSTDIVTYP,esriFieldTypeString,First Division Type Code,
+1299,OBJECTID,esriFieldTypeOID,OBJECTID,
+1299,PLSSID,esriFieldTypeString,PLSS Identifier,
+1299,SURVTYP,esriFieldTypeString,SURVTYP,
+1299,SURVTYPTXT,esriFieldTypeString,SURVTYPTXT,
+1299,Shape,esriFieldTypeGeometry,Shape,
+1299,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1299,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1300,CONTOURDESCRIPTION,esriFieldTypeInteger,CONTOURDESCRIPTION,
+1300,CONTOURELEVATION,esriFieldTypeDouble,CONTOURELEVATION,
+1300,CONTOURINTERVAL,esriFieldTypeInteger,CONTOURINTERVAL,
+1300,CONTOURTYPE,esriFieldTypeInteger,CONTOURTYPE,
+1300,CONTOURUNITS,esriFieldTypeInteger,CONTOURUNITS,
+1300,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,
+1300,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,
+1300,LOADDATE,esriFieldTypeDate,LOADDATE,
+1300,OBJECTID,esriFieldTypeOID,OBJECTID,
+1300,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1300,QUALITY,esriFieldTypeInteger,Quality,
+1300,SCALE,esriFieldTypeInteger,Scale,
+1300,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1300,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1300,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1300,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1300,Shape,esriFieldTypeGeometry,Shape,
+1300,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1301,CONTOURDESCRIPTION,esriFieldTypeInteger,CONTOURDESCRIPTION,WS2_ContourDescription Domain
+1301,CONTOURELEVATION,esriFieldTypeDouble,CONTOURELEVATION,WS2_ElevationRange Domain
+1301,CONTOURINTERVAL,esriFieldTypeInteger,CONTOURINTERVAL,WS2_ContourInterval Domain
+1301,CONTOURTYPE,esriFieldTypeInteger,CONTOURTYPE,WS2_ContourType Domain
+1301,CONTOURUNITS,esriFieldTypeInteger,CONTOURUNITS,WS2_ContourUnits Domain
+1301,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1301,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1301,LOADDATE,esriFieldTypeDate,LOADDATE,
+1301,OBJECTID,esriFieldTypeOID,OBJECTID,
+1301,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1301,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1301,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1301,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1301,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1301,Shape,esriFieldTypeGeometry,Shape,
+1301,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1302,CONTOURDESCRIPTION,esriFieldTypeInteger,CONTOURDESCRIPTION,WS2_ContourDescription Domain
+1302,CONTOURELEVATION,esriFieldTypeDouble,CONTOURELEVATION,WS2_ElevationRange Domain
+1302,CONTOURINTERVAL,esriFieldTypeInteger,CONTOURINTERVAL,WS2_ContourInterval Domain
+1302,CONTOURTYPE,esriFieldTypeInteger,CONTOURTYPE,WS2_ContourType Domain
+1302,CONTOURUNITS,esriFieldTypeInteger,CONTOURUNITS,WS2_ContourUnits Domain
+1302,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1302,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1302,LOADDATE,esriFieldTypeDate,LOADDATE,
+1302,OBJECTID,esriFieldTypeOID,OBJECTID,
+1302,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1302,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1302,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1302,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1302,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1302,Shape,esriFieldTypeGeometry,Shape,
+1302,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1303,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1303,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1303,LOADDATE,esriFieldTypeDate,LOADDATE,
+1303,Level_,esriFieldTypeDouble,Level_,
+1303,OBJECTID,esriFieldTypeOID,OBJECTID,
+1303,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1303,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1303,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1303,Shape,esriFieldTypeGeometry,Shape,
+1303,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1304,CONTOURDESCRIPTION,esriFieldTypeInteger,CONTOURDESCRIPTION,WS2_ContourDescription Domain
+1304,CONTOURELEVATION,esriFieldTypeDouble,CONTOURELEVATION,WS2_ElevationRange Domain
+1304,CONTOURINTERVAL,esriFieldTypeInteger,CONTOURINTERVAL,WS2_ContourInterval Domain
+1304,CONTOURTYPE,esriFieldTypeInteger,CONTOURTYPE,WS2_ContourType Domain
+1304,CONTOURUNITS,esriFieldTypeInteger,CONTOURUNITS,WS2_ContourUnits Domain
+1304,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1304,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1304,Elevation,esriFieldTypeDouble,Elevation,
+1304,LOADDATE,esriFieldTypeDate,LOADDATE,
+1304,Level_,esriFieldTypeInteger,Level,
+1304,OBJECTID,esriFieldTypeOID,OBJECTID,
+1304,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1304,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1304,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1304,Shape,esriFieldTypeGeometry,Shape,
+1304,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1305,CNTR_D_TYP,esriFieldTypeString,CNTR_D_TYP,
+1305,CONTOUR_ID,esriFieldTypeString,CONTOUR_ID,
+1305,DATALINK,esriFieldTypeDouble,DATALINK,
+1305,ELEVATION,esriFieldTypeInteger,ELEVATION,
+1305,ELEV_U_D,esriFieldTypeString,ELEV_U_D,
+1305,LFHYPCNT_,esriFieldTypeDouble,LFHYPCNT_,
+1305,LFHYPCNT_I,esriFieldTypeDouble,LFHYPCNT_I,
+1305,OBJECTID,esriFieldTypeOID,OBJECTID,
+1305,Shape,esriFieldTypeGeometry,Shape,
+1305,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1306,AGE_18_29,esriFieldTypeInteger,AGE_18_29,
+1306,AGE_30_49,esriFieldTypeInteger,AGE_30_49,
+1306,AGE_50_64,esriFieldTypeInteger,AGE_50_64,
+1306,AGE_5_17,esriFieldTypeInteger,AGE_5_17,
+1306,AGE_65_UP,esriFieldTypeInteger,AGE_65_UP,
+1306,AGE_UNDER5,esriFieldTypeInteger,AGE_UNDER5,
+1306,AMERI_ES,esriFieldTypeInteger,AMERI_ES,
+1306,AREA_,esriFieldTypeDouble,AREA_,
+1306,ASIAN_PI,esriFieldTypeInteger,ASIAN_PI,
+1306,AVG_SALE87,esriFieldTypeInteger,AVG_SALE87,
+1306,AVG_SIZE87,esriFieldTypeInteger,AVG_SIZE87,
+1306,BLACK,esriFieldTypeInteger,BLACK,
+1306,CNTY_FIPS,esriFieldTypeString,CNTY_FIPS,
+1306,CROP_ACR87,esriFieldTypeInteger,CROP_ACR87,
+1306,DIVORCED,esriFieldTypeInteger,DIVORCED,
+1306,FEMALES,esriFieldTypeInteger,FEMALES,
+1306,FHH_CHILD,esriFieldTypeInteger,FHH_CHILD,
+1306,FIPS,esriFieldTypeString,FIPS,
+1306,HISPANIC,esriFieldTypeInteger,HISPANIC,
+1306,HOUSEHOLDS,esriFieldTypeInteger,HOUSEHOLDS,
+1306,HSEHLD_1_F,esriFieldTypeInteger,HSEHLD_1_F,
+1306,HSEHLD_1_M,esriFieldTypeInteger,HSEHLD_1_M,
+1306,HSE_UNITS,esriFieldTypeInteger,HSE_UNITS,
+1306,MALES,esriFieldTypeInteger,MALES,
+1306,MARHH_CHD,esriFieldTypeInteger,MARHH_CHD,
+1306,MARHH_NO_C,esriFieldTypeInteger,MARHH_NO_C,
+1306,MARRIED,esriFieldTypeInteger,MARRIED,
+1306,MEDIANRENT,esriFieldTypeSmallInteger,MEDIANRENT,
+1306,MEDIAN_VAL,esriFieldTypeInteger,MEDIAN_VAL,
+1306,MHH_CHILD,esriFieldTypeInteger,MHH_CHILD,
+1306,MOBILEHOME,esriFieldTypeInteger,MOBILEHOME,
+1306,NAME,esriFieldTypeString,NAME,
+1306,NEVERMARRY,esriFieldTypeInteger,NEVERMARRY,
+1306,NO_FARMS87,esriFieldTypeInteger,NO_FARMS87,
+1306,OBJECTID,esriFieldTypeOID,OBJECTID,
+1306,OTHER,esriFieldTypeInteger,OTHER,
+1306,OWNER_OCC,esriFieldTypeInteger,OWNER_OCC,
+1306,POP1990,esriFieldTypeDouble,POP1990,
+1306,POP2000,esriFieldTypeDouble,POP2000,
+1306,POP90_SQMI,esriFieldTypeInteger,POP90_SQMI,
+1306,RENTER_OCC,esriFieldTypeInteger,RENTER_OCC,
+1306,SEPARATED,esriFieldTypeInteger,SEPARATED,
+1306,STATE_FIPS,esriFieldTypeString,STATE_FIPS,
+1306,STATE_NAME,esriFieldTypeString,STATE_NAME,
+1306,Shape,esriFieldTypeGeometry,Shape,
+1306,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1306,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1306,UNITS10_49,esriFieldTypeInteger,UNITS10_49,
+1306,UNITS2,esriFieldTypeInteger,UNITS2,
+1306,UNITS3_9,esriFieldTypeInteger,UNITS3_9,
+1306,UNITS50_UP,esriFieldTypeInteger,UNITS50_UP,
+1306,UNITS_1ATT,esriFieldTypeInteger,UNITS_1ATT,
+1306,UNITS_1DET,esriFieldTypeInteger,UNITS_1DET,
+1306,VACANT,esriFieldTypeInteger,VACANT,
+1306,WHITE,esriFieldTypeInteger,WHITE,
+1306,WIDOWED,esriFieldTypeInteger,WIDOWED,
+1307,ADMINTYPE,esriFieldTypeInteger,ADMINTYPE,WS2_OwnerClass Domain
+1307,AREASQKM,esriFieldTypeDouble,AREASQKM,
+1307,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1307,DESIGNATION,esriFieldTypeString,DESIGNATION,
+1307,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1307,FCODE,esriFieldTypeInteger,FCode,WS2_PlanningArea FCode
+1307,FTYPE,esriFieldTypeInteger,FType,
+1307,GNIS_ID,esriFieldTypeString,GNIS_ID,
+1307,LOADDATE,esriFieldTypeDate,LOADDATE,
+1307,NAME,esriFieldTypeString,NAME,
+1307,OBJECTID,esriFieldTypeOID,OBJECTID,
+1307,OWNERORMANAGINGAGENCY,esriFieldTypeInteger,OWNERORMANAGINGAGENCY,WS2_OwnerOrManagingAgency Domain
+1307,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1307,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1307,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1307,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1307,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1307,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1307,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1307,STATE_FIPSCODE,esriFieldTypeString,STATE_FIPSCODE,WS2_USStateFIPSCode Domain
+1307,STATE_NAME,esriFieldTypeString,STATE_NAME,WS2_USStateName Domain
+1307,Shape,esriFieldTypeGeometry,Shape,
+1307,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1307,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1308,ADMINTYPE,esriFieldTypeInteger,ADMINTYPE,WS2_OwnerClass Domain
+1308,AREASQKM,esriFieldTypeDouble,AREASQKM,
+1308,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1308,DESIGNATION,esriFieldTypeString,DESIGNATION,
+1308,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1308,FCODE,esriFieldTypeInteger,FCode,WS2_PlanningArea FCode
+1308,FTYPE,esriFieldTypeInteger,FType,
+1308,GNIS_ID,esriFieldTypeString,GNIS_ID,
+1308,LOADDATE,esriFieldTypeDate,LOADDATE,
+1308,NAME,esriFieldTypeString,NAME,
+1308,OBJECTID,esriFieldTypeOID,OBJECTID,
+1308,OWNERORMANAGINGAGENCY,esriFieldTypeInteger,OWNERORMANAGINGAGENCY,WS2_OwnerOrManagingAgency Domain
+1308,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1308,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1308,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1308,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1308,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1308,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1308,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1308,STATE_FIPSCODE,esriFieldTypeString,STATE_FIPSCODE,WS2_USStateFIPSCode Domain
+1308,STATE_NAME,esriFieldTypeString,STATE_NAME,WS2_USStateName Domain
+1308,Shape,esriFieldTypeGeometry,Shape,
+1308,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1308,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1309,ADMINTYPE,esriFieldTypeInteger,ADMINTYPE,WS2_OwnerClass Domain
+1309,AREASQKM,esriFieldTypeDouble,AREASQKM,
+1309,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1309,DESIGNATION,esriFieldTypeString,DESIGNATION,
+1309,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1309,FCODE,esriFieldTypeInteger,FCode,WS2_PlanningArea FCode
+1309,FTYPE,esriFieldTypeInteger,FType,
+1309,GNIS_ID,esriFieldTypeString,GNIS_ID,
+1309,LOADDATE,esriFieldTypeDate,LOADDATE,
+1309,NAME,esriFieldTypeString,NAME,
+1309,OBJECTID,esriFieldTypeOID,OBJECTID,
+1309,OWNERORMANAGINGAGENCY,esriFieldTypeInteger,OWNERORMANAGINGAGENCY,WS2_OwnerOrManagingAgency Domain
+1309,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1309,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1309,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1309,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1309,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1309,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1309,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1309,STATE_FIPSCODE,esriFieldTypeString,STATE_FIPSCODE,WS2_USStateFIPSCode Domain
+1309,STATE_NAME,esriFieldTypeString,STATE_NAME,WS2_USStateName Domain
+1309,Shape,esriFieldTypeGeometry,Shape,
+1309,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1309,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1310,ADMINTYPE,esriFieldTypeInteger,ADMINTYPE,WS2_OwnerClass Domain
+1310,AREASQKM,esriFieldTypeDouble,AREASQKM,
+1310,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1310,DESIGNATION,esriFieldTypeString,DESIGNATION,
+1310,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1310,FCODE,esriFieldTypeInteger,FCode,WS2_PlanningArea FCode
+1310,FTYPE,esriFieldTypeInteger,FType,
+1310,GNIS_ID,esriFieldTypeString,GNIS_ID,
+1310,LOADDATE,esriFieldTypeDate,LOADDATE,
+1310,NAME,esriFieldTypeString,NAME,
+1310,OBJECTID,esriFieldTypeOID,OBJECTID,
+1310,OWNERORMANAGINGAGENCY,esriFieldTypeInteger,OWNERORMANAGINGAGENCY,WS2_OwnerOrManagingAgency Domain
+1310,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1310,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1310,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1310,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1310,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1310,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1310,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1310,STATE_FIPSCODE,esriFieldTypeString,STATE_FIPSCODE,WS2_USStateFIPSCode Domain
+1310,STATE_NAME,esriFieldTypeString,STATE_NAME,WS2_USStateName Domain
+1310,Shape,esriFieldTypeGeometry,Shape,
+1310,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1310,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1311,ADMINTYPE,esriFieldTypeInteger,ADMINTYPE,WS2_OwnerClass Domain
+1311,AREASQKM,esriFieldTypeDouble,AREASQKM,
+1311,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1311,DESIGNATION,esriFieldTypeString,DESIGNATION,
+1311,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1311,FCODE,esriFieldTypeInteger,FCode,WS2_PlanningArea FCode
+1311,FTYPE,esriFieldTypeInteger,FType,
+1311,GNIS_ID,esriFieldTypeString,GNIS_ID,
+1311,LOADDATE,esriFieldTypeDate,LOADDATE,
+1311,NAME,esriFieldTypeString,NAME,
+1311,OBJECTID,esriFieldTypeOID,OBJECTID,
+1311,OWNERORMANAGINGAGENCY,esriFieldTypeInteger,OWNERORMANAGINGAGENCY,WS2_OwnerOrManagingAgency Domain
+1311,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1311,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1311,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1311,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1311,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1311,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1311,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1311,STATE_FIPSCODE,esriFieldTypeString,STATE_FIPSCODE,WS2_USStateFIPSCode Domain
+1311,STATE_NAME,esriFieldTypeString,STATE_NAME,WS2_USStateName Domain
+1311,Shape,esriFieldTypeGeometry,Shape,
+1311,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1311,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1312,City_NM,esriFieldTypeString,City_NM,
+1312,County_Fips,esriFieldTypeString,County_Fips,
+1312,County_Nm,esriFieldTypeString,County_NM,
+1312,LOGRECNO,esriFieldTypeInteger,LOGRECNO,
+1312,OBJECTID,esriFieldTypeOID,OBJECTID,
+1312,PLACE,esriFieldTypeString,PLACE,
+1312,SHAPE,esriFieldTypeGeometry,SHAPE,
+1312,SHAPE.STArea(),esriFieldTypeDouble,SHAPE.STArea(),
+1312,SHAPE.STLength(),esriFieldTypeDouble,SHAPE.STLength(),
+1312,State,esriFieldTypeString,State,
+1312,StateCntyFIPS,esriFieldTypeString,StateCntyFIPS,
+1312,State_Fips,esriFieldTypeString,State_Fips,
+1313,ADMINTYPE,esriFieldTypeInteger,ADMINTYPE,WS2_OwnerClass Domain
+1313,AREASQKM,esriFieldTypeDouble,AREASQKM,
+1313,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1313,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1313,FCODE,esriFieldTypeInteger,FCode,WS2_OtherReserveArea FCode
+1313,FTYPE,esriFieldTypeInteger,FType,
+1313,GNIS_ID,esriFieldTypeString,GNIS_ID,
+1313,LOADDATE,esriFieldTypeDate,LOADDATE,
+1313,NAME,esriFieldTypeString,NAME,
+1313,OBJECTID,esriFieldTypeOID,OBJECTID,
+1313,OWNERORMANAGINGAGENCY,esriFieldTypeInteger,OWNERORMANAGINGAGENCY,WS2_OwnerOrManagingAgency Domain
+1313,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1313,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1313,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1313,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1313,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1313,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1313,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1313,Shape,esriFieldTypeGeometry,Shape,
+1313,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1313,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1314,AREASQKM,esriFieldTypeDouble,AREASQKM,
+1314,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1314,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1314,FCODE,esriFieldTypeInteger,FCode,WS2_IncorporatedPlace FCode
+1314,GNIS_ID,esriFieldTypeString,GNIS_ID,
+1314,LOADDATE,esriFieldTypeDate,LOADDATE,
+1314,OBJECTID,esriFieldTypeOID,OBJECTID,
+1314,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1314,PLACE_FIPSCODE,esriFieldTypeString,PLACE_FIPSCODE,
+1314,PLACE_NAME,esriFieldTypeString,PLACE_NAME,
+1314,POPULATION2000,esriFieldTypeInteger,POPULATION2000,
+1314,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1314,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1314,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1314,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1314,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1314,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1314,STATE_NAME,esriFieldTypeString,STATE_NAME,WS2_USStateName Domain
+1314,Shape,esriFieldTypeGeometry,Shape,
+1314,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1314,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1315,ADMINTYPE,esriFieldTypeInteger,AdminType,WS2_OwnerClass Domain
+1315,AREASQKM,esriFieldTypeDouble,AREASQKM,
+1315,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1315,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1315,FCODE,esriFieldTypeInteger,FCode,WS2_NativeAmericanReservation FCode
+1315,FTYPE,esriFieldTypeInteger,FType,
+1315,GNIS_ID,esriFieldTypeString,GNIS_ID,
+1315,LOADDATE,esriFieldTypeDate,LOADDATE,
+1315,NAME,esriFieldTypeString,NAME,
+1315,NATIVEAMERICANAREA_FIPSCODE,esriFieldTypeString,NATIVEAMERICANAREA_FIPSCODE,
+1315,OBJECTID,esriFieldTypeOID,OBJECTID,
+1315,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1315,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1315,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1315,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1315,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1315,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1315,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1315,Shape,esriFieldTypeGeometry,Shape,
+1315,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1315,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
+1316,ADMINTYPE,esriFieldTypeInteger,ADMINTYPE,WS2_OwnerClass Domain
+1316,AREASQKM,esriFieldTypeDouble,AREASQKM,
+1316,DATA_SECURITY,esriFieldTypeSmallInteger,Data_Security,WS2_Sec_Classification Domain
+1316,DESIGNATION,esriFieldTypeString,DESIGNATION,
+1316,DISTRIBUTION_POLICY,esriFieldTypeString,Distribution_Policy,WS2_Distribution_Policy Domain
+1316,FCODE,esriFieldTypeInteger,FCode,WS2_PlanningArea FCode
+1316,FTYPE,esriFieldTypeInteger,FType,
+1316,GNIS_ID,esriFieldTypeString,GNIS_ID,
+1316,LOADDATE,esriFieldTypeDate,LOADDATE,
+1316,NAME,esriFieldTypeString,NAME,
+1316,OBJECTID,esriFieldTypeOID,OBJECTID,
+1316,OWNERORMANAGINGAGENCY,esriFieldTypeInteger,OWNERORMANAGINGAGENCY,WS2_OwnerOrManagingAgency Domain
+1316,PERMANENT_IDENTIFIER,esriFieldTypeString,PERMANENT_IDENTIFIER,
+1316,QUALITY,esriFieldTypeInteger,Quality,WS2_Quality Domain
+1316,SCALE,esriFieldTypeInteger,Scale,WS2_Scale Domain
+1316,SOURCE_DATADESC,esriFieldTypeString,SOURCE_DATADESC,
+1316,SOURCE_DATASETID,esriFieldTypeString,SOURCE_DATASETID,
+1316,SOURCE_FEATUREID,esriFieldTypeString,SOURCE_FEATUREID,
+1316,SOURCE_ORIGINATOR,esriFieldTypeString,SOURCE_ORIGINATOR,
+1316,STATE_FIPSCODE,esriFieldTypeString,STATE_FIPSCODE,WS2_USStateFIPSCode Domain
+1316,STATE_NAME,esriFieldTypeString,STATE_NAME,WS2_USStateName Domain
+1316,Shape,esriFieldTypeGeometry,Shape,
+1316,Shape.STArea(),esriFieldTypeDouble,Shape.STArea(),
+1316,Shape.STLength(),esriFieldTypeDouble,Shape.STLength(),
