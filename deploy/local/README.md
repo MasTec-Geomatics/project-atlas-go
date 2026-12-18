@@ -57,7 +57,7 @@ For renewal, stop the local stack and replace the `db-ca` and `postgis-tls` cert
 
 ### Production PostgreSQL TLS
 
-Use the database hostname in DNS, the certificate and every client connection. Obtain a publicly trusted Let's Encrypt certificate with Certbot on the database host. For example, configure [native PostgreSQL TLS](https://www.postgresql.org/docs/18/ssl-tcp.html) in `postgresql.conf` with the actual hostname in place of `db.example.org`.
+Use the database hostname in DNS, the certificate and every client connection. Use Certbot with the existing DNS provider’s [DNS-01 challenge](https://letsencrypt.org/docs/challenge-types/#dns-01-challenge) to obtain a publicly trusted Let's Encrypt certificate. Limit DNS access to validation records. Keep the database host private. For example, configure [native PostgreSQL TLS](https://www.postgresql.org/docs/18/ssl-tcp.html) in `postgresql.conf` with the actual hostname in place of `db.example.org`.
 
 ```ini
 ssl = on
