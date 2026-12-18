@@ -141,8 +141,15 @@ def rebuild(path):
         db = connect(staged, False)
         try:
             schema(db)
-            db.executescript((OUT / "catalog.sql").read_text(encoding="utf8"))
+            snapshot = (OUT / "catalog.sql").read_text(encoding="utf8")
+            if not snapshot.startswith("BEGIN;\n"):
+                raise ValueError("missing snapshot transaction")
+            db.executescript(snapshot)
+            if db.in_transaction:
+                raise ValueError("uncommitted snapshot")
             validate(db)
+            if not snapshot.rstrip().endswith("\nCOMMIT;"):
+                raise ValueError("incomplete snapshot")
         finally:
             db.close()
         os.link(staged, path)
@@ -154,7 +161,13 @@ def validate(db):
     checks = {
         "unqualified proposal": "select method from proposal except select method from import_candidates",
         "duplicate disposition": "select state,dataset from dispositions group by state,dataset having count(*)<>1",
-        "qualification missing": "select distinct dataset from mississippi except select dataset from dispositions where state='MS'",
+        "qualification missing": """with recursive scope(state,area) as (
+                select state,state from state_rounds
+                union
+                select s.state,j.id from scope s join jurisdictions j on j.parent=s.area
+            )
+            select state,dataset from scope join dataset_coverage using(area)
+            except select state,dataset from dispositions""",
         "qualification route": """select q.dataset from qualification q
             left join dispositions d using(state,dataset)
             left join import_candidates p on p.method=q.method

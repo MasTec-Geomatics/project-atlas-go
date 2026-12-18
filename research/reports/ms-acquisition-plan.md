@@ -1,15 +1,17 @@
 # Mississippi acquisition plan
 
-**Decision on 17 December 2026** — Sixteen Mississippi definitions are ready for disabled import into a qualified development registry. No dataset is approved for scheduled operation, infrastructure location, title conclusions, flight authorization or client delivery. Work through the following sequence. Keep historical sources and existing loader definitions intact.
+**Decision on 17 December 2026** — Fifteen Mississippi definitions are ready for disabled import into a qualified development registry. No dataset is approved for scheduled operation, infrastructure location, title conclusions, flight authorization or client delivery. Work through the following sequence. Keep historical sources and existing loader definitions intact.
 
 ## 1. Qualify the new state package
 
-Consult the [197-record disposition report](ms-dispositions.md) and [row-level decisions](../exports/dispositions.csv). Prioritize the nine file and seven REST definitions in this order.
+Consult the [197-record disposition report](ms-dispositions.md) and [row-level decisions](../exports/dispositions.csv). Prioritize the eight file and seven REST definitions in this order.
 
 1. Establish federal boundaries and verify the MDOT state and local road archive. Compare the BLM township, first division and second division layers against source plats. Treat the HARN index as a historical search aid.
-2. Check gages and dam safety sites, then clip the buffered gage and levee releases. Verify brownfields, NPDES, mapped rock units and cemetery points against current custodian records.
+2. Check gages and dam safety sites, then clip the buffered gage and levee releases. Verify brownfields, NPDES and mapped rock units against current custodian records.
 3. Pilot the water well projection and historical substations and gas pipeline records after disclosure checks. Require operator confirmation before corridor decisions.
 4. Pilot only the bridge proposal from MEMA. Hold the evacuation route definition pending authoritative MDOT terms.
+
+Hold the [cemetery archive](../states/ms/env.md) until a custodian confirms the public subset and permitted fields. No import proposal is active.
 
 ### Original MEMA checks
 
@@ -18,7 +20,7 @@ Use the [Sources page JSON](../exports/atlas-sources/MS.json) after checking pro
 | Order | Disabled proposal | Acceptance before acquisition |
 | --- | --- | --- |
 | Hold | [MDOT hurricane evacuation routes via MEMA](../states/ms/import.md) → `transportation.evacuation_routes` | 1,306 records counted. One attribute row confirmed FID, ROAD_CLASS and ROAD_NAME. MEMA disclaims authoritative ownership. Obtain MDOT reuse terms, vintage and permitted rate. Check polylines and WKID 4326 against current MDOT route geometry. Use for historical corridor context only. |
-| 2 | [MEMA railroad bridges](../states/ms/import.md) → `transportation.railroad_bridges` | 2,185 counted against a 2,000 response cap. Require independent count, distinct FIDs and complete batches. Verify point geometry, identifiers, state bounds, provenance and 2009 source vintage. Keep emergency contact fields excluded. No condition or clearance inference. |
+| 2 | [MEMA railroad bridges](../states/ms/import.md) → `transportation.railroad_bridges` | 2,185 counted against a 2,000 response cap. Require independent count, distinct FIDs and complete batches. Verify point geometry, identifiers, state bounds, provenance and lineage (September 2, 2009 publication, April 2017 MARIS Mississippi clip, May 4, 2018 MEMA service edit). Keep emergency contact fields excluded. No condition or clearance inference. |
 
 The existing [ArcGIS adapter](../../api/internal/acquisition/arcgis.go) checks counts, enumerates IDs, batches object IDs and verifies returned pages. Pagination support by itself does not demonstrate completeness. Confirm provider limits, coordinate transformations, cancellation, stable versions and a bounded pilot before any statewide run. A failed or changing snapshot must leave the prior publication intact.
 
@@ -43,7 +45,7 @@ The existing [ArcGIS adapter](../../api/internal/acquisition/arcgis.go) checks c
 | [TX](../exports/atlas-sources/TX.json) | services.arcgis.com | ArcGIS REST, ESRIJSON | [Texas transit](../states/tx/import.md) adds one licensed state distribution. Retain attribution and modification notices. |
 | [MS](../exports/atlas-sources/MS.json) | services1.arcgis.com | ArcGIS REST, ESRIJSON | One MEMA bridge service. No internal file layer applies to REST. |
 | MS | gis.mississippi.edu | ArcGIS REST, ESRIJSON | Six MARIS layers. Compare distinct FIDs and counts. |
-| MS | maris.mississippi.edu | Direct HTTP, ESRI Shapefile | Nine ZIPs. Verify unique layer names and projections. |
+| MS | maris.mississippi.edu | Direct HTTP, ESRI Shapefile | Eight ZIPs. Verify unique layer names and projections. |
 
 Check [host matching and conflict rules](../../api/internal/registry/import.go). Each hostname must resolve to exactly one provider. Reuse a matching provider when available. Actual environment registrations remain unknown. Shared ArcGIS hosts need coordinated budgets across publishing organizations. Registration, credentials, rates, request budgets, schedule, geographic eligibility, license approval, retention, version policy, field renaming and transformation grids are outside the [page definition](../../web/src/pages/admin/SourceTransfer.tsx). Honor them separately. Keep a source disabled when a required constraint cannot be enforced.
 
@@ -57,4 +59,4 @@ The [112-row mapping](../exports/atlas-sources.csv) is historical evidence. Reim
 | Dynamic survey sessions, authenticated portals, missing WFS counts | Keep authorized session downloads manual. Prefer documented static alternatives. Require generic completeness evidence before automated publication. |
 | Restricted, unlicensed or stale releases | Request written scope and currency from the custodian. Preserve the gap when evidence is missing. No scraping or downstream sharing by default. |
 
-No new adapter is required by the 18 proposed imports. Any future capability requires separate approval and tests under [ADR 0021](../../docs/adr/0021-configuration-driven-etl-and-provider-adapters.md).
+No new adapter is required by the 17 proposed imports. Any future capability requires separate approval and tests under [ADR 0021](../../docs/adr/0021-configuration-driven-etl-and-provider-adapters.md).

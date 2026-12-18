@@ -9,9 +9,9 @@ Scope is [issue 43](https://github.com/MasTec-Geomatics/project-atlas-go/issues/
 | [Seed inventory](../../docs/source-inventory.md) | 112 unique legacy IDs, layers, scopes, adapters and formats matched. 24 federal, 88 TX. The [mapping](../exports/atlas-sources.csv) preserves configuration, templates, filters and fixture pointers. |
 | [Python baseline](https://github.com/MasTec-Geomatics/Project-Atlas/tree/f9ecbeffbfdd7888c0f72036a7f2966cd1cf532b/api/migrations_reference/versions) | Recovered source literals and helper-generated entries from 2b65b1608073. Applied the two ab6b5931326c renames in research only. Retained old names in history. The b247a19f06ce flag defaults false. No production registry inspected. |
 | [SurveyOS baseline](https://github.com/TechSolvd/surveyos-reference/tree/3a53458f857ee934c516a137028b092b350f219c) | 48 US datasets, 69 methods. Pinned digest compares all 85 upstream observations, dates, identifiers and URLs. Excluded other states. Imported labels preserve inherited checks. |
-| [Catalog](../exports/datasets.csv) | 377 distinct datasets and 414 methods. Federal 80/103, TX 100/100, MS 197/211. The 335 [citations](../exports/evidence.csv) and 728 [observations](../exports/verification-history.csv) include historical records. 34 sample observations cover extent, count, range or attribute requests. None establishes a full acquisition. |
+| [Catalog](../exports/datasets.csv) | 377 distinct datasets and 414 methods. Federal 80/103, TX 100/100, MS 197/211. The 336 [citations](../exports/evidence.csv) and 733 [observations](../exports/verification-history.csv) include historical records. 36 sample observations cover extent, count, range or attribute requests. None establishes a full acquisition. |
 | [County checks](../exports/local-checklist.csv) | 82 distinct Census GEOIDs × 14 topics. 177 partial and 971 open. Three series each have 82 directory entries. [88 comparisons](../exports/tx-ms.csv) cover the Texas seed set. |
-| [Proposals](../exports/import-candidates.csv) | One federal, one TX, 16 MS. All disabled with attribution, rights citations, verified sample references and compatible adapters. Application acceptance and operational authorization remain separate. |
+| [Proposals](../exports/import-candidates.csv) | One federal, one TX, 15 MS. All disabled with attribution, rights citations, verified sample references and compatible adapters. Application acceptance and operational authorization remain separate. |
 
 ## Reproduction
 
@@ -22,7 +22,9 @@ python3 scripts/catalog.py check
 python3 -m unittest discover -s tests
 ```
 
-The first command verifies integrity, foreign keys, coverage, proposal qualification and schema, creates a temporary database from the migrations and SQL, and compares regenerated outputs from both databases byte for byte. Twenty-two unit tests passed. The SQL export SHA-256 is `418534c3cbc6009551bfbc797532f56db248f56b763fa86242cea2b4ef541f96`. For deliberate changes run the export command before comparison. SQL and CSV use stable table/row and sorted value ordering respectively. JSON orders by coverage, destination and method.
+Rebuild requires a complete transaction from `BEGIN;` through `COMMIT;`. An open transaction fails before publication. A retry starts from a fresh temporary database.
+
+The first command verifies integrity, foreign keys, coverage, proposal qualification and schema, creates a temporary database from the migrations and SQL, and compares regenerated outputs from both databases byte for byte. Twenty-five unit tests passed. The SQL export SHA-256 is `6445d7e38c895a27c92c5a38967bff85ceb1e3aa411dee5bc9f0fa4833e209ac`. For deliberate changes run the export command before comparison. SQL and CSV use stable table/row and sorted value ordering respectively. JSON orders by coverage, destination and method.
 
 The contract checks are manual pre-release gates outside the application workflow. Run them after changes to the page, registry or proposals. For contract testing use the repository's provisioned Bun and Go environments and isolated Docker on a trusted development host.
 
@@ -31,7 +33,7 @@ bash tests/check-page.sh
 bash tests/check-import.sh
 ```
 
-The page check uses the actual [Zod declaration](../../web/src/pages/admin/SourceTransfer.tsx). The Go test uses an overlay to compile a test alongside the existing [decoder](../../api/internal/httpapi/source_import.go). It migrates a disposable PostGIS 18-3.6 database and inserts one test provider per hostname. The real registry returned new on preview and application, unchanged on repeat preview and application. Eighteen persisted revisions retained disabled status and license and attribution text. Template resolution passed. The test does not authenticate through the browser or exercise environment-specific provider policies. No acquisition jobs ran.
+The page check uses the actual [Zod declaration](../../web/src/pages/admin/SourceTransfer.tsx). The Go test uses an overlay to compile a test alongside the existing [decoder](../../api/internal/httpapi/source_import.go). It migrates a disposable PostGIS 18-3.6 database and inserts one test provider per hostname. The real registry returned new on preview and application, unchanged on repeat preview and application. Seventeen persisted revisions retained disabled status and license and attribution text. Template resolution passed. The test does not authenticate through the browser or exercise environment-specific provider policies. No acquisition jobs ran.
 
 ## Independent review and limits
 

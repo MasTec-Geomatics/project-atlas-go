@@ -1,7 +1,9 @@
+import json
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from scripts import catalog
 
@@ -111,3 +113,68 @@ class ReleaseTests(unittest.TestCase):
             catalog.rebuild(path)
             with self.assertRaises(FileExistsError):
                 catalog.rebuild(path)
+
+    def test_missing_commit_rejects_snapshot_before_publish(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "copy.sqlite3"
+            source = catalog.OUT / "catalog.sql"
+            sql = source.read_text().rstrip()
+            self.assertTrue(sql.endswith("COMMIT;"))
+            with patch.object(catalog, "OUT", path.parent):
+                (path.parent / source.name).write_text(sql.removesuffix("COMMIT;"))
+                with self.assertRaisesRegex(ValueError, "snapshot"):
+                    catalog.rebuild(path)
+                self.assertFalse(path.exists())
+            catalog.rebuild(path)
+            with catalog.connect(path) as db:
+                catalog.validate(db)
+            db.close()
+
+    def test_alabama_review_scope(self):
+        db = self.db
+        db.executescript("""
+            insert into jurisdictions values ('AL','state','US'),('01001','county','AL'),('town','city','01001');
+            update dataset_coverage set area='AL' where dataset=1038;
+        """)
+        catalog.validate(db)
+        db.executescript("""
+            insert into state_rounds select 'AL',1,source,checked from state_rounds where state='MS';
+            insert into localities values('01001','AL','01001','Autauga County');
+            insert into research_status select '01001',topic,'open',question from research_status where area='28001';
+            insert into broader_coverage select 'AL',topic,1002,'Test only' from broader_coverage where state='MS';
+        """)
+        for area in ("AL", "01001", "town"):
+            db.execute(
+                "update dataset_coverage set area=? where area in ('AL','01001','town')",
+                (area,),
+            )
+            with self.assertRaisesRegex(ValueError, "qualification missing"):
+                catalog.validate(db)
+
+        db.execute("""insert into qualification values
+                    ('AL',1038,1038,'technical','Test route needs review',null,'2026-12-17')""")
+        catalog.validate(db)
+
+    def test_verified_import_projections(self):
+        files = dict(catalog.source_files(self.db))
+        ms = {s["layer"]: s for s in json.loads(files["atlas-sources/MS.json"])}
+        self.assertNotIn("cultural.cemetery_points", ms)
+        self.assertEqual(
+            self.db.execute(
+                "select decision from qualification where state='MS' and method=1336"
+            ).fetchone(),
+            ("technical",),
+        )
+        bridge = ms["transportation.railroad_bridges"]["attribution"]
+        for phrase in ("2009", "MARIS", "April 2017", "2018"):
+            self.assertIn(phrase, bridge)
+        (transit,) = json.loads(files["atlas-sources/TX.json"])
+        self.assertFalse(transit["is_enabled"])
+        self.assertEqual(
+            parse_qs(urlsplit(transit["download_url"]).query)["outFields"],
+            [
+                "OBJECTID,ntd_id,feed_id,shape_id,route_id,agency_id,route_short_name,route_long_name,route_desc,route_type,route_type_text,route_url,route_color,route_text_color,download_date,District,Shape__Length"
+            ],
+        )

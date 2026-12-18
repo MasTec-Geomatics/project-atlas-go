@@ -1,20 +1,5 @@
 [
   {
-    "layer": "cultural.cemetery_points",
-    "state": "MS",
-    "download_url": "https://maris.mississippi.edu/MARISdata/Cultural/MS_Cemeteries_2023.zip",
-    "access_type": "file",
-    "format": "ESRI Shapefile",
-    "source_layer": "MS_Cemeteries_2023",
-    "file_name": null,
-    "license": "No use limitations listed. Acknowledge USGS. https://maris.mississippi.edu/METAdata/METAdata_Cultural/MS_Cemeteries_2023_meta.pdf",
-    "attribution": "USGS via MARIS. https://maris.mississippi.edu/METAdata/METAdata_Cultural/MS_Cemeteries_2023_meta.pdf",
-    "keep": null,
-    "clip_to_state": false,
-    "is_enabled": false,
-    "is_heavy": false
-  },
-  {
     "layer": "energy.natural_gas_pipelines",
     "state": "MS",
     "download_url": "https://gis.mississippi.edu/server/rest/services/UtilityTelecom/MS_NaturalGasPipelines_2012/MapServer/0/query?where=1%3D1&outFields=FID%2CFID_1%2COperatorNa%2CShape_Leng&f=json",
@@ -203,7 +188,7 @@
     "source_layer": null,
     "file_name": null,
     "license": "Public domain. User evaluates fitness. https://www.arcgis.com/sharing/rest/content/items/69046820b639406f81b342fab2887b85?f=json",
-    "attribution": "MS Railroad Bridges via MEMA. September 2009 publication using National Bridge Inventory and imagery. Historical context only. https://www.arcgis.com/sharing/rest/content/items/69046820b639406f81b342fab2887b85?f=json",
+    "attribution": "MS Railroad Bridges via MEMA. National Bridge Inventory and imagery. September 2, 2009 source publication. MARIS clipped Mississippi in April 2017. MEMA service edit May 4, 2018. Historical context only. https://www.arcgis.com/sharing/rest/content/items/69046820b639406f81b342fab2887b85?f=json",
     "keep": null,
     "clip_to_state": false,
     "is_enabled": false,

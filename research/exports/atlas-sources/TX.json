@@ -2,7 +2,7 @@
   {
     "layer": "transportation.transit_routes",
     "state": "TX",
-    "download_url": "https://services.arcgis.com/KTcxiTD9dsQw4r7Z/arcgis/rest/services/National_Transit_Map_Routes_Texas/FeatureServer/0/query?where=1%3D1&outFields=OBJECTID%2Croute_id%2Cfeed_id%2Cshape_id%2Cagency_id%2Cntd_id%2Croute_type%2Croute_short_name%2Cdownload_date&f=json",
+    "download_url": "https://services.arcgis.com/KTcxiTD9dsQw4r7Z/arcgis/rest/services/National_Transit_Map_Routes_Texas/FeatureServer/0/query?where=1%3D1&outFields=OBJECTID%2Cntd_id%2Cfeed_id%2Cshape_id%2Croute_id%2Cagency_id%2Croute_short_name%2Croute_long_name%2Croute_desc%2Croute_type%2Croute_type_text%2Croute_url%2Croute_color%2Croute_text_color%2Cdownload_date%2CDistrict%2CShape__Length&f=json",
     "access_type": "service",
     "format": "ESRIJSON",
     "source_layer": null,

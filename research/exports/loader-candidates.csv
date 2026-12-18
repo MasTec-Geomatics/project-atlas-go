@@ -328,7 +328,7 @@ method,destination,compatibility,requirements,origin
 1322,boundaries.unified_school_districts,configuration,State ZIP directory. Check district vintage and GEOID. Unified only.,Atlas review
 1323,boundaries.unified_school_districts,configuration,Polygon WKID 3857 cap 100000 pagination true. Compare GEOID and effective vintage before substitution.,Atlas review
 1324,transportation.transit_routes,configuration,"Polyline 3857 December 2025 edit. Cap 2000 with pagination. Verify ID set, edits and geometry. Require boundaries.states for TX and clip at publication.",Atlas review
-1325,transportation.railroad_bridges,configuration,September 2 2009 source. May 2018 service edit. Historical comparison only. Confirm condition independently.,Atlas review
+1325,transportation.railroad_bridges,configuration,"September 2, 2009 source publication. MARIS clipped Mississippi in April 2017. MEMA service edit May 4, 2018. Historical context only. Check ID batches and current conditions independently.",Atlas review
 1326,transportation.evacuation_routes,configuration,Correction of prior assessment. MEMA directs users to the authoritative owner. Obtain upstream reuse confirmation before selecting this route.,Atlas review
 1327,boundaries.states,configuration,Correction of prior assessment. MEMA directs users to the authoritative owner. Obtain upstream reuse confirmation before selecting this route.,Atlas review
 1328,boundaries.counties,configuration,Correction of prior assessment. MEMA directs users to the authoritative owner. Obtain upstream reuse confirmation before selecting this route.,Atlas review
@@ -339,7 +339,7 @@ method,destination,compatibility,requirements,origin
 1333,land.harn_sites,configuration,"HTTP 206 ZIP tail, 546649 bytes total. Verified SHP, DBF, PRJ and SHX names. Historical monument leads only. Require current NGS datasheets and recovery.",Atlas qualification
 1334,environment.brownfields,configuration,"HTTP 206 ZIP tail, 341806 bytes total. Verified SHP, DBF, PRJ and SHX names. ACRES inventory. Confirm current status and location with EPA.",Atlas qualification
 1335,environment.npdes,configuration,"HTTP 206 ZIP tail, 1243200 bytes total. Verified SHP, DBF, PRJ and SHX names. Historical sites only. Recheck permit status before use.",Atlas qualification
-1336,cultural.cemetery_points,configuration,"HTTP 206 ZIP tail, 992561 bytes total. Verified SHP, DBF, PRJ and SHX names. Public structures only. No private inventories or inferred boundaries.",Atlas qualification
+1336,cultural.cemetery_points,unresolved,"Publicly distributed USGS structures can include public and private sites. Verify the releasable cemetery subset, fields and redactions before import. ZIP names do not establish content.",Atlas qualification
 1337,soils.geology_rock_units,configuration,"HTTP 206 ZIP tail, 1719297 bytes total. Verified SHP, DBF, PRJ and SHX names. 1969 context only. Confirm scale and current formation codes.",Atlas qualification
 1338,hydro.dam_safety_sites,configuration,"HTTP 206 ZIP tail, 813176 bytes total. Verified SHP, DBF, PRJ and SHX names. State safety program sites. Compare federal inventory by identifier. One nested shapefile.",Atlas qualification
 1339,hydro.stream_gages,configuration,"HTTP 206 ZIP tail, 561427 bytes total. Verified SHP, DBF, PRJ and SHX names. 100 m buffer. Clip to state. Locations only.",Atlas qualification
