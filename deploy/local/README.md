@@ -53,7 +53,24 @@ The local grants restrict database connections and create missing `reference_rea
 
 The network-isolated `tls` setup uses OpenSSL from the PostGIS image to issue a one-year development certificate. The issuing key exists only in temporary memory. PostgreSQL accepts TCP connections only over TLS with SCRAM, and clients verify the server name using the public certificate in `db-ca`.
 
-For renewal, stop the local stack and replace the `db-ca` and `postgis-tls` certificate volumes together. Preserve the data volumes. Use separately managed keys and trust roots outside local development.
+For renewal, stop the local stack and replace the `db-ca` and `postgis-tls` certificate volumes together. Preserve the data volumes. Keep this setup local.
+
+### Production PostgreSQL TLS
+
+Use the database hostname in DNS, the certificate and every client connection. Obtain a publicly trusted Let's Encrypt certificate with Certbot on the database host. For example, configure [native PostgreSQL TLS](https://www.postgresql.org/docs/18/ssl-tcp.html) in `postgresql.conf` with the actual hostname in place of `db.example.org`.
+
+```ini
+ssl = on
+ssl_cert_file = '/etc/letsencrypt/live/db.example.org/fullchain.pem'
+ssl_key_file = '/etc/letsencrypt/live/db.example.org/privkey.pem'
+password_encryption = 'scram-sha-256'
+```
+
+Give PostgreSQL directory traversal and read access to the certificate and key. Keep the private key root-owned with mode `0640` and a dedicated PostgreSQL group. Use [Certbot's renewal timer and deploy hook](https://certbot.eff.org/docs/using.html#renewing-certificates) to reload PostgreSQL after successful renewal. Check the new certificate on a fresh connection.
+
+In `pg_hba.conf`, allow only approved login, database and network combinations with `hostssl` and `scram-sha-256`. Remove overlapping plaintext rules. For example, `hostssl atlas atlas_api 192.0.2.10/32 scram-sha-256` allows one API host. Keep separate usernames and passwords for each service. Existing passwords must have [SCRAM verifiers](https://www.postgresql.org/docs/18/auth-password.html).
+
+Use `postgres://db.example.org/atlas?sslmode=verify-full&sslrootcert=system` and the equivalent `reference` URL for all Atlas clients, including workers and host commands. Supply credentials separately. For QGIS and other [libpq clients](https://www.postgresql.org/docs/18/libpq-ssl.html), use `verify-full` with `sslrootcert=system` where supported or point `sslrootcert` to the existing system CA bundle. No client certificate is required.
 
 ### Reference API grants
 
