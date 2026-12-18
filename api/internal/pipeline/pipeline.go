@@ -125,7 +125,9 @@ func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Pu
 	var extent *spatial.Extent
 	planned, err := stage(ctx, p, q, run, source{}, "plan", func(ctx context.Context, _ *stageProgress) ([]source, metadata, error) {
 		sources, err := p.plan(ctx, run)
-		if err == nil && slices.ContainsFunc(sources, func(s source) bool { return s.config.Adapter == registry.DirectHTTP }) {
+		if err == nil && slices.ContainsFunc(sources, func(s source) bool {
+			return s.config.Adapter == registry.DirectHTTP || s.config.Adapter == registry.ArcGIS
+		}) {
 			extent, err = spatial.FederalExtent(ctx, p.pool, run.ID, run.Attempt)
 		}
 		return sources, metadata{"sources": len(sources)}, err
@@ -133,13 +135,25 @@ func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Pu
 	if err != nil {
 		return nil, err
 	}
+	empty := false
 	matched := make(map[int64]bool)
 	for _, item := range planned {
-		// Preserve the paging and identity rules for partitioned services.
-		if item.config.Adapter == registry.DirectHTTP {
+		if item.config.Adapter == registry.DirectHTTP || item.config.Adapter == registry.ArcGIS {
 			item.extent = extent
 		}
+		if item.config.Adapter == registry.ArcGIS && extent != nil {
+			// Keep checkpoints scoped to the envelope even when the state expands between attempts.
+			item.part = fmt.Sprintf("%s:%v", item.part, *extent)
+		}
 		if err := p.prepareSource(ctx, run, item); err != nil {
+			if errors.Is(err, errEmptyArcGIS) {
+				if len(planned) != 1 {
+					return nil, &acquisition.Failure{Kind: acquisition.EmptyCoverage}
+				}
+				empty = true
+				matched[item.revision] = true
+				continue
+			}
 			if errors.Is(err, errMissingShareLayer) && item.optionalLayer {
 				continue
 			}
@@ -165,6 +179,10 @@ func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Pu
 				if err := extent.Confirm(ctx, tx, run.State); err != nil {
 					return struct{}{}, nil, err
 				}
+			}
+			if empty {
+				// No replacement or publication record: a prior slice remains untouched.
+				return struct{}{}, metadata{"empty": true, "publication": "skipped"}, nil
 			}
 			return struct{}{}, nil, spatial.PublishState(ctx, tx, run.ID, run.Attempt)
 		})
@@ -243,6 +261,8 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 	return result, nil
 }
 
+var errEmptyArcGIS = errors.New("verified empty ArcGIS selection")
+
 func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item source) error {
 	lease, err := p.leaseResource(ctx, item)
 	if err != nil {
@@ -261,6 +281,9 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 		return err
 	}
 	if download.empty {
+		if item.config.Adapter == registry.ArcGIS {
+			return errEmptyArcGIS
+		}
 		return nil
 	}
 	if !download.fresh {
@@ -287,7 +310,7 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 				return nil, nil, err
 			}
 		}
-		output, err := p.transform(ctx, dir, file, download.Size, item.config, progress, item.extent)
+		output, err := p.transform(ctx, dir, file, download.Size, item, progress)
 		if item.optionalLayer && errors.Is(err, errMissingShareLayer) {
 			return nil, metadata{"skipped": "missing_optional_layer"}, nil
 		}
@@ -364,11 +387,12 @@ func (p *Pipeline) extract(ctx context.Context, q *pipelinedb.Queries, run execu
 	switch item.config.Adapter {
 	case registry.ArcGIS:
 		policy := p.limits.ArcGIS
+		policy.BoundingBox = (*[4]float64)(item.extent)
 		if item.config.PageSize > 0 {
 			policy.PageSize = item.config.PageSize
 		}
 		result, err := client.AcquireArcGIS(ctx, item.config.Endpoint, policy, p.store)
-		return acquired{Artifact: result.Artifact, fresh: true}, false, err
+		return acquired{Artifact: result.Artifact, empty: err == nil && result.Features == 0, fresh: true}, false, err
 	case registry.WFS:
 		result, err := client.AcquireWFS(ctx, item.config.Endpoint, acquisition.WFSRequest{
 			Version: "1.1.0", Layer: item.config.Layer, BoundingBox: *item.bounds, MaxFeatures: p.limits.ArcGIS.MaxFeatures, ShorthandBBox: item.wfsShorthandBBox,
@@ -440,7 +464,8 @@ func (p *Pipeline) saveCheckpoint(ctx context.Context, run execution.Run, item s
 	return tx.Commit(ctx)
 }
 
-func (p *Pipeline) transform(ctx context.Context, directory string, file *os.File, size int64, config registry.Config, progress *stageProgress, extent *spatial.Extent) (*os.File, error) {
+func (p *Pipeline) transform(ctx context.Context, directory string, file *os.File, size int64, item source, progress *stageProgress) (*os.File, error) {
+	config, extent := item.config, item.extent
 	driver := config.Format
 	layer := config.Layer
 	switch config.Adapter {
@@ -494,7 +519,12 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 	counter := &byteCounter{report: progress.transforming}
 	// Go must observe every feature write error before publication.
 	sink := io.MultiWriter(output, counter)
-	if err := spatial.TransformInExtent(ctx, p.limits.OGRBinary, dataset, driver, layer, p.limits.FeatureBytes, sink, extent, config.Keep); err != nil {
+	if item.wfsShorthandBBox {
+		err = spatial.TransformAuthorityGML(ctx, p.limits.OGRBinary, dataset, p.limits.FeatureBytes, sink)
+	} else {
+		err = spatial.TransformInExtent(ctx, p.limits.OGRBinary, dataset, driver, layer, p.limits.FeatureBytes, sink, extent, config.Keep)
+	}
+	if err != nil {
 		_ = output.Close()
 		return nil, err
 	}
@@ -597,17 +627,22 @@ func (p *Pipeline) counties(ctx context.Context, state string) ([]string, error)
 func (p *Pipeline) partitions(ctx context.Context, state string) ([][4]float64, error) {
 	// Use the published state boundary and a bounded grid. Each half-degree
 	// square is under the inherited soil provider’s documented area cap.
+	// Alaska needs more than 1,500 cells. Fetch one extra to detect overflow.
+	const maxPartitions = 2048
 	rows, err := p.pool.Query(ctx, `
-		WITH outline AS (
+        WITH outline AS (
 		    SELECT ST_Union(geom) AS geom FROM boundaries.states WHERE state=$1
 		)
-		SELECT ST_XMin(grid.geom), ST_YMin(grid.geom), ST_XMax(grid.geom), ST_YMax(grid.geom)
+		SELECT greatest(ST_XMin(grid.geom),ST_XMin(outline.geom)),
+               greatest(ST_YMin(grid.geom),ST_YMin(outline.geom)),
+               least(ST_XMax(grid.geom),ST_XMax(outline.geom)),
+               least(ST_YMax(grid.geom),ST_YMax(outline.geom))
 		FROM outline CROSS JOIN LATERAL ST_SquareGrid(0.5, outline.geom) grid
-		WHERE ST_Intersects(outline.geom, grid.geom)
+		WHERE ST_Intersects(outline.geom, grid.geom) AND NOT ST_Touches(outline.geom, grid.geom)
 		  AND ST_XMin(grid.geom) >= -180 AND ST_XMax(grid.geom) <= 180
 		  AND ST_YMin(grid.geom) >= -90 AND ST_YMax(grid.geom) <= 90
-		ORDER BY grid.i, grid.j LIMIT 1001
-	`, state)
+		ORDER BY grid.i, grid.j LIMIT $2
+	`, state, maxPartitions+1)
 	if err != nil {
 		return nil, errors.New("published state boundary is required for WFS partitioning")
 	}
@@ -616,7 +651,10 @@ func (p *Pipeline) partitions(ctx context.Context, state string) ([][4]float64, 
 		err := row.Scan(&bounds[0], &bounds[1], &bounds[2], &bounds[3])
 		return bounds, err
 	})
-	if err != nil || len(out) == 0 || len(out) > 1000 {
+	if len(out) > maxPartitions {
+		return nil, &acquisition.Failure{Kind: acquisition.WFSPartitionLimit}
+	}
+	if err != nil || len(out) == 0 {
 		return nil, errors.New("state outline does not yield a bounded WFS partition plan")
 	}
 	return out, nil

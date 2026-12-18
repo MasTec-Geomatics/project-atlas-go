@@ -18,6 +18,10 @@ The Go contract returns HTTP 422 with a string array in `detail`, including for 
 
 Load errors use fixed guidance and stable category codes. Correlate the run ID with the worker's `run_id` and `trace_id` fields. Review provider access, disk capacity, archive limits, fields and geometry as indicated. Unknown stored diagnostics use generic guidance to avoid disclosing SQL, local paths or provider responses.
 
+For a federal ArcGIS request, Atlas filters counts, IDs and feature batches by the state envelope before clipping to the outline. A confirmed zero count and explicit empty ID list on a single source finish successfully with zero rows loaded. No replacement is published. A missing ID list or an empty component in a multi-source layer blocks publication.
+
+The worker stops retrying deterministic acquisition failures, exhausted rate limits and fixed size or dataset selection failures. Correlate the UI run number with `reference_stage_finished` and `reference_acquisition_failed`. The latter includes the attempt, HTTP and provider codes and retry delay in milliseconds. A zero status means no HTTP status was recorded. See [live checks](federal-loader-checks.md) for scope and provider limitations.
+
 ## Recovery evidence
 
 Run `just api-unit` and `just test-integration` using the isolated workflow. The suite exercises a stalled HTTP response, a Linux FIFO blocking GDAL, PostGIS advisory and DDL waits, aborted staging, status write failure, River restart, and replay of failure handling after a committed transaction. The last test simulates a lost acknowledgement by invoking the recovery path against a committed River job. It does not disconnect a production database or require a network fault proxy.

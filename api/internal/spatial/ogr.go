@@ -33,6 +33,16 @@ func Transform(ctx context.Context, binary, dataset, driver, layer string, limit
 
 // TransformInExtent limits GDAL input in the layer's own CRS using an optional WGS84 extent.
 func TransformInExtent(ctx context.Context, binary, dataset, driver, layer string, limit int64, output io.Writer, extent *Extent, keep map[string][]string) error {
+	return transformInExtent(ctx, binary, dataset, driver, layer, limit, output, extent, keep, false)
+}
+
+// TransformAuthorityGML honors EPSG axis order even for abbreviated CRS names.
+// Shorthand WFS 1.1 GML3 encodes EPSG:4326 positions latitude first.
+func TransformAuthorityGML(ctx context.Context, binary, dataset string, limit int64, output io.Writer) error {
+	return transformInExtent(ctx, binary, dataset, "GML", "", limit, output, nil, nil, true)
+}
+
+func transformInExtent(ctx context.Context, binary, dataset, driver, layer string, limit int64, output io.Writer, extent *Extent, keep map[string][]string, authorityGML bool) error {
 	drivers := []string{"ESRI Shapefile", "GPKG", "OpenFileGDB", "OSM", "GeoJSON", "FlatGeobuf", "ESRIJSON", "GML"}
 	if !filepath.IsAbs(binary) || !filepath.IsAbs(dataset) || !slices.Contains(drivers, driver) ||
 		strings.HasPrefix(layer, "-") || strings.ContainsFunc(layer, unicode.IsControl) || limit <= 0 {
@@ -45,6 +55,9 @@ func TransformInExtent(ctx context.Context, binary, dataset, driver, layer strin
 	// rings before PostGIS can validate them. Match the published XY schema.
 	args := []string{
 		"-if", driver, "-f", "GeoJSONSeq", "-lco", "RS=NO", "-lco", "COORDINATE_PRECISION=15", "-dim", "XY", "-t_srs", "EPSG:4326",
+	}
+	if authorityGML {
+		args = append(args, "-oo", "CONSIDER_EPSG_AS_URN=YES")
 	}
 	if driver == "GPKG" && layer != "" && len(keep) == 1 {
 		if where := textPrefilter(extentMetadata(ctx, binary, dataset, driver, layer, ""), layer, keep); where != "" {

@@ -154,6 +154,7 @@ it("shows each running state and separates queued, failed and reconciling federa
       progress_total: null,
     },
     { state: "WY", status: "canceled" },
+    { state: "AZ", status: "succeeded", rows_loaded: 0 },
   ];
   let started = false;
   vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
@@ -186,7 +187,7 @@ it("shows each running state and separates queued, failed and reconciling federa
   await user.click(await screen.findByRole("button", { name: "Select all" }));
   await user.click(screen.getByRole("button", { name: "Load" }));
 
-  expect(await screen.findByText("2 of 8 states done")).toBeVisible();
+  expect(await screen.findByText("3 of 9 states done")).toBeVisible();
   expect(screen.getByText(/4 running.*1 queued.*1 failed.*1 canceled/)).toBeVisible();
   expect(screen.getByText(/AK.*Downloading: 2.0 KB$/)).toBeVisible();
   expect(screen.getByRole("progressbar", { name: /AK running/ })).not.toHaveAttribute(
@@ -200,8 +201,9 @@ it("shows each running state and separates queued, failed and reconciling federa
   expect(screen.getByText(/CA.*Copying data: 60%/)).toBeVisible();
   expect(screen.getByText(/NM.*Transforming: 3.0 KB/)).toBeVisible();
   expect(screen.getByText(/WA.*Reconciling/)).toBeVisible();
-  expect(screen.getByText(/TX.*Retry queued.*artifact_failure/)).toBeVisible();
-  expect(screen.getByText(/UT.*download_failed/)).toBeVisible();
+  expect(screen.getByText(/TX.*Retry queued.*Run #4.*artifact_failure/)).toBeVisible();
+  expect(screen.getByText(/AZ.*No matching records.*prior data unchanged/)).toBeVisible();
+  expect(screen.getByText(/UT.*Run #5.*download_failed/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: /Cancel Wetlands for All states/ }));
   expect(await screen.findByText("Cancel 5 loads?")).toBeVisible();
 });

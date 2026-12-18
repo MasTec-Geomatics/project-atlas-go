@@ -275,6 +275,26 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 	if err != nil || len(partitions) < 4 || len(partitions) > 9 {
 		t.Fatalf("unexpected state WFS partitions: %v %v", partitions, err)
 	}
+	t.Run("bounded WFS coverage", func(t *testing.T) {
+		if _, err := pool.Exec(ctx, `INSERT INTO boundaries.states VALUES
+ ('AL', ST_MakeEnvelope(-86.64,32.5,-86.639,32.501,4326)),
+ ('AK', ST_MakeEnvelope(-160,55,-135,70,4326)),
+ ('XX', ST_MakeEnvelope(-160,55,-120,70,4326))`); err != nil {
+			t.Fatal(err)
+		}
+		small, err := pipeline.partitions(ctx, "AL")
+		if err != nil || len(small) != 1 || small[0] != [4]float64{-86.64, 32.5, -86.639, 32.501} {
+			t.Fatalf("unexpected edge bounds %v %v", small, err)
+		}
+		alaska, err := pipeline.partitions(ctx, "AK")
+		if err != nil || len(alaska) != 1500 {
+			t.Fatalf("unexpected large plan %d %v", len(alaska), err)
+		}
+		var failure *acquisition.Failure
+		if _, err := pipeline.partitions(ctx, "XX"); !errors.As(err, &failure) || failure.Kind != acquisition.WFSPartitionLimit {
+			t.Fatalf("unexpected overflow %v", err)
+		}
+	})
 	store, err := execution.New(pool)
 	if err != nil {
 		t.Fatal(err)

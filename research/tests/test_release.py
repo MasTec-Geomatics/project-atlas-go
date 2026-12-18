@@ -178,3 +178,39 @@ class ReleaseTests(unittest.TestCase):
                 "OBJECTID,ntd_id,feed_id,shape_id,route_id,agency_id,route_short_name,route_long_name,route_desc,route_type,route_type_text,route_url,route_color,route_text_color,download_date,District,Shape__Length"
             ],
         )
+
+    def test_federal_replacements_keep_history(self):
+        rows = json.loads(
+            dict(catalog.source_files(self.db))["atlas-sources/federal.json"]
+        )
+        by_layer = {s["layer"]: s for s in rows}
+        for legacy, host in [
+            (30, "earthquake.usgs.gov"),
+            (36, "services3.arcgis.com"),
+            (41, "www.eia.gov"),
+            (42, "services3.arcgis.com"),
+        ]:
+            layer, original = self.db.execute(
+                "select layer,config from atlas_sources where legacy_id=?", (legacy,)
+            ).fetchone()
+            self.assertEqual(
+                urlsplit(json.loads(original)["download_url"]).hostname,
+                "maps.nccs.nasa.gov",
+            )
+            source = by_layer[layer]
+            self.assertEqual(urlsplit(source["download_url"]).hostname, host)
+            self.assertTrue(source["clip_to_state"])
+            self.assertFalse(source["is_enabled"])
+        self.assertEqual(
+            by_layer["soils.quaternary_faults"]["file_name"], "Qfaults_US_Database.shp"
+        )
+        self.assertEqual(
+            by_layer["energy.power_plants"]["source_layer"], "PowerPlants_US_202108"
+        )
+        retail = parse_qs(
+            urlsplit(
+                by_layer["energy.retail_service_territories"]["download_url"]
+            ).query
+        )
+        self.assertNotIn("TELEPHONE", retail["outFields"][0])
+        self.assertNotIn("*", retail["outFields"][0])
