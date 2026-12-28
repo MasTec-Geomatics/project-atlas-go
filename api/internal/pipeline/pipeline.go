@@ -97,6 +97,7 @@ func (p *Pipeline) Close() {
 
 type source struct {
 	optionalLayer    bool
+	makeValid        bool
 	extent           *spatial.Extent
 	wfsShorthandBBox bool
 	bounds           *[4]float64
@@ -207,9 +208,10 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 			return nil, errors.New("source adapter is not enabled for worker processing")
 		}
 		var policy struct {
-			AllowedHosts     []string `json:"allowed_hosts"`
-			MinSpacingMillis int64    `json:"minimum_spacing_millis"`
-			WFSShorthandBBox bool     `json:"wfs_shorthand_bbox"`
+			AllowedHosts      []string `json:"allowed_hosts"`
+			MinSpacingMillis  int64    `json:"minimum_spacing_millis"`
+			FEMANFHLMakeValid bool     `json:"fema_nfhl_make_valid"`
+			WFSShorthandBBox  bool     `json:"wfs_shorthand_bbox"`
 		}
 		if err := json.Unmarshal(revision.RequestPolicy, &policy); err != nil || len(policy.AllowedHosts) == 0 || policy.MinSpacingMillis < 0 || policy.MinSpacingMillis > 60000 {
 			return nil, errors.New("invalid source provider policy")
@@ -254,6 +256,8 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 			result = append(result, source{
 				revision: revision.RevisionID, id: revision.SourceID, provider: revision.ProviderID,
 				ordinal: int32(len(result) + 1), config: resolved, hosts: policy.AllowedHosts, part: part, optionalLayer: listed,
+				makeValid: policy.FEMANFHLMakeValid && resolved.Adapter == registry.ArcGIS &&
+					strings.HasPrefix(resolved.Endpoint, "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28/query?"),
 				minSpacing: time.Duration(max(policy.MinSpacingMillis, 1000)) * time.Millisecond,
 			})
 		}
@@ -313,6 +317,9 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 		output, err := p.transform(ctx, dir, file, download.Size, item, progress)
 		if item.optionalLayer && errors.Is(err, errMissingShareLayer) {
 			return nil, metadata{"skipped": "missing_optional_layer"}, nil
+		}
+		if item.makeValid {
+			return output, metadata{"make_valid": true}, err
 		}
 		return output, nil, err
 	})
@@ -521,6 +528,8 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 	sink := io.MultiWriter(output, counter)
 	if item.wfsShorthandBBox {
 		err = spatial.TransformAuthorityGML(ctx, p.limits.OGRBinary, dataset, p.limits.FeatureBytes, sink)
+	} else if item.makeValid {
+		err = spatial.TransformArcGISValid(ctx, p.limits.OGRBinary, dataset, p.limits.FeatureBytes, sink, extent)
 	} else {
 		err = spatial.TransformInExtent(ctx, p.limits.OGRBinary, dataset, driver, layer, p.limits.FeatureBytes, sink, extent, config.Keep)
 	}

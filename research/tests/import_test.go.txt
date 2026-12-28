@@ -48,6 +48,7 @@ func TestAtlasResearchImport(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatal("source files", err)
 	}
+	files = append(files, filepath.Join(os.Getenv("RESEARCH_EXPORT"), "..", "..", "federal", "corrections.json"))
 	registered := map[string]bool{}
 	expected := 0
 	for _, file := range files {

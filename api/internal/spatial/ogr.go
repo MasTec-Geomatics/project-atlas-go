@@ -33,16 +33,27 @@ func Transform(ctx context.Context, binary, dataset, driver, layer string, limit
 
 // TransformInExtent limits GDAL input in the layer's own CRS using an optional WGS84 extent.
 func TransformInExtent(ctx context.Context, binary, dataset, driver, layer string, limit int64, output io.Writer, extent *Extent, keep map[string][]string) error {
-	return transformInExtent(ctx, binary, dataset, driver, layer, limit, output, extent, keep, false)
+	return transformInExtent(ctx, binary, dataset, driver, layer, limit, output, extent, keep, transformOptions{})
 }
 
 // TransformAuthorityGML honors EPSG axis order even for abbreviated CRS names.
 // Shorthand WFS 1.1 GML3 encodes EPSG:4326 positions latitude first.
 func TransformAuthorityGML(ctx context.Context, binary, dataset string, limit int64, output io.Writer) error {
-	return transformInExtent(ctx, binary, dataset, "GML", "", limit, output, nil, nil, true)
+	return transformInExtent(ctx, binary, dataset, "GML", "", limit, output, nil, nil, transformOptions{authorityGML: true})
 }
 
-func transformInExtent(ctx context.Context, binary, dataset, driver, layer string, limit int64, output io.Writer, extent *Extent, keep map[string][]string, authorityGML bool) error {
+type transformOptions struct {
+	authorityGML bool
+	makeValid    bool
+}
+
+// TransformArcGISValid repairs invalid geometries before the normal publication checks.
+// Only use this for sources with an explicit repair policy.
+func TransformArcGISValid(ctx context.Context, binary, dataset string, limit int64, output io.Writer, extent *Extent) error {
+	return transformInExtent(ctx, binary, dataset, "ESRIJSON", "", limit, output, extent, nil, transformOptions{makeValid: true})
+}
+
+func transformInExtent(ctx context.Context, binary, dataset, driver, layer string, limit int64, output io.Writer, extent *Extent, keep map[string][]string, options transformOptions) error {
 	drivers := []string{"ESRI Shapefile", "GPKG", "OpenFileGDB", "OSM", "GeoJSON", "FlatGeobuf", "ESRIJSON", "GML"}
 	if !filepath.IsAbs(binary) || !filepath.IsAbs(dataset) || !slices.Contains(drivers, driver) ||
 		strings.HasPrefix(layer, "-") || strings.ContainsFunc(layer, unicode.IsControl) || limit <= 0 {
@@ -56,7 +67,10 @@ func transformInExtent(ctx context.Context, binary, dataset, driver, layer strin
 	args := []string{
 		"-if", driver, "-f", "GeoJSONSeq", "-lco", "RS=NO", "-lco", "COORDINATE_PRECISION=15", "-dim", "XY", "-t_srs", "EPSG:4326",
 	}
-	if authorityGML {
+	if options.makeValid {
+		args = append(args, "-makevalid")
+	}
+	if options.authorityGML {
 		args = append(args, "-oo", "CONSIDER_EPSG_AS_URN=YES")
 	}
 	if driver == "GPKG" && layer != "" && len(keep) == 1 {

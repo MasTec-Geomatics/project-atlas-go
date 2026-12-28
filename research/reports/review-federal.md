@@ -1,4 +1,6 @@
-# Federal review · 18 December 2026
+# Federal review · 28 December 2026
+
+The [federal pilot results](../../docs/federal-loader-checks.md) cover 24 destinations. The [FEMA replay](../../docs/federal-loader-checks.md#dc-publication-replay) required experimental geometry repair. The historical catalog below retains the original source definitions.
 
 The [seed inventory](../../docs/source-inventory.md) identifies 24 federal definitions. Read the legacy IDs below against the catalog mapping. A named product, a particular release and a configured extraction can differ. For example, SurveyOS records 2025 TIGER products while the [Atlas migration](https://github.com/MasTec-Geomatics/Project-Atlas/blob/f9ecbeffbfdd7888c0f72036a7f2966cd1cf532b/api/migrations_reference/versions/2b65b1608073_reference_database.py) selects 2026. Preserve both vintages. [Fixture mapping history](https://github.com/MasTec-Geomatics/project-atlas-go/commit/f93dd3b012ea3696edca9fb2d81b9f90203fad810cce5a401a4d28e24045176e) establishes test lineage only.
 
