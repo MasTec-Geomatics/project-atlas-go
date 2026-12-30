@@ -191,6 +191,32 @@ func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Pu
 	}, nil
 }
 
+type providerPolicy struct {
+	AllowedHosts                 []string `json:"allowed_hosts"`
+	MinSpacingMillis             int64    `json:"minimum_spacing_millis"`
+	FEMANFHLMakeValid            bool     `json:"fema_nfhl_make_valid"`
+	MSPLSSFirstDivisionMakeValid bool     `json:"ms_plss_first_division_make_valid"`
+	WFSShorthandBBox             bool     `json:"wfs_shorthand_bbox"`
+}
+
+func (p providerPolicy) repairGeometry(state string, config registry.Config) bool {
+	if config.Adapter != registry.ArcGIS {
+		return false
+	}
+	endpoint, _, hasQuery := strings.Cut(config.Endpoint, "?")
+	if !hasQuery {
+		return false
+	}
+	switch endpoint {
+	case "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28/query":
+		return p.FEMANFHLMakeValid
+	case "https://gis.mississippi.edu/server/rest/services/Cadastral/MS_PLSSFirstDivision_2018/MapServer/0/query":
+		return state == "MS" && p.MSPLSSFirstDivisionMakeValid
+	default:
+		return false
+	}
+}
+
 func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error) {
 	var snapshot struct {
 		Sources []execution.RevisionSnapshot `json:"sources"`
@@ -207,12 +233,7 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 		if config.Adapter != registry.DirectHTTP && config.Adapter != registry.ArcGIS && config.Adapter != registry.GoAnywhere && config.Adapter != registry.WFS {
 			return nil, errors.New("source adapter is not enabled for worker processing")
 		}
-		var policy struct {
-			AllowedHosts      []string `json:"allowed_hosts"`
-			MinSpacingMillis  int64    `json:"minimum_spacing_millis"`
-			FEMANFHLMakeValid bool     `json:"fema_nfhl_make_valid"`
-			WFSShorthandBBox  bool     `json:"wfs_shorthand_bbox"`
-		}
+		var policy providerPolicy
 		if err := json.Unmarshal(revision.RequestPolicy, &policy); err != nil || len(policy.AllowedHosts) == 0 || policy.MinSpacingMillis < 0 || policy.MinSpacingMillis > 60000 {
 			return nil, errors.New("invalid source provider policy")
 		}
@@ -256,8 +277,7 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 			result = append(result, source{
 				revision: revision.RevisionID, id: revision.SourceID, provider: revision.ProviderID,
 				ordinal: int32(len(result) + 1), config: resolved, hosts: policy.AllowedHosts, part: part, optionalLayer: listed,
-				makeValid: policy.FEMANFHLMakeValid && resolved.Adapter == registry.ArcGIS &&
-					strings.HasPrefix(resolved.Endpoint, "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28/query?"),
+				makeValid:  policy.repairGeometry(run.State, resolved),
 				minSpacing: time.Duration(max(policy.MinSpacingMillis, 1000)) * time.Millisecond,
 			})
 		}
