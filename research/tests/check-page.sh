@@ -8,7 +8,8 @@ cd "$(dirname "$0")/../../web"
     cat <<'JS'
 const files = [...new Bun.Glob("../research/exports/atlas-sources/*.json").scanSync(".")];
 if (!files.length) throw new Error("No source files");
-files.push("../research/federal/corrections.json");
+files.push("../research/federal/corrections.json", "../research/states/tx/corrections.json");
+files.push("../research/states/tx/alternatives.json");
 for (const path of files) {
   const rows = catalog.parse(await Bun.file(path).json());
   console.log(path, rows.length);

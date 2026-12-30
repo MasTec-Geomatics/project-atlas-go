@@ -1,0 +1,47 @@
+[
+  {
+    "access_type": "service",
+    "clip_to_state": false,
+    "download_url": "https://gis1.twdb.texas.gov/server/rest/services/WSC-SW-WaterAvailability/TWDB_MajorReservoirs_2026/MapServer/0/query?where=1%3D1&outFields=OBJECTID%2CDamName%2COwnerld%2CAlias%2CShortName%2COffChannel%2CCooling%2CHydropower%2CIndustrial%2CIrrigation%2CMining%2CMunicipal%2COther%2CRecreation%2CCentroid_L%2CCentroid_1%2CFID_%2CReservoir_%2CDamLatitud%2CDamLongitu%2COriginal_C%2CFloodContr%2CLivestock_%2Cwater_qual%2CWatershedA%2CShape_Leng%2CInpoundmen&f=json",
+    "file_name": null,
+    "format": "ESRIJSON",
+    "is_enabled": false,
+    "keep": null,
+    "layer": "hydro.major_reservoirs",
+    "source_layer": null,
+    "state": "TX",
+    "is_heavy": true,
+    "attribution": "Texas Water Development Board, Major Reservoirs 2026. Nelun Fernando, John Zhu, Josi Robertson, Holly Holmquist, Eric O'Brian. Computed shape metrics omitted.",
+    "license": "Rights pending review. Check provider terms and attribution before use or distribution. https://gis1.twdb.texas.gov/server/rest/services/WSC-SW-WaterAvailability/TWDB_MajorReservoirs_2026/MapServer/0"
+  },
+  {
+    "access_type": "service",
+    "clip_to_state": false,
+    "download_url": "https://feature.geographic.texas.gov/arcgis/rest/services/Geologic_Database/GeologicDatabaseofTexas_250k/MapServer/9/query?where=1%3D1&outFields=objectid%2Crockunit_cd%2Cbeg_origin_cd%2Crockunit_id%2Cc%2Cm%2Cy%2Ck%2Cpattern_id%2Cp_c%2Cp_m%2Cp_y%2Cp_k&f=json&orderByFields=objectid&resultRecordCount=100",
+    "file_name": null,
+    "format": "ESRIJSON",
+    "is_enabled": false,
+    "keep": null,
+    "layer": "soils.geology_rock_units",
+    "source_layer": null,
+    "state": "TX",
+    "is_heavy": true,
+    "attribution": "Texas geographic data service, Geologic Database of Texas 1:250,000, rock units. Computed shape metrics omitted.",
+    "license": "Rights pending review. Check provider terms and attribution before use or distribution. https://feature.geographic.texas.gov/arcgis/rest/services/Geologic_Database/GeologicDatabaseofTexas_250k/MapServer/9"
+  },
+  {
+    "access_type": "service",
+    "clip_to_state": false,
+    "download_url": "https://feature.geographic.texas.gov/arcgis/rest/services/Geologic_Database/GeologicDatabaseofTexas_250k/MapServer/3/query?where=1%3D1&outFields=objectid%2Cfault_cd%2Cbeg_origin_cd&f=json",
+    "file_name": null,
+    "format": "ESRIJSON",
+    "is_enabled": false,
+    "keep": null,
+    "layer": "soils.geology_faults",
+    "source_layer": null,
+    "state": "TX",
+    "is_heavy": true,
+    "attribution": "Texas geographic data service, Geologic Database of Texas 1:250,000, faults. Computed shape metrics omitted.",
+    "license": "Rights pending review. Check provider terms and attribution before use or distribution. https://feature.geographic.texas.gov/arcgis/rest/services/Geologic_Database/GeologicDatabaseofTexas_250k/MapServer/3"
+  }
+]

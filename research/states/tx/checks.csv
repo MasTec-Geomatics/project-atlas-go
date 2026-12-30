@@ -1,0 +1,89 @@
+id,layer,source,geometry,count,distinct_ids,share_files,publication,published_rows,sample_id,notes
+8,hydro.flood_ble,service,Polygon,59385273,,,sample,1,47434077,Unfiltered query exceeds worker limit
+9,hydro.stream_segments,service,,,,,,,,Metadata and count timed out
+10,hydro.stream_segment_areas,service,,,,,,,,Metadata and count timed out
+11,hydro.assessment_units,service,,,,,,,,Metadata and count timed out
+12,hydro.assessment_unit_lines,service,,,,,,,,Metadata and count timed out
+13,hydro.water_quality_stations,service,,,,,,,,Metadata and count timed out
+14,hydro.major_aquifers,service,Polygon,109,109,,sample,1,1,
+15,hydro.minor_aquifers,service,Polygon,463,463,,sample,1,1,
+16,hydro.water_planning_regions,service,Polygon,16,16,,sample,1,1,
+17,hydro.groundwater_management_areas,service,Polygon,16,16,,sample,1,1,
+18,hydro.groundwater_districts,service,Polygon,101,101,,sample,1,1,
+19,hydro.river_basins,service,Polygon,23,23,,sample,1,1,
+20,hydro.major_reservoirs,service,Polygon,212,212,,one projected ID,1,1,"Project out Shape.STArea(), Shape.STLength()"
+21,hydro.edwards_aquifer_zones,service,Polygon,24,24,,sample,1,1,
+23,utilities.water_wells,service,Point,143381,,,one projected ID,1,395488451,Pilot selects only ObjectId and WellType plus geometry
+24,utilities.well_reports,service,Point,717455,,,one projected ID,1,2,Pilot selects only ObjectId and WellType plus geometry
+25,utilities.plugging_reports,service,Point,251949,,,one projected ID,1,1,Pilot selects only ObjectId and WellType plus geometry
+27,soils.geology_rock_units,service,,116864,,,one projected ID,1,2,"Project out st_area(shape), st_perimeter(shape)"
+28,soils.geology_faults,service,Polyline,10257,,,one projected ID,1,1,Project out st_length(shape)
+29,soils.geology_unit_names,service,Polygon,,,,sample,1,2,Count timeout
+35,environment.ecoregions,service,,43,43,,cached query,1,339,Live Go transport failed. Cached feature replay only
+37,energy.transmission_lines_txdot,service,Polyline,7309,,,sample,1,1,
+38,energy.transmission_lines_osm,file,,,,,cached XML,56,,Separate Texas Overpass sample. Full Geofabrik PBF not acquired
+39,energy.crez_transmission_lines,service,Polyline,21,21,,full query,21,,
+40,energy.substations,service,Point,5412,,,sample,1,1,
+45,energy.interstate_pipelines,service,Polyline,61257,,,sample,1,1,Check scope before TX use
+46,energy.pipelines_coastal,service,Polyline,36947,,,sample,1,1,
+47,energy.oilgas_wells_coastal,service,Point,96023,,,sample,1,1,
+48,energy.pipelines,share,Polyline,84,,255,cached county,84,397,pipeline397.zip member pipe397l
+49,energy.oilgas_wells,share,Point,12,,255,cached county,12,397,well397.zip member well397s
+50,energy.oilgas_well_bottoms,share,Point,15,,255,cached county,15,397,well397.zip member well397b
+51,energy.oilgas_well_paths,share,Polyline,3,,255,cached county,3,397,well397.zip member well397l
+52,land.rrc_survey,share,Polygon,249,,255,cached county,249,397,surv397.zip member surv397p
+53,land.rrc_survey_lines,share,Polyline,1036,,255,cached county,1036,397,surv397.zip member surv397l
+54,land.rrc_survey_abstracts,share,Point,253,,255,cached county,253,397,surv397.zip member surv397abspt
+55,land.rrc_survey_labels,share,Point,603,,255,cached county,603,397,surv397.zip member surv397labpt
+56,land.rrc_base_air_l,share,Polyline,5,,255,cached county,5,397,Basemap397.zip member air397l
+57,land.rrc_base_cem_l,share,Polyline,4,,255,cached county,4,397,Basemap397.zip member cem397l
+58,land.rrc_base_cem_p,share,Multipoint,12,,255,cached county,12,397,Basemap397.zip member cem397p
+59,land.rrc_base_cit_p,share,Polygon,33,,255,cached county,33,397,Basemap397.zip member cit397p
+60,land.rrc_base_cty_g,share,Polygon,1,,255,cached county,1,397,Basemap397.zip member cty397g
+61,land.rrc_base_cty_k,share,Polygon,1,,255,cached county,1,397,Basemap397.zip member cty397k
+62,land.rrc_base_gov_l,share,PolylineM,5,,255,cached county,5,099,Basemap099.zip member gov099l. Absent from Basemap397.zip
+63,land.rrc_base_rail_l,share,PolylineM,2,,255,cached county,2,397,Basemap397.zip member rail397l
+64,land.rrc_base_road_l,share,Polyline,6924,,255,cached county,6924,397,Basemap397.zip member road397l
+65,land.rrc_base_subd_l,share,PolylineM,112,,255,cached county,112,103,Basemap103.zip member subd103l. Absent from Basemap397.zip
+66,land.rrc_base_subd_labpt,share,Point,39,,255,cached county,39,103,Basemap103.zip member subd103labpt. Absent from Basemap397.zip
+67,land.rrc_base_watr_a,share,Polygon,33,,255,cached county,33,397,Basemap397.zip member watr397a
+68,land.rrc_base_watr_l,share,PolylineM,2,,255,cached county,2,397,Basemap397.zip member watr397l
+69,transportation.roads,service,Polyline,577951,,,sample,1,1,
+70,transportation.functional_classification,service,Polyline,36031,,,sample,1,1,
+76,cultural.nrhp,service,Multipoint,2325,2325,,sample,1,1,
+77,cultural.nrhp_districts,service,Polygon,1040,1040,,sample,1,1,
+78,cultural.markers,service,Point,16161,,,sample,1,1,
+79,cultural.cemeteries,service,Polygon,13666,,,sample,1,1,
+80,cultural.cemetery_points_txdot,service,Point,7991,,,sample,1,1,
+81,cultural.cemeteries_txdot,service,Polygon,7991,,,sample,1,1,
+82,cultural.surveyed_resources,service,Point,101293,,,sample,1,1,
+83,cultural.museums,service,Point,649,649,,full query,649,,
+84,cultural.courthouses,service,Point,278,278,,full query,278,,
+85,cultural.historic_survey_areas,service,Polygon,357,357,,sample,1,329,
+86,cultural.historic_trails,service,Polyline,4,4,,sample,1,3,
+87,cultural.historic_highways,service,Polyline,212,212,,sample,1,1,
+88,cultural.state_historic_sites,service,Point,43,43,,full query,43,,
+89,land.coastal_zone,service,Polygon,1,1,,full query,1,,
+90,land.psf_lands,service,Polygon,22309,,,sample,1,1,
+91,land.psf_uplands,service,Polygon,25253,,,sample,1,1,
+92,land.state_agency_lands,service,Polygon,246,246,,sample,1,1,
+93,land.misc_easements,service,Polyline,6065,,,sample,1,1,
+94,land.easement_points,service,Point,4494,,,sample,1,1,
+95,land.pipeline_easements,service,Polygon,4570,,,sample,1,1,
+96,land.oilgas_leases_active,service,Polygon,7470,,,sample,1,1,
+97,land.oilgas_leases_inactive,service,Polygon,12181,,,sample,1,1,
+98,land.oilgas_units_active,service,Polygon,9548,,,sample,1,1,
+99,land.oilgas_units_inactive,service,Polygon,3208,,,sample,1,1,
+100,land.pooling_agreements,service,Polygon,5849,,,sample,1,1,
+101,land.hard_minerals,service,Polygon,149,149,,sample,1,1,
+102,land.renewable_energy_leases,service,Polygon,1,1,,full query,1,,
+103,land.groundwater_leases,service,Polygon,6,6,,full query,6,,
+104,land.upland_leases,service,Polygon,1366,1366,,sample,1,1,
+105,land.coastal_lease_areas,service,Polygon,384,384,,sample,1,1,
+106,land.coastal_lease_points,service,Point,9130,,,sample,1,1,
+107,land.submerged_otls,service,Polygon,10968,,,sample,1,1,
+108,land.submerged_tracts,service,Polygon,10973,,,sample,1,1,
+109,land.submerged_tract_lines,service,Polyline,24585,,,sample,1,1,
+110,land.submerged_tract_numbers,service,Point,4619,,,sample,1,1,
+111,land.coastal_boundary_survey,service,Point,318,318,,full query,318,,
+112,land.critical_erosion_areas,service,Polygon,7670,,,sample,1,1,
