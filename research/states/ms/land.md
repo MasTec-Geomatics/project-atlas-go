@@ -2,6 +2,8 @@
 
 ## Survey framework
 
+The [30 December statewide trials](qualification.md#first-division-geometry) found two geometry changes with opt-in repair for first divisions. Review these changes before activation.
+
 Three 2018 BLM layers via MARIS support disabled ArcGIS REST proposals for internal planning. Each layer advertises polygons, FID, WKID 3814 and a 1,000-record cap with offset paging disabled. Each count request succeeded and a separate attribute request for FID 1 returned one row. No geometry or complete ID set was retrieved. Register gis.mississippi.edu once if absent. Require exact count and distinct ID agreement, verify geometry and examine source dates before reliance. Use PLSSID together with the division keys for lineage. FID is a snapshot key.
 
 | Method | Evidence | Projection after FID, PLSSID |

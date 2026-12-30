@@ -143,7 +143,7 @@
     "source_layer": null,
     "file_name": null,
     "license": "Planning and display only. Cite BLM, mark modifications, no endorsement. Never determine title or replace surveys. https://maris.mississippi.edu/METAdata/METAdata_CadastralPLSS/MS_PLSSFirstDivision_2018_meta.pdf",
-    "attribution": "BLM via MARIS. https://maris.mississippi.edu/METAdata/METAdata_CadastralPLSS/MS_PLSSFirstDivision_2018_meta.pdf",
+    "attribution": "BLM via MARIS. Atlas uses GDAL geometry repair when explicitly enabled. Disclose modifications. https://maris.mississippi.edu/METAdata/METAdata_CadastralPLSS/MS_PLSSFirstDivision_2018_meta.pdf",
     "keep": null,
     "clip_to_state": false,
     "is_enabled": false,
@@ -212,7 +212,7 @@
   {
     "layer": "utilities.water_wells",
     "state": "MS",
-    "download_url": "https://gis.mississippi.edu/server/rest/services/Hydrology/MS_WaterWells_Nov2024/MapServer/0/query?where=1%3D1&outFields=FID%2CPermitNumb%2CFIPWell_ID%2CWellDepth%2CCounty%2CAquifer%2CBeneficial&f=json",
+    "download_url": "https://gis.mississippi.edu/server/rest/services/Hydrology/MS_WaterWells_Nov2024/MapServer/0/query?where=Latitude+%3C%3E+0+AND+Longitude+%3C%3E+0&outFields=FID%2CPermitNumb%2CFIPWell_ID%2CWellDepth%2CCounty%2CAquifer%2CBeneficial&f=json",
     "access_type": "service",
     "format": "ESRIJSON",
     "source_layer": null,

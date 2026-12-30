@@ -1,0 +1,16 @@
+layer,scope,source_rows,published_rows,archive_bytes,member,url
+energy.natural_gas_pipelines,full query,727,727,,,https://gis.mississippi.edu/server/rest/services/UtilityTelecom/MS_NaturalGasPipelines_2012/MapServer/0/query?where=1%3D1&outFields=FID%2CFID_1%2COperatorNa%2CShape_Leng&f=json
+energy.substations,full query,1064,1064,,,https://gis.mississippi.edu/server/rest/services/UtilityTelecom/MS_ElectricSubstations_2015/MapServer/0/query?where=1%3D1&outFields=FID%2CNAME%2CCITY%2CSTATE%2CLINES%2CMAX_VOLTAG%2CMIN_VOLTAG&f=json
+environment.brownfields,full archive,532,532,341806,MS_Brownfields_2022,https://maris.mississippi.edu/MARISdata/Environmental/MS_Brownfields_2022.zip
+environment.npdes,full archive,7877,7877,1243200,MS_NPDES_2022,https://maris.mississippi.edu/MARISdata/Environmental/MS_NPDES_2022.zip
+hydro.dam_safety_sites,full archive,6867,6867,813176,MS_DamSafetySites_2023,https://maris.mississippi.edu/MARISdata/Hydrology/MS_DamSafetySites_2023.zip
+hydro.levees,clipped archive,97,27,713592,MS_USACELevees10mileBuffer,https://maris.mississippi.edu/MARISdata/Hydrology/MS_USACELevees10mileBuffer.zip
+hydro.stream_gages,clipped archive,3345,3333,561427,MS_StreamGages_2024,https://maris.mississippi.edu/MARISdata/Hydrology/MS_StreamGages_2024.zip
+land.harn_sites,full archive,76,76,546649,MS_HARNSites_1993,https://maris.mississippi.edu/MARISdata/CadastralPLSS/MS_HARNSites_1993.zip
+land.plss_second_divisions,full query,198701,198701,,,https://gis.mississippi.edu/server/rest/services/Cadastral/MS_PLSSSecondDivision_2018/MapServer/0/query?where=1%3D1&outFields=FID%2CPLSSID%2CFRSTDIVID%2CSECDIVID%2CSECDIVNO%2CSOURCEDATE%2CSOURCEREF&f=json
+land.plss_sections,full query,49865,49865,,,https://gis.mississippi.edu/server/rest/services/Cadastral/MS_PLSSFirstDivision_2018/MapServer/0/query?where=1%3D1&outFields=FID%2CPLSSID%2CFRSTDIVID%2CFRSTDIVNO%2CSOURCEDATE%2CSOURCEREF&f=json
+land.plss_townships,full query,1552,1552,,,https://gis.mississippi.edu/server/rest/services/Cadastral/MS_PLSSTownships_2018/MapServer/0/query?where=1%3D1&outFields=FID%2CPLSSID%2CTWNSHPLAB%2CPRINMER%2CSOURCEDATE%2CSOURCEREF&f=json
+soils.geology_rock_units,full archive,796,796,1719297,MS_SurfaceGeology_1969,https://maris.mississippi.edu/MARISdata/GeoScience/MS_SurfaceGeology_1969.zip
+transportation.railroad_bridges,full query,2185,2185,,,https://services1.arcgis.com/fI7ToVSY6ywRM8Si/arcgis/rest/services/MS_Railroad_Bridges/FeatureServer/0/query?where=1%3D1&outFields=FID%2CID%2CNAME%2CSTATE%2CCOUNTY%2CFIPS%2CNRRN_ID%2CLINK_ID%2CRAILWAY_NM%2CNTAD_ID%2CSTRUCT_NUM&f=json
+transportation.roads,full archive,293368,293368,39924033,MS_MDOTLRM_Nov25,https://maris.mississippi.edu/MARISdata/Transportation/MS_MDOTCenterlines_Nov2025.zip
+utilities.water_wells,full query,180935,180935,,,https://gis.mississippi.edu/server/rest/services/Hydrology/MS_WaterWells_Nov2024/MapServer/0/query?where=Latitude+%3C%3E+0+AND+Longitude+%3C%3E+0&outFields=FID%2CPermitNumb%2CFIPWell_ID%2CWellDepth%2CCounty%2CAquifer%2CBeneficial&f=json

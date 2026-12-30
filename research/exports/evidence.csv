@@ -348,5 +348,7 @@ id,url,accessed
 748,https://maps.nccs.nasa.gov/mapping/rest/services/hifld_open/energy/FeatureServer/26/query?where=1%3D1&outFields=%2A&f=json,2026-12-18
 749,https://energy.usgs.gov/arcgis/rest/services/Hosted/uswtdbDyn/FeatureServer/0/query?where=t_state%3D%27{state}%27&outFields=%2A&f=json,2026-12-18
 750,https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/Special_Use_Airspace/FeatureServer/0/query?where=1%3D1&outFields=%2A&f=json,2026-12-18
+751,https://gis.mississippi.edu/server/rest/services/Hydrology/MS_WaterWells_Nov2024/MapServer/0/query?where=Latitude+%3C%3E+0+AND+Longitude+%3C%3E+0&returnCountOnly=true&f=json,2026-12-30
+752,https://gis.mississippi.edu/server/rest/services/Cadastral/MS_PLSSFirstDivision_2018/MapServer/0/query?where=1%3D1&returnIdsOnly=true&f=json,2026-12-30
 8,https://www.usgs.gov/tools/topoview,2026-12-17
 9,https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-download,2026-12-17

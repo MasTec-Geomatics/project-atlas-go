@@ -1,5 +1,7 @@
 # Mississippi acquisition plan
 
+See the [30 December worker pilots](../states/ms/qualification.md) for measured results and remaining checks on all 15 proposals.
+
 **Decision on 17 December 2026** — Fifteen Mississippi definitions are ready for disabled import into a qualified development registry. No dataset is approved for scheduled operation, infrastructure location, title conclusions, flight authorization or client delivery. Work through the following sequence. Keep historical sources and existing loader definitions intact.
 
 ## 1. Qualify the new state package
