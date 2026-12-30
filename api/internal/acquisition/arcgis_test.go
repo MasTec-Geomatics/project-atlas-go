@@ -22,6 +22,9 @@ func TestArcGISVerifiesAllObjectIDs(t *testing.T) {
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_ = r.ParseForm()
 				query := r.Form
+				if query.Get("geometry") != "-100,25,-95,32" || query.Get("geometryType") != "esriGeometryEnvelope" || query.Get("inSR") != "4326" || query.Get("spatialRel") != "esriSpatialRelIntersects" {
+					t.Errorf("missing state extent: %v", query)
+				}
 				if query.Has("resultrecordcount") || query.Has("orderbyfields") {
 					t.Errorf("leaked pagination parameters: %v", query)
 				}
@@ -64,7 +67,7 @@ func TestArcGISVerifiesAllObjectIDs(t *testing.T) {
 			var downloaded int64
 			httpClient.Progress = func(done, _ int64) { downloaded = done }
 			got, err := httpClient.AcquireArcGIS(context.Background(),
-				provider.URL+"/query?WHERE=STATE%3D%27TX%27&resultrecordcount=2&orderbyfields=OBJECTID", ArcGISPolicy{PageSize: 2, MaxFeatures: 10, MaxPageBytes: 4096}, store)
+				provider.URL+"/query?WHERE=STATE%3D%27TX%27&resultrecordcount=2&orderbyfields=OBJECTID", ArcGISPolicy{BoundingBox: &[4]float64{-100, 25, -95, 32}, PageSize: 2, MaxFeatures: 10, MaxPageBytes: 4096}, store)
 			if outcome != "complete" {
 				var failure *Failure
 				if !errors.As(err, &failure) || (outcome == "omitted" && failure.Kind != Incomplete) || (outcome == "late-error" && (failure.Kind != ProviderFailure || failure.ProviderCode != 503)) {
@@ -146,5 +149,43 @@ func TestRejectQuantizedCoordinates(t *testing.T) {
 	}
 	if verifyArcGISPage(page, "id", []int64{1}) == nil {
 		t.Fatal("accepted quantized coordinates without decoding")
+	}
+}
+
+func TestArcGISZeroRequiresMatchingIDResponse(t *testing.T) {
+	for _, index := range []string{
+		`{"objectIdFieldName":"OBJECTID","objectIds":[]}`,
+		`{"objectIdFieldName":"OBJECTID"}`,
+		`{"objectIdFieldName":"OBJECTID","objectIds":null}`,
+		`{"objectIdFieldName":"OBJECTID","objectIds":[10]}`,
+		`{"objectIdFieldName":"OBJECTID","objectIds":[],"exceededTransferLimit":true}`,
+	} {
+		t.Run(index, func(t *testing.T) {
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.FormValue("returnCountOnly") == "true" {
+					_, _ = fmt.Fprint(w, `{"count":0}`)
+					return
+				}
+				if r.FormValue("returnIdsOnly") != "true" {
+					t.Error("unexpected page request")
+				}
+				_, _ = fmt.Fprint(w, index)
+			}))
+			defer provider.Close()
+			store, err := artifact.New(t.TempDir(), 1<<20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = store.Close() }()
+			client := &HTTP{client: provider.Client(), policy: Policy{Attempts: 1}, validate: func(string) error { return nil }}
+			got, err := client.AcquireArcGIS(t.Context(), provider.URL+"/query", ArcGISPolicy{PageSize: 10, MaxFeatures: 10, MaxPageBytes: 4096}, store)
+			if index == `{"objectIdFieldName":"OBJECTID","objectIds":[]}` {
+				if err != nil || got.Features != 0 {
+					t.Fatalf("expected verified zero: %v %v", got, err)
+				}
+			} else if f, ok := errors.AsType[*Failure](err); !ok || f.Detail != "arcgis_index_mismatch" {
+				t.Errorf("unexpected index error: %v", err)
+			}
+		})
 	}
 }

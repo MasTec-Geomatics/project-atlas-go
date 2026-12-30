@@ -18,6 +18,10 @@ The Go contract returns HTTP 422 with a string array in `detail`, including for 
 
 Load errors use fixed guidance and stable category codes. Correlate the run ID with the worker's `run_id` and `trace_id` fields. Review provider access, disk capacity, archive limits, fields and geometry as indicated. Unknown stored diagnostics use generic guidance to avoid disclosing SQL, local paths or provider responses.
 
+For a federal ArcGIS request, Atlas filters counts, IDs and feature batches by the state envelope before clipping to the outline. A confirmed zero count and explicit empty ID list on a single source finish successfully with zero rows loaded. No replacement is published. A missing ID list or an empty component in a multi-source layer blocks publication.
+
+The worker stops retrying deterministic acquisition failures, exhausted rate limits and fixed size or dataset selection failures. Correlate the UI run number with `reference_stage_finished` and `reference_acquisition_failed`. The latter includes the attempt, HTTP and provider codes and retry delay in milliseconds. A zero status means no HTTP status was recorded. See [live checks](federal-loader-checks.md) for scope and provider limitations.
+
 ## Recovery evidence
 
 Run `just api-unit` and `just test-integration` using the isolated workflow. The suite exercises a stalled HTTP response, a Linux FIFO blocking GDAL, PostGIS advisory and DDL waits, aborted staging, status write failure, River restart, and replay of failure handling after a committed transaction. The last test simulates a lost acknowledgement by invoking the recovery path against a committed River job. It does not disconnect a production database or require a network fault proxy.
@@ -37,3 +41,17 @@ Open **Reference Loaders → Sources** at `/admin/reference/sources`. Source mai
 **Export visible** downloads the editable definitions as JSON. Clear the state filter first for the full catalog. With a state selected, the export includes federal sources and that state's sources. IDs, revision history, provider policies and published datasets are excluded. The destination must already have matching registered providers.
 
 The web import accepts up to 500 definitions per batch, 4 MiB per request and 128 KiB per encoded definition. Split larger exports before importing. The API uses `POST /api/v1/reference/sources/import` with a `sources` array of `SourceCreate` definitions and an explicit `apply` boolean. Both preview and apply require source maintenance permission.
+
+## Federal source corrections
+
+Use **Reference Sources** to preview the disabled definitions. Import creates sources and preserves existing revisions. It does not switch active routes. Review the [pilot evidence](federal-loader-checks.md), vintage, rights, attribution and downstream columns before enabling any replacement.
+
+| Package | Layers | Provider hosts |
+| --- | --- | --- |
+| [Federal proposals](../research/exports/atlas-sources/federal.json) | Faults, transmission, power plants and retail territories. The file also includes a separate school district proposal. | earthquake.usgs.gov, services3.arcgis.com, www.eia.gov, www2.census.gov |
+| [Additional corrections](../research/federal/corrections.json) | Flowlines and waterbodies via quarterly 3DHP services, solar plants via USPVDB Shapefile, flood hazards via projected NFHL fields | 3dhp.nationalmap.gov, energy.usgs.gov, hazards.fema.gov |
+
+1. Match each HTTPS host to one approved provider. Preserve its allowlist and rate limits. Quarterly 3DHP is a different release series from annual CONUS archives. Keep the annual definitions for reproducible snapshot work. Verify the solar archive edition on refresh.
+2. The FEMA proposal requests geometry separately and excludes the computed area and length columns that cannot be staged. Review topology changes before enabling repair. Set the Boolean `fema_nfhl_make_valid` to `true` in the FEMA provider's `request_policy` only after approval. This is a separate provider setting, absent by default. The worker reads the pinned policy at execution time. It applies GDAL `-makevalid` only to ArcGIS queries at `https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28/query`, including any other revisions using that same provider and endpoint. It cannot resolve field conflicts in an old wildcard query. The transform record shows whether the option was requested. Normal geometry validation and transactional publication remain mandatory.
+3. Use a worker containing this change before running the correction. Load the state boundary first. Disable the superseded definition before enabling its replacement. Run one manual pilot and reconcile coverage, attributes and geometry with the intended release before scheduling. Provider resets and oversized habitat responses may still interrupt loads.
+4. To roll back, disable the replacement and remove the repair flag or set it to false for future submissions. Verify the prior source is suitable before restoring it. Changing a source or policy does not revert a committed publication.

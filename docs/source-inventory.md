@@ -2,6 +2,8 @@
 
 Captured from a fresh PostGIS database after applying all Alembic migrations at `f9ecbeffbfdd7888c0f72036a7f2966cd1cf532b`. The catalog importer validated and inserted all 112 definitions into isolated Go development PostgreSQL. A second import found 112 existing definitions. This evidence covers seeded configuration. Production additions and provider results require separate verification.
 
+For the seven federal loader corrections, see [live checks and replacement sources](federal-loader-checks.md). The table preserves the inherited definitions.
+
 | Legacy source ID | Layer | Coverage | Adapter | Format | Representative local fixture | Outstanding provider verification |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `boundaries.states` | Federal | Direct HTTP | ESRI Shapefile | [`TestOGRInspectCountyShapefiles`](../api/internal/spatial/inspect_test.go) | Verify boundary IDs and coverage. |

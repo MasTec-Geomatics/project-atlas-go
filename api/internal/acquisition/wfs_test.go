@@ -125,3 +125,28 @@ func TestWFSCompletenessChecksFeatureResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestWFSShorthandGML3(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("outputFormat") != "GML3" || q.Get("bbox") != "-86.64,32.5,-86.639,32.501" {
+			t.Errorf("unexpected WFS request: %v", q)
+		}
+		if q.Get("resultType") == "hits" {
+			_, _ = fmt.Fprint(w, `<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs" numberOfFeatures="1"/>`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs" xmlns:gml="http://www.opengis.net/gml"><gml:featureMember><record gml:id="a"/></gml:featureMember></wfs:FeatureCollection>`)
+	}))
+	defer provider.Close()
+	store, err := artifact.New(t.TempDir(), 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	client := &HTTP{client: provider.Client(), policy: Policy{Attempts: 1}, validate: func(string) error { return nil }}
+	_, err = client.AcquireWFS(t.Context(), provider.URL, WFSRequest{Version: "1.1.0", Layer: "mapunitpoly", BoundingBox: [4]float64{-86.64, 32.5, -86.639, 32.501}, MaxFeatures: 10, ShorthandBBox: true}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+}

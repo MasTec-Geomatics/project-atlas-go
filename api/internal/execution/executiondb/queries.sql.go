@@ -361,6 +361,10 @@ SELECT DISTINCT ON (d.publication_schema, d.publication_table, e.state, e.federa
        CASE WHEN s.stage='transform' AND s.output->>'operation'='transforming'
             THEN 'transforming' ELSE COALESCE(s.stage, '') END::text AS current_stage,
        s.progress_done, s.progress_total, p.row_count,
+       (e.status='succeeded' AND p.execution_id IS NULL AND EXISTS (
+           SELECT 1 FROM atlas_etl.stage_runs r WHERE r.execution_id=e.id AND r.attempt=e.owner_attempt
+             AND r.stage='publish' AND r.status='succeeded' AND r.output @> '{"empty":true,"publication":"skipped"}'::jsonb
+       ))::boolean AS empty_coverage,
        COALESCE(f.failure_category, e.failure_category) AS failure_category,
        COALESCE(e.started_at, e.created_at)::timestamptz AS started_at,
        e.finished_at, COALESCE(c.source_version, '')::text AS source_version
@@ -405,6 +409,7 @@ type RecentExecutionsRow struct {
 	ProgressDone      pgtype.Int8
 	ProgressTotal     pgtype.Int8
 	RowCount          pgtype.Int8
+	EmptyCoverage     bool
 	FailureCategory   pgtype.Text
 	StartedAt         pgtype.Timestamptz
 	FinishedAt        pgtype.Timestamptz
@@ -433,6 +438,7 @@ func (q *Queries) RecentExecutions(ctx context.Context) ([]RecentExecutionsRow, 
 			&i.ProgressDone,
 			&i.ProgressTotal,
 			&i.RowCount,
+			&i.EmptyCoverage,
 			&i.FailureCategory,
 			&i.StartedAt,
 			&i.FinishedAt,

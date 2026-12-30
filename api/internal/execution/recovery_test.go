@@ -25,7 +25,7 @@ func testLostCommit(t *testing.T, ctx context.Context, store *Store, id int64) {
 	w := loadWorker{pool: store.pool}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if err := w.recordFailure(canceled, job, owner, "publication_failed"); err != nil {
+	if err := w.recordFailure(canceled, job, owner, nil, "publication_failed"); err != nil {
 		t.Fatalf("lost acknowledgement overwrote committed success: %v", err)
 	}
 	if err := w.publish(ctx, job, owner, func(context.Context, pgx.Tx) error { t.Error("published twice"); return nil }); !errors.Is(err, pgx.ErrNoRows) {

@@ -28,6 +28,8 @@ func TestLoadFailureRedaction(t *testing.T) {
 		{context.DeadlineExceeded, "deadline_expiration"},
 		{zip.ErrFormat, "invalid_archive"},
 		{artifact.ErrCorrupt, "artifact_corrupt"},
+		{&acquisition.Failure{Kind: acquisition.Incomplete, Detail: "arcgis_index_mismatch"}, "arcgis_index_mismatch"},
+		{&acquisition.Failure{Kind: acquisition.InvalidResponse, Detail: acquisition.FailureKind(secret)}, "invalid_response"},
 		{spatial.ErrDatasetSelection, "dataset_selection"},
 		{spatial.ErrMissingField, "missing_field"},
 		{spatial.ErrInvalidGeometry, "invalid_geometry"},
@@ -50,5 +52,23 @@ func TestLoadFailureRedaction(t *testing.T) {
 	}
 	if strings.Contains(FailureMessage(secret), "sensitive") {
 		t.Fatal("unknown stored category leaked")
+	}
+}
+
+func TestStopAcquisitionRetry(t *testing.T) {
+	for _, tc := range []struct {
+		cause error
+		stop  bool
+	}{
+		{fmt.Errorf("acquire: %w", &acquisition.Failure{Kind: acquisition.InvalidResponse}), true},
+		{&acquisition.Failure{Kind: acquisition.ProviderFailure, Retryable: true}, false},
+		{&acquisition.Failure{Kind: acquisition.RateLimited, Retryable: true}, true},
+		{errors.New("transient"), false},
+		{spatial.ErrTransformSize, true},
+		{spatial.ErrDatasetSelection, true},
+	} {
+		if stopAcquisitionRetry(tc.cause) != tc.stop {
+			t.Errorf("wrong disposition for %v", tc.cause)
+		}
 	}
 }

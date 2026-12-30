@@ -25,6 +25,9 @@ func FailureCategory(err error, fallback string) string {
 	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
 		return "storage_full"
 	case errors.As(err, &failure):
+		if _, ok := failureGuidance[string(failure.Detail)]; ok {
+			return string(failure.Detail)
+		}
 		if _, ok := failureGuidance[string(failure.Kind)]; ok {
 			return string(failure.Kind)
 		}
@@ -90,6 +93,15 @@ func FailureMessage(category string) string {
 }
 
 var failureGuidance = map[string]string{
+	"arcgis_index_mismatch":           "ArcGIS object IDs were missing, duplicated, truncated or inconsistent with the count. No replacement published.",
+	"arcgis_count_invalid":            "ArcGIS count was absent, negative or above the worker feature limit.",
+	"arcgis_batch_mismatch":           "ArcGIS returned different IDs or an incomplete feature batch. Check page size and layer edits.",
+	"arcgis_page_limit":               "ArcGIS response exceeded the page byte limit. Reduce the request size.",
+	"wfs_missing_count":               "WFS hits response omitted a feature count. Check the requested GML format and provider profile.",
+	"plan_failure":                    "Cannot build the source plan. Check the state outline and source settings.",
+	"worker_interrupted":              "The worker stopped during this attempt. Check the run for a replacement worker.",
+	"network_unreachable":             "No route to the provider address. Check worker IPv4 and IPv6 connectivity.",
+	"wfs_partition_limit":             "The state exceeds the WFS partition limit. Check the state boundary and grid.",
 	"record_failure":                  "Check database connectivity and checkpoint write permissions.",
 	"validate_failure":                "Check the transformed fields and geometry.",
 	"prepare_failure":                 "Review the selected source and worker configuration.",
@@ -116,14 +128,14 @@ var failureGuidance = map[string]string{
 	"stage_failure":                   "Check the input feature format and field mappings.",
 	"cancellation":                    "The transfer was canceled. Start a new load to retry.",
 	"deadline_expiration":             "The load timed out. Check provider speed and the worker deadline.",
-	"http_rate_limited":               "The provider limited requests. Wait for its cooldown before retrying.",
+	"http_rate_limited":               "Provider rate limit (429). Wait for the provider cooldown before resubmitting.",
 	"provider_authentication_failure": "Check the provider credentials.",
 	"provider_authorization_failure":  "Check access to this dataset with the provider.",
 	"provider_server_failure":         "The provider returned a server error. Retry later.",
 	"forbidden_destination":           "Verify the provider allowlist and redirect destination.",
 	"invalid_request":                 "Check the source URL and service parameters.",
 	"invalid_response":                "Verify the provider still returns the expected dataset.",
-	"incomplete_acquisition":          "The transfer ended early. Retry the download.",
+	"incomplete_acquisition":          "Incomplete data. Check for a truncated transfer, mismatched counts or missing feature IDs.",
 	"empty_coverage":                  "Check whether the provider covers this area.",
 	"provider_budget_unavailable":     "Check provider request limits and worker database access.",
 	"network_failure":                 "Check the worker network and provider availability.",

@@ -16,6 +16,8 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
 )
 
+const WFSPartitionLimit FailureKind = "wfs_partition_limit"
+
 const EmptyCoverage FailureKind = "empty_coverage"
 
 type WFSRequest struct {
@@ -50,6 +52,11 @@ func (h *HTTP) AcquireWFS(ctx context.Context, endpoint string, params WFSReques
 	switch params.Version {
 	case "1.1.0":
 		query.Set("typeName", params.Layer)
+		// The shorthand MapServer profile omits numberOfFeatures for
+		// default GML2 hits. Request GML3 for both hits and data.
+		if params.ShorthandBBox {
+			query.Set("outputFormat", "GML3")
+		}
 	case "2.0.0":
 		query.Set("typeNames", params.Layer)
 	default:
@@ -137,7 +144,7 @@ func wfsHits(ctx context.Context, input io.Reader, maxFeatures int) (int, *Failu
 				}
 			}
 			if count < 0 {
-				return 0, &Failure{Kind: InvalidResponse}
+				return 0, &Failure{Kind: InvalidResponse, Detail: "wfs_missing_count"}
 			}
 		case xml.CharData:
 			if len(bytes.TrimSpace(item)) != 0 {

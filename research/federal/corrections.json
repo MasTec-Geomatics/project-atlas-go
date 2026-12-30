@@ -1,0 +1,66 @@
+[
+  {
+    "access_type": "service",
+    "clip_to_state": true,
+    "download_url": "https://3dhp.nationalmap.gov/arcgis/rest/services/usgs_3dhp_all/FeatureServer/50/query?where=1%3D1&outFields=%2A&f=json&orderByFields=OBJECTID&resultRecordCount=1000",
+    "file_name": null,
+    "format": "ESRIJSON",
+    "is_enabled": false,
+    "keep": null,
+    "layer": "hydro.flowlines",
+    "source_layer": null,
+    "state": null,
+    "is_heavy": true,
+    "license": "Review USGS product terms and release date before use. https://www.usgs.gov/3d-hydrography-program/access-3dhp-data-products",
+    "attribution": "U.S. Geological Survey, 3D Hydrography Program, quarterly service"
+  },
+  {
+    "access_type": "service",
+    "clip_to_state": true,
+    "download_url": "https://3dhp.nationalmap.gov/arcgis/rest/services/usgs_3dhp_all/FeatureServer/60/query?where=1%3D1&outFields=%2A&f=json&orderByFields=OBJECTID&resultRecordCount=1000",
+    "file_name": null,
+    "format": "ESRIJSON",
+    "is_enabled": false,
+    "keep": null,
+    "layer": "hydro.waterbodies",
+    "source_layer": null,
+    "state": null,
+    "is_heavy": true,
+    "license": "Review USGS product terms and release date before use. https://www.usgs.gov/3d-hydrography-program/access-3dhp-data-products",
+    "attribution": "U.S. Geological Survey, 3D Hydrography Program, quarterly service"
+  },
+  {
+    "access_type": "service",
+    "clip_to_state": true,
+    "download_url": "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28/query?where=DFIRM_ID+LIKE+%27{fips}%25%27&outFields=GFID,DFIRM_ID,VERSION_ID,FLD_AR_ID,STUDY_TYP,FLD_ZONE,ZONE_SUBTY,SFHA_TF,V_DATUM,LEN_UNIT,VEL_UNIT,AR_REVERT,AR_SUBTRV,DUAL_ZONE,SOURCE_CIT,STATIC_BFE,DEPTH,VELOCITY,BFE_REVERT,DEP_REVERT,OBJECTID,GlobalID&f=json&orderByFields=OBJECTID&resultRecordCount=100",
+    "file_name": null,
+    "format": "ESRIJSON",
+    "is_enabled": false,
+    "keep": null,
+    "layer": "hydro.flood_fema",
+    "source_layer": null,
+    "state": null,
+    "is_heavy": true,
+    "license": "Screening only. Verify against effective maps and amendments. https://msc.fema.gov/portal/home",
+    "attribution": "FEMA National Flood Hazard Layer, Flood Hazard Zones. Selected attributes, geometry subject to repair and clipping."
+  },
+  {
+    "access_type": "file",
+    "clip_to_state": true,
+    "download_url": "https://energy.usgs.gov/uspvdb/assets/data/uspvdbSHP.zip",
+    "file_name": null,
+    "format": "ESRI Shapefile",
+    "is_enabled": false,
+    "keep": {
+      "p_state": [
+        "{state}"
+      ]
+    },
+    "layer": "energy.solar_plants",
+    "source_layer": null,
+    "state": null,
+    "is_heavy": true,
+    "license": "Review the edition, citation and terms before use. https://energy.usgs.gov/uspvdb/data/",
+    "attribution": "U.S. Large-Scale Solar Photovoltaic Database (USPVDB), USGS and Lawrence Berkeley National Laboratory"
+  }
+]
