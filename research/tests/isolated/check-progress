@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd /opt/atlas-research
+exec 9>/run/atlas-check.lock
+flock -n 9 || exit 0
+python3 -B reconcile.py
+./manage sql <<'SQL'
+SELECT d.publication_table,e.status,count(*),coalesce(e.failure_category,'') FROM atlas_etl.executions e JOIN atlas_etl.datasets d ON d.id=e.dataset_id WHERE e.status <> 'succeeded' GROUP BY 1,2,4 ORDER BY 1,2;
+SELECT e.id,e.state,r.stage,now()-e.started_at FROM atlas_etl.executions e JOIN atlas_etl.stage_runs r ON r.execution_id=e.id WHERE e.status='running' AND r.status='running';
+SQL
+df -h / |tail -1

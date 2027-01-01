@@ -145,6 +145,29 @@ The overlay and provider data are temporary research inputs. The default policy 
 
 ## Integrated worker verification
 
-The [additional correction package](../research/federal/corrections.json) contains four disabled Heavy definitions. It is separate from the generated research catalog so the original observations and previous import proposals remain reproducible. Use the [operator instructions](reference-load-behavior.md#federal-source-corrections) before activation.
+The [additional correction package](../research/federal/corrections.json) contains five disabled Heavy definitions. It is separate from the generated research catalog so the original observations and previous import proposals remain reproducible. Use the [operator instructions](reference-load-behavior.md#federal-source-corrections) before activation.
 
 The integrated worker replay used the cached DC response above and the same generalized boundary. The test supplied the cached bytes at the acquisition step and configured the provider policy in disposable PostGIS. It used the ordinary ogr2ogr binary without the experimental wrapper. The recorded transform output included `make_valid: true`. All 652 features staged and 650 distinct OBJECTIDs published with valid nonempty SRID 4326 geometry, including both self-intersecting inputs. All published rows had a flood zone. No fresh statewide download or production run was performed during integration.
+
+## All states verification
+
+In Reference Administration, choose **All states (Federal only)** and select all layers to request federal coverage for the 50 states and DC. The selection uses enabled registry revisions. Importing disabled proposals alone leaves the old routes in use.
+
+For a rehearsal without changing the server, use [check-federal.sh](../research/tests/check-federal.sh) from the repository root with cached Go dependencies, Docker and the PostGIS test image.
+
+- `research/tests/check-federal.sh --all-states` imports the 24 destinations into disposable PostGIS, validates 1,224 requests through the batch planner, queues them in one transaction and resolves the pinned configurations. No worker runs.
+- `research/tests/check-federal.sh --live --all-states` also requires GDAL and public provider access. It starts one worker, checks execution history and compares publication counts with valid, nonempty SRID 4326 geometries per state. Confirmed empty results are reported separately and leave any previous slice untouched. Failures make the check fail. This is a full download with no aggregate bandwidth or storage cap. Use a suitably provisioned test host. Allow for the cache, working data and all published tables.
+
+The disposable registry substitutes proposals for IDs 5, 6, 7, 30, 36, 41, 42, 44 and 74 and enables FEMA NFHL, FAA Class Airspace and USPVDB geometry repair. The USDA provider needs shorthand WFS bounding boxes. The additional school district proposal is outside the 24 destinations. Review licenses, source editions, provider terms and active revisions before rollout. Neither check changes a deployed registry.
+
+ArcGIS feature pages that exceed the byte limit are retried with fewer IDs. A single oversized feature still fails. Compressed responses must fit both encoded and decoded limits. When a provider returns HTTP 429 or ArcGIS error 429 without a Retry-After header, the worker shares a one-minute cooldown across the provider. An explicit Retry-After takes precedence.
+
+### Verification checkpoint on 1 January 2027
+
+The [state-by-layer matrix](../research/reports/federal-publications-2026-12-31.csv) records the latest completed worker result for each selection. **945 publications** contained 8,955,386 valid rows. **76 confirmed empty selections** made no replacement. **203 selections remain unverified**. A `failed:` prefix names an unresolved failure. A numeric cell gives the published row count. An `empty` cell records a confirmed no-op and `untested` means there is no completed result. These totals do not establish rollout readiness.
+
+The batch planner accepted all 1,224 selections together. Initial live checks used disposable databases, TIGER 2026 outlines, one worker, smaller limits and a throttled HTTP transport. Remaining checks ran on a dedicated research host with PostGIS 3.6 and a single worker, using freshly published TIGER 2026 outlines. The [provider settings](../research/federal/verification-policies.json) apply only to research. Successful reruns replace earlier errors in the matrix. Texas dams and Missouri places succeeded on retry without a demonstrated cause for their initial errors. Class airspace results span the initial configuration, two geometry repair reruns and 39 selections with 20-feature pages. Solar results include four reruns with the repair setting. This is cumulative evidence across revisions. A complete run on the final configuration remains outstanding.
+
+The [county reconciliation](../research/reports/federal-counties-2026-12-31.csv) uses the DBF and index in `tl_2026_us_county.zip` (artifact digest `b527c9ba7aeb8f17ef118f026eae5e5a938aa1d00b873bc32342d0dce59321c0`). The file has 3,235 distinct GEOIDs, including 3,144 for the 51 jurisdictions. All 51 publication counts matched. The first 18 accounted for 1,115 rows and the 33 remote loads accounted for 2,029.
+
+The [isolated host execution ledger](../research/reports/federal-executions-2027-01-01.csv) records 506 completed attempts through 1 January. Its columns are execution ID, legacy source ID, jurisdiction, outcome and published count or failure category. This includes superseded failures and cancellations. The cumulative matrix retains its original filename and also includes earlier runs on disposable databases. The six unresolved results are West Virginia railroads, Connecticut and Delaware flood zones, Massachusetts soils, New Jersey waterbodies and Indiana flowlines. Minnesota wetlands was interrupted by the disk guard before publication. See [research recovery](research-recovery.md) for continuing after a workstation change.

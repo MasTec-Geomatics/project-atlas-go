@@ -1,0 +1,12 @@
+services:
+  submit:
+    image: atlas-research-submit
+    build:
+      context: ../..
+      dockerfile: Submit.Dockerfile
+      target: submit
+    environment:
+      PGUSER: ${POSTGRES_USER:?}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - db-ca:/db:ro

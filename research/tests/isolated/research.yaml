@@ -1,0 +1,25 @@
+services:
+  postgis:
+    ports: ["127.0.0.1:15432:5432"]
+    mem_limit: 1500m
+    shm_size: 256m
+    restart: unless-stopped
+  worker:
+    depends_on: !override
+      api-grants:
+        condition: service_completed_successfully
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: ""
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: 720MiB
+      GDAL_NUM_THREADS: "1"
+      PROJ_NETWORK: "OFF"
+      ATLAS_WORKER_CONCURRENCY: "1"
+      ATLAS_MAX_HEAVY_LOADS: "1"
+      ATLAS_LOADS_PER_HOST: "1"
+      ATLAS_HOST_LOAD_LIMITS: ""
+      ATLAS_ARTIFACT_CACHE_BYTES: "1"
+      ATLAS_ARTIFACT_RETENTION_SECONDS: "1"
+    mem_limit: 1500m
+    stop_grace_period: 45s
+    restart: unless-stopped

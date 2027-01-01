@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+test "$(hostname -s)" = atlas-research
+cd /opt/atlas-research
+stack=(docker compose -p atlas-research --env-file /etc/atlas-research/worker.env -f deploy/local/compose.yaml -f research.yaml -f submit.yaml)
+case "$1" in
+ build)
+  cat api/Dockerfile >Submit.Dockerfile
+  cat >>Submit.Dockerfile <<'BUILD'
+FROM build AS submit-build
+COPY submit.go ./cmd/verify/main.go
+RUN CGO_ENABLED=0 go build -trimpath -o /out/submit ./cmd/verify
+FROM runtime AS submit
+COPY --from=submit-build /out/submit /usr/local/bin/
+ENTRYPOINT ["/usr/local/bin/submit"]
+BUILD
+  "${stack[@]}" build submit ;;
+ sql) "${stack[@]}" exec -T postgis psql -X -v ON_ERROR_STOP=1 -At -U atlas_dev -d reference ;;
+ seed) "${stack[@]}" run --no-deps --rm -T submit seed ALL <seeds.json ;;
+ load) "${stack[@]}" run --no-deps --rm -T submit "$2" "$3" ;;
+esac
