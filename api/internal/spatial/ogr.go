@@ -36,15 +36,20 @@ func TransformInExtent(ctx context.Context, binary, dataset, driver, layer strin
 	return transformInExtent(ctx, binary, dataset, driver, layer, limit, output, extent, keep, transformOptions{})
 }
 
-// TransformAuthorityGML honors EPSG axis order even for abbreviated CRS names.
+// TransformGML optionally honors EPSG axis order even for abbreviated CRS names.
 // Shorthand WFS 1.1 GML3 encodes EPSG:4326 positions latitude first.
-func TransformAuthorityGML(ctx context.Context, binary, dataset string, limit int64, output io.Writer) error {
-	return transformInExtent(ctx, binary, dataset, "GML", "", limit, output, nil, nil, transformOptions{authorityGML: true})
+func TransformGML(ctx context.Context, binary, dataset string, limit int64, output io.Writer, authority, repair bool) error {
+	return transformInExtent(ctx, binary, dataset, "GML", "", limit, output, nil, nil, transformOptions{authorityGML: authority, makeValid: repair})
 }
 
 type transformOptions struct {
 	authorityGML bool
 	makeValid    bool
+}
+
+// TransformSolarArchive reads the complete national shapefile without a spatial prefilter.
+func TransformSolarArchive(ctx context.Context, binary, dataset string, limit int64, output io.Writer, repair bool) error {
+	return transformInExtent(ctx, binary, dataset, "ESRI Shapefile", "", limit, output, nil, nil, transformOptions{makeValid: repair})
 }
 
 // TransformArcGISValid repairs invalid geometries before the normal publication checks.
@@ -81,7 +86,8 @@ func transformInExtent(ctx context.Context, binary, dataset, driver, layer strin
 	if extent != nil && !extent.valid() {
 		return ErrMissingOutline
 	}
-	if extent != nil && safeExtentFilter(ctx, binary, dataset, driver, layer, *extent) {
+	filtered := extent != nil && safeExtentFilter(ctx, binary, dataset, driver, layer, *extent)
+	if filtered {
 		args = append(args, "-spat")
 		for _, coordinate := range extent {
 			args = append(args, strconv.FormatFloat(coordinate, 'f', -1, 64))
@@ -125,6 +131,11 @@ func transformInExtent(ctx context.Context, binary, dataset, driver, layer strin
 		return fmt.Errorf("%w: write features: %w", ErrTransform, bounded.writeErr)
 	case err != nil:
 		return fmt.Errorf("%w: execute ogr2ogr%s: %w", ErrTransform, diagnostic.code(), err)
+	case filtered && driver == "ESRI Shapefile" && len(keep) == 0 && bounded.remaining == limit:
+		// A geographic prefilter alone cannot prove that the source is
+		// nonempty. Let PostGIS verify the complete input against the
+		// exact outline. A genuinely empty file still fails validation.
+		return transformInExtent(ctx, binary, dataset, driver, layer, limit, output, nil, keep, options)
 	default:
 		return nil
 	}

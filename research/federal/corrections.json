@@ -62,5 +62,20 @@
     "is_heavy": true,
     "license": "Review the edition, citation and terms before use. https://energy.usgs.gov/uspvdb/data/",
     "attribution": "U.S. Large-Scale Solar Photovoltaic Database (USPVDB), USGS and Lawrence Berkeley National Laboratory"
+  },
+  {
+    "access_type": "service",
+    "clip_to_state": true,
+    "download_url": "https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/Class_Airspace/FeatureServer/0/query?where=1%3D1&outFields=%2A&f=json&orderByFields=OBJECTID&resultRecordCount=20",
+    "file_name": null,
+    "format": "ESRIJSON",
+    "is_enabled": false,
+    "keep": null,
+    "layer": "transportation.class_airspace",
+    "source_layer": null,
+    "state": null,
+    "is_heavy": true,
+    "license": "Review FAA distribution terms and current edition before use. https://www.faa.gov/air_traffic/flight_info/aeronav/",
+    "attribution": "Federal Aviation Administration, Class Airspace"
   }
 ]

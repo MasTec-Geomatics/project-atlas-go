@@ -84,7 +84,7 @@ func (h *HTTP) AcquireWFS(ctx context.Context, endpoint string, params WFSReques
 	query.Del("resultType")
 	u.RawQuery = query.Encode()
 	result, _, err := retry(ctx, h.policy, func() (artifact.Artifact, *Failure) {
-		return h.wfsFeatures(ctx, u.String(), count, store)
+		return h.wfsFeatures(ctx, u.String(), count, store, SoilPolygons(endpoint, params.Layer))
 	})
 	return result, err
 }
@@ -118,6 +118,8 @@ func wfsHits(ctx context.Context, input io.Reader, maxFeatures int) (int, *Failu
 	}
 	decoder := xml.NewDecoder(bytes.NewReader(data))
 	count := -1
+	depth := 0
+	inMembers := false
 	for {
 		token, err := decoder.Token()
 		if errors.Is(err, io.EOF) && count >= 0 {
@@ -128,26 +130,35 @@ func wfsHits(ctx context.Context, input io.Reader, maxFeatures int) (int, *Failu
 		}
 		switch item := token.(type) {
 		case xml.StartElement:
-			if count >= 0 || !wfsCollection(item) || decoder.Skip() != nil {
+			depth++
+			if depth > 128 || inMembers {
 				return 0, &Failure{Kind: InvalidResponse}
 			}
-			for _, attr := range item.Attr {
-				if attr.Name.Local != "numberMatched" && attr.Name.Local != "numberOfFeatures" {
-					continue
-				}
-				if count >= 0 {
+			if depth > 1 {
+				// A hits response can contain bounds, but no features or
+				// exceptions. EmptyCoverage lets the worker skip this cell.
+				switch item.Name.Local {
+				case "featureMembers":
+					inMembers = true
+				case "member", "featureMember", "FeatureCollection",
+					"truncatedResponse", "ExceptionReport", "Exception", "ServiceExceptionReport", "ServiceException":
 					return 0, &Failure{Kind: InvalidResponse}
 				}
-				count, err = strconv.Atoi(attr.Value)
-				if err != nil || count < 0 || count > maxFeatures {
-					return 0, &Failure{Kind: Incomplete}
-				}
+				continue
 			}
-			if count < 0 {
-				return 0, &Failure{Kind: InvalidResponse, Detail: "wfs_missing_count"}
+			if count >= 0 || !wfsCollection(item) {
+				return 0, &Failure{Kind: InvalidResponse}
 			}
+			var failure *Failure
+			count, failure = wfsHitCount(item.Attr, maxFeatures)
+			if failure != nil {
+				return 0, failure
+			}
+		case xml.EndElement:
+			inMembers = false
+			depth--
 		case xml.CharData:
-			if len(bytes.TrimSpace(item)) != 0 {
+			if (depth <= 1 || inMembers) && len(bytes.TrimSpace(item)) != 0 {
 				return 0, &Failure{Kind: InvalidResponse}
 			}
 		case xml.Directive:
@@ -156,6 +167,35 @@ func wfsHits(ctx context.Context, input io.Reader, maxFeatures int) (int, *Failu
 	}
 	if count == 0 {
 		return 0, &Failure{Kind: EmptyCoverage}
+	}
+	return count, nil
+}
+
+func wfsHitCount(attrs []xml.Attr, maxFeatures int) (int, *Failure) {
+	count := -1
+	for _, attr := range attrs {
+		if attr.Name.Space != "" {
+			continue
+		}
+		switch attr.Name.Local {
+		case "numberReturned":
+			returned, err := strconv.Atoi(attr.Value)
+			if err != nil || returned != 0 {
+				return 0, &Failure{Kind: InvalidResponse}
+			}
+		case "numberMatched", "numberOfFeatures":
+			if count >= 0 {
+				return 0, &Failure{Kind: InvalidResponse}
+			}
+			n, err := strconv.Atoi(attr.Value)
+			if err != nil || n < 0 || n > maxFeatures {
+				return 0, &Failure{Kind: Incomplete}
+			}
+			count = n
+		}
+	}
+	if count < 0 {
+		return 0, &Failure{Kind: InvalidResponse, Detail: "wfs_missing_count"}
 	}
 	return count, nil
 }
@@ -182,7 +222,7 @@ func (h *HTTP) wfsResponse(ctx context.Context, endpoint string) (*http.Response
 	return response, nil
 }
 
-func (h *HTTP) wfsFeatures(ctx context.Context, endpoint string, count int, store *artifact.Store) (result artifact.Artifact, failure *Failure) {
+func (h *HTTP) wfsFeatures(ctx context.Context, endpoint string, count int, store *artifact.Store, soil bool) (result artifact.Artifact, failure *Failure) {
 	requestCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	response, failure := h.wfsResponse(requestCtx, endpoint)
@@ -193,7 +233,7 @@ func (h *HTTP) wfsFeatures(ctx context.Context, endpoint string, count int, stor
 	reader, writer := io.Pipe()
 	done := make(chan struct{})
 	go func() {
-		err := verifyFeatureCollection(io.TeeReader(response.Body, writer), count)
+		err := verifyWFSCollection(io.TeeReader(response.Body, writer), count, soil)
 		_ = writer.CloseWithError(err)
 		close(done)
 	}()
@@ -207,7 +247,19 @@ func (h *HTTP) wfsFeatures(ctx context.Context, endpoint string, count int, stor
 	return result, nil
 }
 
+// SoilPolygons identifies the USDA layer whose GML IDs identify map units,
+// not individual polygons. Its polygon key is stable across WFS partitions.
+func SoilPolygons(endpoint, layer string) bool {
+	u, err := url.Parse(endpoint)
+	return err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, "sdmdataaccess.sc.egov.usda.gov") && u.Path == "/Spatial/SDMWGS84Geographic.wfs" && layer == "mapunitpoly"
+}
 func verifyFeatureCollection(input io.Reader, expected int) error {
+	return verifyWFSCollection(input, expected, false)
+}
+func verifyWFSCollection(input io.Reader, expected int, soil bool) error {
+	const mapServer = "http://mapserver.gis.umn.edu/mapserver"
+	var inKey bool
+	var polygonKey string
 	// Limit reads before Token allocates a whole text node. Reset the budget
 	// per token so ordinary multi-gigabyte collections can still stream.
 	const tokenBudget = 8 << 20
@@ -235,12 +287,18 @@ func verifyFeatureCollection(input io.Reader, expected int) error {
 		}
 		switch item := token.(type) {
 		case xml.CharData:
+			if inKey {
+				if len(polygonKey)+len(item) > 19 {
+					return &Failure{Kind: Incomplete}
+				}
+				polygonKey += string(item)
+			}
 			if depth == 0 && len(bytes.TrimSpace(item)) != 0 {
 				return &Failure{Kind: InvalidResponse}
 			}
 		case xml.StartElement:
 			depth++
-			if depth > 128 || rootClosed {
+			if depth > 128 || rootClosed || inKey {
 				return &Failure{Kind: InvalidResponse}
 			}
 			if depth == 1 && !wfsCollection(item) {
@@ -281,13 +339,43 @@ func verifyFeatureCollection(input io.Reader, expected int) error {
 						id = attr.Value
 					}
 				}
-				key := sha256.Sum256([]byte(id))
-				if id == "" || seen[key] || features > expected {
+				if id == "" || features > expected {
+					return &Failure{Kind: Incomplete}
+				}
+				if soil {
+					if item.Name.Space != mapServer || item.Name.Local != "mapunitpoly" {
+						return &Failure{Kind: InvalidResponse}
+					}
+					polygonKey = ""
+				} else {
+					key := sha256.Sum256([]byte(id))
+					if seen[key] {
+						return &Failure{Kind: Incomplete}
+					}
+					seen[key] = true
+				}
+			}
+			if soil && memberDepth != 0 && depth == memberDepth+1 && item.Name.Space == mapServer && item.Name.Local == "mupolygonkey" {
+				if polygonKey != "" {
+					return &Failure{Kind: Incomplete}
+				}
+				inKey = true
+			}
+		case xml.EndElement:
+			if inKey {
+				inKey = false
+				n, err := strconv.ParseInt(polygonKey, 10, 64)
+				if err != nil || n <= 0 || strconv.FormatInt(n, 10) != polygonKey {
+					return &Failure{Kind: Incomplete}
+				}
+			}
+			if soil && memberDepth != 0 && depth == memberDepth {
+				key := sha256.Sum256([]byte(polygonKey))
+				if polygonKey == "" || seen[key] {
 					return &Failure{Kind: Incomplete}
 				}
 				seen[key] = true
 			}
-		case xml.EndElement:
 			if depth == 2 {
 				memberDepth = 0
 			}

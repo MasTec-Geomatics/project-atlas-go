@@ -1,0 +1,29 @@
+{
+  "sdmdataaccess.sc.egov.usda.gov": {
+    "soil_polygons_make_valid": true
+  },
+  "hazards.fema.gov": {
+    "fema_nfhl_make_valid": true,
+    "arcgis_large_feature_endpoints": [
+      "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28/query"
+    ]
+  },
+  "services6.arcgis.com": {
+    "faa_class_airspace_make_valid": true
+  },
+  "energy.usgs.gov": {
+    "uspvdb_make_valid": true
+  },
+  "services.arcgis.com": {
+    "usfws_habitat_large_features": true,
+    "minimum_spacing_millis": 3000,
+    "arcgis_make_valid_endpoints": [
+      "https://services.arcgis.com/XG15cJAlne2vxtgt/arcgis/rest/services/National_Risk_Index_Census_Tracts/FeatureServer/0/query"
+    ]
+  },
+  "services3.arcgis.com": {
+    "arcgis_make_valid_endpoints": [
+      "https://services3.arcgis.com/OYP7N6mAJJCyH6hd/arcgis/rest/services/Electric_Retail_Service_Territories_HIFLD/FeatureServer/0/query"
+    ]
+  }
+}

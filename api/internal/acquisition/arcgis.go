@@ -2,6 +2,8 @@ package acquisition
 
 import (
 	"bytes"
+	"compress/flate"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -144,17 +146,15 @@ func (h *HTTP) AcquireArcGIS(ctx context.Context, rawURL string, policy ArcGISPo
 
 func (h *HTTP) writeArcGIS(ctx context.Context, endpoint *url.URL, query url.Values, index arcGISIDs, policy ArcGISPolicy, writer io.Writer) error {
 	var initial []byte
-	for start := 0; start < len(index.IDs); start += policy.PageSize {
+	for start := 0; start < len(index.IDs); {
 		batch := index.IDs[start:min(start+policy.PageSize, len(index.IDs))]
-		wanted := make([]string, len(batch))
-		for i, id := range batch {
-			wanted[i] = strconv.FormatInt(id, 10)
-		}
-		query.Set("objectIds", strings.Join(wanted, ","))
-		var page arcGISPage
-		if err := h.arcGISRequest(ctx, endpoint, query, policy.MaxPageBytes, &page); err != nil {
+		page, size, err := h.arcGISFeaturePage(ctx, endpoint, query, batch, policy.MaxPageBytes)
+		if err != nil {
 			return err
 		}
+		// Reuse the smaller size for the rest of this selection.
+		policy.PageSize = size
+		batch = batch[:size]
 		if err := verifyArcGISPage(page, index.ObjectIDField, batch); err != nil {
 			return err
 		}
@@ -183,9 +183,29 @@ func (h *HTTP) writeArcGIS(ctx context.Context, endpoint *url.URL, query url.Val
 				return err
 			}
 		}
+		start += size
 	}
 	_, err := io.WriteString(writer, "]}")
 	return err
+}
+
+// Retry only oversized feature pages. Keep the unconsumed IDs in the
+// caller's sorted index and never relax the byte limit for a single feature.
+func (h *HTTP) arcGISFeaturePage(ctx context.Context, endpoint *url.URL, query url.Values, batch []int64, limit int64) (arcGISPage, int, error) {
+	wanted := make([]string, len(batch))
+	for i, id := range batch {
+		wanted[i] = strconv.FormatInt(id, 10)
+	}
+	for {
+		query.Set("objectIds", strings.Join(wanted, ","))
+		var page arcGISPage
+		err := h.arcGISRequest(ctx, endpoint, query, limit, &page)
+		var failure *Failure
+		if len(wanted) == 1 || !errors.As(err, &failure) || failure.Detail != "arcgis_page_limit" {
+			return page, len(wanted), err
+		}
+		wanted = wanted[:len(wanted)/2]
+	}
 }
 
 func verifyArcGISPage(page arcGISPage, idField string, batch []int64) error {
@@ -253,6 +273,7 @@ func (h *HTTP) arcGISRequestOnce(ctx context.Context, endpoint *url.URL, query u
 		return &Failure{Kind: InvalidRequest}
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Accept-Encoding", "gzip")
 	response, err := h.client.Do(request)
 	if err != nil {
 		return classify(ctx, err)
@@ -261,12 +282,9 @@ func (h *HTTP) arcGISRequestOnce(ctx context.Context, endpoint *url.URL, query u
 	if response.StatusCode != http.StatusOK {
 		return classifyStatus(response.StatusCode, response.Header.Get("Retry-After"))
 	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, maxBytes+1))
-	if err != nil {
-		return classify(ctx, err)
-	}
-	if int64(len(raw)) > maxBytes {
-		return &Failure{Kind: Incomplete, Detail: "arcgis_page_limit"}
+	raw, failure := readArcGISPage(ctx, response, maxBytes)
+	if failure != nil {
+		return failure
 	}
 	var provider struct {
 		Error *struct {
@@ -287,4 +305,38 @@ func (h *HTTP) arcGISRequestOnce(ctx context.Context, endpoint *url.URL, query u
 		return &Failure{Kind: InvalidResponse}
 	}
 	return nil
+}
+
+// Limit both the wire payload and the decoded JSON, including gzip streams
+// with large headers or concatenated members.
+func readArcGISPage(ctx context.Context, response *http.Response, maxBytes int64) (raw []byte, failure *Failure) {
+	encoded := &io.LimitedReader{R: response.Body, N: maxBytes + 1}
+	var body io.Reader = encoded
+	var err error
+	switch strings.ToLower(strings.TrimSpace(response.Header.Get("Content-Encoding"))) {
+	case "", "identity":
+	case "gzip":
+		var reader *gzip.Reader
+		reader, err = gzip.NewReader(encoded)
+		if err == nil {
+			defer closeResponse(reader, &failure)
+			body = reader
+		}
+	default:
+		return nil, &Failure{Kind: InvalidResponse}
+	}
+	if err == nil {
+		raw, err = io.ReadAll(io.LimitReader(body, maxBytes+1))
+	}
+	if encoded.N == 0 || int64(len(raw)) > maxBytes {
+		return nil, &Failure{Kind: Incomplete, Detail: "arcgis_page_limit"}
+	}
+	if err != nil {
+		var corrupt flate.CorruptInputError
+		if errors.Is(err, gzip.ErrChecksum) || errors.Is(err, gzip.ErrHeader) || errors.As(err, &corrupt) {
+			return nil, &Failure{Kind: InvalidResponse}
+		}
+		return nil, classify(ctx, err)
+	}
+	return raw, nil
 }

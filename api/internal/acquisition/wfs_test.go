@@ -90,6 +90,36 @@ func TestWFSLimitsAndFailures(t *testing.T) {
 	}
 }
 
+func TestWFSHitsRejectContradictoryCoverage(t *testing.T) {
+	const document = `<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs%s" xmlns:gml="http://www.opengis.net/gml" xmlns:vendor="urn:vendor" %s>%s</wfs:FeatureCollection>`
+	for _, tc := range []struct {
+		name, version, attrs, body string
+		want                       int
+		failure                    FailureKind
+	}{
+		{"empty", "", `numberOfFeatures="0"`, "", 0, EmptyCoverage},
+		{"bounded", "", `numberOfFeatures="2"`, `<gml:boundedBy><gml:Null>missing</gml:Null></gml:boundedBy>`, 2, ""},
+		{"matched", "/2.0", `numberMatched="2" numberReturned="0"`, "", 2, ""},
+		{"empty members", "", `numberOfFeatures="0"`, `<gml:featureMembers/>`, 0, EmptyCoverage},
+		{"vendor count", "", `vendor:numberOfFeatures="0"`, "", 0, InvalidResponse},
+		{"member", "", `numberOfFeatures="0"`, `<gml:featureMember><record/></gml:featureMember>`, 0, InvalidResponse},
+		{"members", "", `numberOfFeatures="0"`, `<gml:featureMembers><record/></gml:featureMembers>`, 0, InvalidResponse},
+		{"unexpected data", "/2.0", `numberMatched="2"`, `<wfs:member><record/></wfs:member>`, 0, InvalidResponse},
+		{"truncated", "/2.0", `numberMatched="0"`, `<wfs:truncatedResponse/>`, 0, InvalidResponse},
+		{"exception", "", `numberOfFeatures="0"`, `<ServiceExceptionReport/>`, 0, InvalidResponse},
+		{"returned", "/2.0", `numberMatched="0" numberReturned="1"`, "", 0, InvalidResponse},
+		{"nested collection", "", `numberOfFeatures="0"`, `<wfs:FeatureCollection numberOfFeatures="1"/>`, 0, InvalidResponse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := fmt.Sprintf(document, tc.version, tc.attrs, tc.body)
+			count, failure := wfsHits(t.Context(), strings.NewReader(body), 2)
+			if count != tc.want || (failure == nil) != (tc.failure == "") || failure != nil && failure.Kind != tc.failure {
+				t.Fatalf("got %d, %v, want %d, %q", count, failure, tc.want, tc.failure)
+			}
+		})
+	}
+}
+
 func TestWFSRetainsIdentityAcrossLongCommonPrefixes(t *testing.T) {
 	const root = `<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs" xmlns:gml="http://www.opengis.net/gml">`
 	const end = `</wfs:FeatureCollection>`
@@ -148,5 +178,31 @@ func TestWFSShorthandGML3(t *testing.T) {
 	_, err = client.AcquireWFS(t.Context(), provider.URL, WFSRequest{Version: "1.1.0", Layer: "mapunitpoly", BoundingBox: [4]float64{-86.64, 32.5, -86.639, 32.501}, MaxFeatures: 10, ShorthandBBox: true}, store)
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWFSSoilPolygonIdentity(t *testing.T) {
+	const root = `<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs" xmlns:gml="http://www.opengis.net/gml" xmlns:ms="http://mapserver.gis.umn.edu/mapserver">`
+	const end = `</wfs:FeatureCollection>`
+	member := func(body string) string {
+		return `<gml:featureMember><ms:mapunitpoly gml:id="mapunitpoly.128672">` + body + `</ms:mapunitpoly></gml:featureMember>`
+	}
+	key := func(n string) string { return "<ms:mupolygonkey>" + n + "</ms:mupolygonkey>" }
+	for _, tc := range []struct {
+		body string
+		ok   bool
+	}{
+		{key("361136930"), true}, {key("361136931"), false}, {"", false}, {key("123") + key("234"), false}, {key("0"), false}, {key("abc"), false}, {key("00012"), false}, {"<mupolygonkey>124</mupolygonkey>", false},
+	} {
+		body := root + member(key("361136931")) + member(tc.body) + end
+		if err := verifyWFSCollection(strings.NewReader(body), 2, true); (err == nil) != tc.ok {
+			t.Errorf("polygon %q: %v", tc.body, err)
+		}
+		if err := verifyFeatureCollection(strings.NewReader(body), 2); err == nil {
+			t.Fatal("ordinary WFS accepted duplicate GML IDs")
+		}
+	}
+	if !SoilPolygons("https://SDMDataAccess.sc.egov.usda.gov/Spatial/SDMWGS84Geographic.wfs", "mapunitpoly") || SoilPolygons("https://example.org/Spatial/SDMWGS84Geographic.wfs", "mapunitpoly") || SoilPolygons("https://sdmdataaccess.sc.egov.usda.gov/Spatial/SDMWGS84Geographic.wfs", "other") {
+		t.Fatal("wrong provider scope")
 	}
 }

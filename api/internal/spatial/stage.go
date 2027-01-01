@@ -39,6 +39,18 @@ type StageOptions struct {
 	Keep           map[string][]string
 	FieldMapping   map[string]string
 	PartitionScope int64
+	LargeFeatures  bool
+	SoilPolygons   bool
+}
+
+func featureScanner(r io.Reader, large bool) *bufio.Scanner {
+	limit := 16 << 20
+	if large {
+		limit = 64 << 20
+	}
+	line := bufio.NewScanner(r)
+	line.Buffer(make([]byte, 64<<10), limit)
+	return line
 }
 
 func Stage(ctx context.Context, pool *pgxpool.Pool, transformed io.Reader, options StageOptions) (int64, error) {
@@ -66,8 +78,7 @@ func Stage(ctx context.Context, pool *pgxpool.Pool, transformed io.Reader, optio
 	}); err != nil {
 		return 0, err
 	}
-	line := bufio.NewScanner(cancelReader{ctx: ctx, Reader: transformed})
-	line.Buffer(make([]byte, 64<<10), 16<<20)
+	line := featureScanner(cancelReader{ctx: ctx, Reader: transformed}, options.LargeFeatures)
 	rows := make([]spatialdb.CopyStagedFeaturesParams, 0, 256)
 	// Limit retained data as well as row count. A single complex polygon
 	// can approach the per-feature cap, even when the batch is nearly empty.
@@ -182,6 +193,17 @@ func stageFeature(data []byte, options StageOptions) (spatialdb.CopyStagedFeatur
 		var id string
 		if err := json.Unmarshal(byName["gml_id"], &id); err != nil || id == "" || len(id) > 1024 {
 			return spatialdb.CopyStagedFeaturesParams{}, false, ErrValidation
+		}
+		if options.SoilPolygons {
+			var key json.Number
+			if err := json.Unmarshal(byName["mupolygonkey"], &key); err != nil {
+				return spatialdb.CopyStagedFeaturesParams{}, false, ErrValidation
+			}
+			n, err := key.Int64()
+			if err != nil || n <= 0 {
+				return spatialdb.CopyStagedFeaturesParams{}, false, ErrValidation
+			}
+			id = key.String()
 		}
 		partition = pgtype.Int8{Int64: options.PartitionScope, Valid: true}
 		featureID = pgtype.Text{String: id, Valid: true}

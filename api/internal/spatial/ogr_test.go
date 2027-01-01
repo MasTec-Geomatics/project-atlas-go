@@ -95,7 +95,7 @@ func TestOGRAuthorityAxisOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	var output bytes.Buffer
-	if err := TransformAuthorityGML(t.Context(), bin, input, 4096, &output); err != nil {
+	if err := TransformGML(t.Context(), bin, input, 4096, &output, true, false); err != nil {
 		t.Fatal(err)
 	}
 	var f struct {

@@ -1,14 +1,19 @@
 package acquisition
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -187,5 +192,163 @@ func TestArcGISZeroRequiresMatchingIDResponse(t *testing.T) {
 				t.Errorf("unexpected index error: %v", err)
 			}
 		})
+	}
+}
+
+func TestArcGISPageSizeRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		failSingle bool
+	}{
+		{"fit smaller pages", false},
+		{"single feature exceeds cap", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var batches []string
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.FormValue("returnCountOnly") == "true":
+					_, _ = fmt.Fprint(w, `{"count":4}`)
+				case r.FormValue("returnIdsOnly") == "true":
+					_, _ = fmt.Fprint(w, `{"objectIdFieldName":"OBJECTID","objectIds":[4,2,1,3]}`)
+				default:
+					ids := r.FormValue("objectIds")
+					batches = append(batches, ids)
+					if !tc.failSingle && strings.Contains(ids, ",") || ids == "3,4" || tc.failSingle && ids == "4" {
+						_, _ = fmt.Fprintf(w, "%0513d", 0)
+						return
+					}
+					_, _ = fmt.Fprint(w, `{"geometryType":"esriGeometryPoint","spatialReference":{"wkid":4326},"fields":[{"name":"OBJECTID","type":"esriFieldTypeOID"}],"features":[`)
+					for i, id := range strings.Split(ids, ",") {
+						if i > 0 {
+							_, _ = fmt.Fprint(w, ",")
+						}
+						_, _ = fmt.Fprintf(w, `{"attributes":{"OBJECTID":%s},"geometry":{"x":1,"y":2}}`, id)
+					}
+					_, _ = fmt.Fprint(w, "]}")
+				}
+			}))
+			defer provider.Close()
+			root := t.TempDir()
+			store, err := artifact.New(root, 1<<20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = store.Close() }()
+			client := &HTTP{client: provider.Client(), policy: Policy{Attempts: 1}, validate: func(string) error { return nil }}
+			result, err := client.AcquireArcGIS(t.Context(), provider.URL+"/query", ArcGISPolicy{PageSize: 2, MaxFeatures: 4, MaxPageBytes: 512}, store)
+			provider.Close()
+			want := []string{"1,2", "1", "2", "3", "4"}
+			if tc.failSingle {
+				want = []string{"1,2", "3,4", "3", "4"}
+			}
+			if !slices.Equal(batches, want) {
+				t.Fatalf("unexpected batches: %q, err: %v", batches, err)
+			}
+			if tc.failSingle {
+				var failure *Failure
+				if !errors.As(err, &failure) || failure.Detail != "arcgis_page_limit" {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if paths, e := filepath.Glob(filepath.Join(root, "*")); e != nil || len(paths) != 0 {
+					t.Fatal("partial download retained", paths, e)
+				}
+				return
+			}
+			if err != nil || result.Features != 4 {
+				t.Fatalf("unexpected result: %+v %v", result, err)
+			}
+			file, err := store.OpenVerified(t.Context(), result.Artifact)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = file.Close() }()
+			var page arcGISPage
+			if err := json.NewDecoder(file).Decode(&page); err != nil {
+				t.Fatal(err)
+			}
+			if err := verifyArcGISPage(page, "OBJECTID", []int64{1, 2, 3, 4}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestArcGISCompressedPageLimits(t *testing.T) {
+	const data = `{"count":17}`
+	for _, tc := range []struct {
+		name, encoding, body string
+		corrupt              bool
+		want                 FailureKind
+	}{
+		{"gzip", "gzip", data, false, ""},
+		{"unsupported", "br", data, false, InvalidResponse},
+		{"checksum", "gzip", data, true, InvalidResponse},
+		{"inflated", "gzip", strings.Repeat(" ", 600) + data, false, Incomplete},
+		{"identity", "identity", data, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Accept-Encoding") != "gzip" {
+					t.Error("request did not negotiate gzip")
+				}
+				w.Header().Set("Content-Encoding", tc.encoding)
+				if tc.encoding != "gzip" {
+					_, _ = io.WriteString(w, tc.body)
+					return
+				}
+				var b bytes.Buffer
+				compressed := gzip.NewWriter(&b)
+				if _, err := io.WriteString(compressed, tc.body); err != nil {
+					t.Error(err)
+				}
+				if err := compressed.Close(); err != nil {
+					t.Error(err)
+				}
+				if tc.corrupt {
+					b.Bytes()[b.Len()-1] ^= 1
+				}
+				_, _ = w.Write(b.Bytes())
+			}))
+			defer server.Close()
+			client := &HTTP{client: server.Client()}
+			client.client.Transport = &http.Transport{DisableCompression: true}
+			defer client.Close()
+			endpoint, err := url.Parse(server.URL + "/query")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result struct{ Count int }
+			failure := client.arcGISRequestOnce(t.Context(), endpoint, url.Values{}, 512, &result)
+			if tc.want == "" {
+				if failure != nil || result.Count != 17 {
+					t.Fatalf("got %+v, %v", result, failure)
+				}
+			} else if failure == nil || failure.Kind != tc.want || result.Count != 0 {
+				t.Fatalf("got %+v, %v", result, failure)
+			}
+		})
+	}
+}
+
+func TestArcGISRateLimitWithoutRetryAfter(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusTooManyRequests} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, `{"error":{"code":429}}`)
+		}))
+		var saved time.Duration
+		h := (&HTTP{client: server.Client()}).WithPermit(func(context.Context) (func(time.Duration) error, error) {
+			return func(delay time.Duration) error { saved = delay; return nil }, nil
+		})
+		endpoint, err := url.Parse(server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		failure := h.arcGISRequestOnce(t.Context(), endpoint, url.Values{}, 512, new(any))
+		server.Close()
+		if failure == nil || failure.Kind != RateLimited || !failure.Retryable || failure.RetryAfter != time.Minute || saved != time.Minute {
+			t.Errorf("status %d failure %+v shared delay %s", status, failure, saved)
+		}
 	}
 }

@@ -97,6 +97,7 @@ func (p *Pipeline) Close() {
 
 type source struct {
 	optionalLayer    bool
+	largeFeatures    bool
 	makeValid        bool
 	extent           *spatial.Extent
 	wfsShorthandBBox bool
@@ -147,7 +148,7 @@ func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Pu
 			item.part = fmt.Sprintf("%s:%v", item.part, *extent)
 		}
 		if err := p.prepareSource(ctx, run, item); err != nil {
-			if errors.Is(err, errEmptyArcGIS) {
+			if errors.Is(err, errVerifiedEmpty) {
 				if len(planned) != 1 {
 					return nil, &acquisition.Failure{Kind: acquisition.EmptyCoverage}
 				}
@@ -181,14 +182,49 @@ func (p *Pipeline) Prepare(ctx context.Context, run execution.Run) (execution.Pu
 					return struct{}{}, nil, err
 				}
 			}
-			if empty {
+			if err := confirmWFSPartitions(ctx, tx, run.State, planned); err != nil {
+				return struct{}{}, nil, err
+			}
+			var publishErr error
+			if !empty {
+				publishErr = spatial.PublishState(ctx, tx, run.ID, run.Attempt)
+			}
+			if empty || errors.Is(publishErr, spatial.ErrOutsideCoverage) {
 				// No replacement or publication record: a prior slice remains untouched.
 				return struct{}{}, metadata{"empty": true, "publication": "skipped"}, nil
 			}
-			return struct{}{}, nil, spatial.PublishState(ctx, tx, run.ID, run.Attempt)
+			return struct{}{}, nil, publishErr
 		})
 		return err
 	}, nil
+}
+
+type providerPolicy struct {
+	RepairEndpoints           []string `json:"arcgis_make_valid_endpoints"`
+	LargeFeatureEndpoints     []string `json:"arcgis_large_feature_endpoints"`
+	AllowedHosts              []string `json:"allowed_hosts"`
+	MinSpacingMillis          int64    `json:"minimum_spacing_millis"`
+	USFWSHabitatLargeFeatures bool     `json:"usfws_habitat_large_features"`
+	USPVDBMakeValid           bool     `json:"uspvdb_make_valid"`
+	FAAClassAirspaceMakeValid bool     `json:"faa_class_airspace_make_valid"`
+	FEMANFHLMakeValid         bool     `json:"fema_nfhl_make_valid"`
+	SoilRepair                bool     `json:"soil_polygons_make_valid"`
+	WFSShorthandBBox          bool     `json:"wfs_shorthand_bbox"`
+}
+
+func (p providerPolicy) geometryOptions(config registry.Config) (repair, large bool) {
+	if config.Adapter == registry.WFS {
+		return p.SoilRepair && acquisition.SoilPolygons(config.Endpoint, config.Layer), false
+	}
+	if config.Adapter != registry.ArcGIS {
+		return p.USPVDBMakeValid && isSolarArchive(config), false
+	}
+	path, _, _ := strings.Cut(config.Endpoint, "?")
+	repair = slices.Contains(p.RepairEndpoints, path) ||
+		p.FAAClassAirspaceMakeValid && path == "https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/Class_Airspace/FeatureServer/0/query" ||
+		p.FEMANFHLMakeValid && path == "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28/query"
+	large = slices.Contains(p.LargeFeatureEndpoints, path) || p.USFWSHabitatLargeFeatures && habitatLayer(config)
+	return repair, large
 }
 
 func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error) {
@@ -207,12 +243,7 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 		if config.Adapter != registry.DirectHTTP && config.Adapter != registry.ArcGIS && config.Adapter != registry.GoAnywhere && config.Adapter != registry.WFS {
 			return nil, errors.New("source adapter is not enabled for worker processing")
 		}
-		var policy struct {
-			AllowedHosts      []string `json:"allowed_hosts"`
-			MinSpacingMillis  int64    `json:"minimum_spacing_millis"`
-			FEMANFHLMakeValid bool     `json:"fema_nfhl_make_valid"`
-			WFSShorthandBBox  bool     `json:"wfs_shorthand_bbox"`
-		}
+		var policy providerPolicy
 		if err := json.Unmarshal(revision.RequestPolicy, &policy); err != nil || len(policy.AllowedHosts) == 0 || policy.MinSpacingMillis < 0 || policy.MinSpacingMillis > 60000 {
 			return nil, errors.New("invalid source provider policy")
 		}
@@ -221,14 +252,15 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 			if err != nil {
 				return nil, err
 			}
-			partitions, err := p.partitions(ctx, run.State)
+			partitions, err := wfsPartitions(ctx, p.pool, run.State)
 			if err != nil {
 				return nil, err
 			}
+			repair, _ := policy.geometryOptions(resolved)
 			for _, bounds := range partitions {
 				result = append(result, source{
 					revision: revision.RevisionID, id: revision.SourceID, provider: revision.ProviderID,
-					ordinal: int32(len(result) + 1), config: resolved, hosts: policy.AllowedHosts, bounds: &bounds, wfsShorthandBBox: policy.WFSShorthandBBox,
+					ordinal: int32(len(result) + 1), config: resolved, hosts: policy.AllowedHosts, bounds: &bounds, makeValid: repair, wfsShorthandBBox: policy.WFSShorthandBBox,
 					part:       fmt.Sprintf("wfs:%g:%g:%g:%g", bounds[0], bounds[1], bounds[2], bounds[3]),
 					minSpacing: time.Duration(max(policy.MinSpacingMillis, 1000)) * time.Millisecond,
 				})
@@ -253,11 +285,11 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 			if err != nil {
 				return nil, err
 			}
+			repair, large := policy.geometryOptions(resolved)
 			result = append(result, source{
 				revision: revision.RevisionID, id: revision.SourceID, provider: revision.ProviderID,
 				ordinal: int32(len(result) + 1), config: resolved, hosts: policy.AllowedHosts, part: part, optionalLayer: listed,
-				makeValid: policy.FEMANFHLMakeValid && resolved.Adapter == registry.ArcGIS &&
-					strings.HasPrefix(resolved.Endpoint, "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28/query?"),
+				largeFeatures: large, makeValid: repair,
 				minSpacing: time.Duration(max(policy.MinSpacingMillis, 1000)) * time.Millisecond,
 			})
 		}
@@ -265,7 +297,7 @@ func (p *Pipeline) plan(ctx context.Context, run execution.Run) ([]source, error
 	return result, nil
 }
 
-var errEmptyArcGIS = errors.New("verified empty ArcGIS selection")
+var errVerifiedEmpty = errors.New("verified empty selection")
 
 func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item source) error {
 	lease, err := p.leaseResource(ctx, item)
@@ -286,7 +318,7 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 	}
 	if download.empty {
 		if item.config.Adapter == registry.ArcGIS {
-			return errEmptyArcGIS
+			return errVerifiedEmpty
 		}
 		return nil
 	}
@@ -342,7 +374,7 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 		return err
 	}
 	lease.releaseTransfer()
-	_, err = stage(ctx, p, q, run, item, "stage", func(ctx context.Context, progress *stageProgress) (int64, metadata, error) {
+	count, err := stage(ctx, p, q, run, item, "stage", func(ctx context.Context, progress *stageProgress) (int64, metadata, error) {
 		var partitionScope int64
 		if item.bounds != nil {
 			partitionScope = item.revision
@@ -354,13 +386,22 @@ func (p *Pipeline) prepareSource(ctx context.Context, run execution.Run, item so
 		staged := io.TeeReader(transformed, progress.staging(info.Size()))
 		rows, err := spatial.Stage(ctx, p.pool, staged, spatial.StageOptions{
 			ExecutionID: run.ID, Attempt: run.Attempt, SourceOrdinal: item.ordinal,
-			ClipToState: item.config.ClipToState, Keep: item.config.Keep, FieldMapping: item.config.FieldMapping, PartitionScope: partitionScope,
+			ClipToState: item.config.ClipToState, Keep: item.config.Keep, FieldMapping: item.config.FieldMapping, PartitionScope: partitionScope, LargeFeatures: item.largeFeatures,
+			SoilPolygons: item.bounds != nil && acquisition.SoilPolygons(item.config.Endpoint, item.config.Layer),
 		})
 		if err == nil {
 			progress.copying(100, 100)
 		}
 		return rows, metadata{"rows": rows}, err
 	})
+	if err == nil && count == 0 && item.extent != nil && isSolarArchive(item.config) && len(item.config.Keep) == 1 && slices.Equal(item.config.Keep["p_state"], []string{run.State}) {
+		if _, err := transformed.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		if solarStateAbsent(ctx, transformed, run.State) {
+			return errVerifiedEmpty
+		}
+	}
 	return err
 }
 
@@ -487,6 +528,7 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 	if _, err := file.ReadAt(magic[:], 0); err != nil {
 		return nil, err
 	}
+	batchArcGIS := config.Adapter == registry.ArcGIS && size > spatial.ArcGISBatchBytes && layer == ""
 	var dataset string
 	if string(magic[:2]) == "PK" {
 		names, err := spatial.ExtractZIPWithProgress(ctx, file, size, directory, spatial.ZipLimits{Entries: p.limits.ArchiveFiles, Bytes: p.limits.ExtractBytes}, progress.bytes)
@@ -508,7 +550,7 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 			return nil, err
 		}
 		dataset = filepath.Join(directory, filepath.FromSlash(selected))
-	} else {
+	} else if !batchArcGIS {
 		extension := map[string]string{"ESRIJSON": ".json", "GeoJSON": ".geojson", "GPKG": ".gpkg", "FlatGeobuf": ".fgb", "OSM": ".pbf", "GML": ".gml"}
 		if extension[driver] == "" {
 			return nil, errors.New("source requires an archive")
@@ -526,8 +568,13 @@ func (p *Pipeline) transform(ctx context.Context, directory string, file *os.Fil
 	counter := &byteCounter{report: progress.transforming}
 	// Go must observe every feature write error before publication.
 	sink := io.MultiWriter(output, counter)
-	if item.wfsShorthandBBox {
-		err = spatial.TransformAuthorityGML(ctx, p.limits.OGRBinary, dataset, p.limits.FeatureBytes, sink)
+	if batchArcGIS {
+		err = spatial.TransformArcGISBatches(ctx, p.limits.OGRBinary, directory, file, size, p.limits.FeatureBytes, sink, item.makeValid)
+	} else if isSolarArchive(config) {
+		// Read all states so an empty p_state selection can be independently checked.
+		err = spatial.TransformSolarArchive(ctx, p.limits.OGRBinary, dataset, p.limits.FeatureBytes, sink, item.makeValid)
+	} else if item.wfsShorthandBBox || config.Adapter == registry.WFS && item.makeValid {
+		err = spatial.TransformGML(ctx, p.limits.OGRBinary, dataset, p.limits.FeatureBytes, sink, item.wfsShorthandBBox, item.makeValid)
 	} else if item.makeValid {
 		err = spatial.TransformArcGISValid(ctx, p.limits.OGRBinary, dataset, p.limits.FeatureBytes, sink, extent)
 	} else {
@@ -633,12 +680,39 @@ func (p *Pipeline) counties(ctx context.Context, state string) ([]string, error)
 	return counties, nil
 }
 
-func (p *Pipeline) partitions(ctx context.Context, state string) ([][4]float64, error) {
+// A new outline can cover additional cells without changing its extent.
+// Hold the same shared lock as spatial.Extent.Confirm through publication.
+func confirmWFSPartitions(ctx context.Context, tx pgx.Tx, state string, planned []source) error {
+	byRevision := make(map[int64][][4]float64)
+	for _, item := range planned {
+		if item.bounds != nil {
+			byRevision[item.revision] = append(byRevision[item.revision], *item.bounds)
+		}
+	}
+	if len(byRevision) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock_shared(hashtext('boundaries.states'))"); err != nil {
+		return err
+	}
+	current, err := wfsPartitions(ctx, tx, state)
+	if err != nil {
+		return err
+	}
+	for _, cells := range byRevision {
+		if !slices.Equal(cells, current) {
+			return fmt.Errorf("%w: state WFS partitions changed during acquisition", spatial.ErrValidation)
+		}
+	}
+	return nil
+}
+
+func wfsPartitions(ctx context.Context, db pipelinedb.DBTX, state string) ([][4]float64, error) {
 	// Use the published state boundary and a bounded grid. Each half-degree
 	// square is under the inherited soil provider’s documented area cap.
 	// Alaska needs more than 1,500 cells. Fetch one extra to detect overflow.
 	const maxPartitions = 2048
-	rows, err := p.pool.Query(ctx, `
+	rows, err := db.Query(ctx, `
         WITH outline AS (
 		    SELECT ST_Union(geom) AS geom FROM boundaries.states WHERE state=$1
 		)
@@ -667,4 +741,11 @@ func (p *Pipeline) partitions(ctx context.Context, state string) ([][4]float64, 
 		return nil, errors.New("state outline does not yield a bounded WFS partition plan")
 	}
 	return out, nil
+}
+
+// The habitat flag is restricted to these two layers on the shared host.
+func habitatLayer(c registry.Config) bool {
+	const prefix = "https://services.arcgis.com/QVENGdaPbd4LUkLV/arcgis/rest/services/USFWS_Critical_Habitat/FeatureServer/"
+	path, _, _ := strings.Cut(c.Endpoint, "?")
+	return c.Adapter == registry.ArcGIS && (path == prefix+"0/query" || path == prefix+"2/query")
 }

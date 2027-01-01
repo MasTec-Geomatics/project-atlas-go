@@ -265,6 +265,11 @@ func classifyStatus(status int, header string) *Failure {
 	}
 	if failure.Retryable {
 		failure.RetryAfter = retryAfter(header, time.Now())
+		// Without a provider delay, a queued batch would immediately send
+		// the next state to the same throttled host. Share a bounded pause.
+		if failure.Kind == RateLimited && strings.TrimSpace(header) == "" {
+			failure.RetryAfter = time.Minute
+		}
 	}
 	return failure
 }

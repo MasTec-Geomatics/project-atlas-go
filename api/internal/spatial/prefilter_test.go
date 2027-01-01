@@ -2,6 +2,7 @@ package spatial
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -110,5 +111,38 @@ func TestOGRGeoPackageFilterAndEmptyGeometry(t *testing.T) {
 				t.Errorf("%s %s extra %q: %s", source.driver, tc.column, tc.extra, out.String())
 			}
 		}
+	}
+}
+
+func TestOGRShapefileEmptyEnvelopeRechecksSource(t *testing.T) {
+	bin, err := exec.LookPath("ogr2ogr")
+	if err != nil {
+		t.Skip("ogr2ogr is required")
+	}
+	dir := t.TempDir()
+	input := filepath.Join(dir, "input.geojson")
+	dataset := filepath.Join(dir, "faults.shp")
+	data := `{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"west"},"geometry":{"type":"Point","coordinates":[-119,36]}},{"type":"Feature","properties":{"name":"east"},"geometry":{"type":"Point","coordinates":[-80,38]}}]}`
+	if err := os.WriteFile(input, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.CommandContext(t.Context(), bin, "-f", "ESRI Shapefile", dataset, input).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	extent := Extent{-106, 25, -93, 37}
+	var out bytes.Buffer
+	transform := func(limit int64) error {
+		out.Reset()
+		return TransformInExtent(t.Context(), bin, dataset, "ESRI Shapefile", "faults", limit, &out, &extent, nil)
+	}
+	if err := transform(4096); err != nil || !strings.Contains(out.String(), "west") || !strings.Contains(out.String(), "east") {
+		t.Fatalf("empty prefilter lost source evidence: %v %s", err, out.String())
+	}
+	if err := transform(10); !errors.Is(err, ErrTransformSize) {
+		t.Fatalf("fallback lost byte limit: %v", err)
+	}
+	extent = Extent{-120, 35, -118, 37}
+	if err := transform(4096); err != nil || !strings.Contains(out.String(), "west") || strings.Contains(out.String(), "east") {
+		t.Fatalf("nonempty filter: %v %s", err, out.String())
 	}
 }

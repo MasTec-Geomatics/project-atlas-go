@@ -1,0 +1,283 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/acquisition"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/artifact"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/execution/executiondb"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/geography"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/pipeline"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+)
+
+// Use the merged proposals in place of the nine superseded definitions.
+// Only this disposable registry enables them. The school proposal is separate.
+func federalBatchSources(t *testing.T) []registry.LegacySource {
+	t.Helper()
+	root := os.Getenv("RESEARCH_ROOT")
+	f, err := os.Open(filepath.Join(root, "exports/atlas-sources.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	rows, err := csv.NewReader(f).ReadAll()
+	if err != nil || len(rows) == 0 {
+		t.Fatalf("seed mapping: %v", err)
+	}
+	columns := make(map[string]int)
+	for i, field := range rows[0] {
+		columns[field] = i
+	}
+	for _, field := range []string{"legacy_id", "area", "config"} {
+		if _, ok := columns[field]; !ok {
+			t.Fatal("missing column", field)
+		}
+	}
+	var sources []registry.LegacySource
+	index := make(map[string]int)
+	for _, row := range rows[1:] {
+		if row[columns["area"]] != "US" {
+			continue
+		}
+		var s registry.LegacySource
+		if err := json.Unmarshal([]byte(row[columns["config"]]), &s); err != nil {
+			t.Fatal(err)
+		}
+		s.ID, err = strconv.ParseInt(row[columns["legacy_id"]], 10, 64)
+		if err != nil || s.State != nil || !s.Enabled {
+			t.Fatal("invalid federal seed", s.Layer, err)
+		}
+		index[s.Layer] = len(sources)
+		sources = append(sources, s)
+	}
+	if len(index) != 24 || len(sources) != 24 {
+		t.Fatal("expected 24 distinct federal destinations")
+	}
+	replaced := make(map[string]bool)
+	for _, file := range []string{"exports/atlas-sources/federal.json", "federal/corrections.json"} {
+		b, err := os.ReadFile(filepath.Join(root, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var replacements []registry.LegacySource
+		if err := json.Unmarshal(b, &replacements); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range replacements {
+			if s.State != nil || s.Enabled || replaced[s.Layer] {
+				t.Fatal("unexpected federal proposal", s.Layer)
+			}
+			if s.Layer == "boundaries.unified_school_districts" {
+				continue
+			}
+			i, ok := index[s.Layer]
+			if !ok {
+				t.Fatal("missing federal seed", s.Layer)
+			}
+			s.ID, s.Enabled = sources[i].ID, true
+			sources[i], replaced[s.Layer] = s, true
+		}
+	}
+	if len(replaced) != 9 {
+		t.Fatal("expected nine replacements")
+	}
+	return sources
+}
+
+func TestFederalAllStatesBatch(t *testing.T) {
+	sources := federalBatchSources(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	container, err := postgres.Run(ctx, "postgis/postgis:18-3.6", postgres.WithDatabase("reference"), postgres.BasicWaitStrategies())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 20*time.Second)
+		defer stop()
+		if err := container.Terminate(cleanup); err != nil {
+			t.Error(err)
+		}
+	}()
+	dsn, err := container.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.Up(ctx, migrations.Reference, dsn); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := registry.NewStore(pool).ImportLegacy(ctx, "federal-check", sources); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(os.Getenv("RESEARCH_ROOT"), "federal", "verification-policies.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var policies map[string]json.RawMessage
+	if err := json.Unmarshal(data, &policies); err != nil {
+		t.Fatal(err)
+	}
+	for host, policy := range policies {
+		result, err := pool.Exec(ctx, `UPDATE atlas_etl.providers SET request_policy=request_policy||$1::jsonb WHERE request_policy->'allowed_hosts' ? $2`, policy, host)
+		if err != nil || result.RowsAffected() != 1 {
+			t.Fatalf("provider %s: expected one update, got %d: %v", host, result.RowsAffected(), err)
+		}
+	}
+	var pairs []LoadRequest
+	for _, s := range sources {
+		for _, st := range geography.States() {
+			pairs = append(pairs, LoadRequest{Layer: s.Layer, State: st.Code, FederalOnly: new(true)})
+		}
+	}
+	const expected = 24 * 51
+	q := executiondb.New(pool)
+	batch, accepted, problems, err := validateBatch(ctx, q, pairs)
+	if err != nil || len(problems) != 0 || len(batch) != expected || len(accepted) != expected {
+		t.Fatalf("batch: %d accepted: %d problems: %v err: %v", len(batch), len(accepted), problems, err)
+	}
+	queue, err := execution.New(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := queue.SubmitValidated(ctx, "federal-check", batch, validateLoadSource)
+	if err != nil || len(ids) != expected {
+		t.Fatalf("submission: %d jobs: %v", len(ids), err)
+	}
+	rows, err := pool.Query(ctx, `SELECT state, configuration_snapshot->'sources'->0->'configuration'
+		FROM atlas_etl.executions WHERE id=ANY($1) AND federal_only AND status='queued'
+		AND job_id IS NOT NULL AND jsonb_array_length(configuration_snapshot->'sources')=1`, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var state string
+		var cfg registry.Config
+		if err := rows.Scan(&state, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cfg.Resolve(state, ""); err != nil {
+			t.Fatalf("resolve %s: %v", state, err)
+		}
+		n++
+	}
+	if rows.Err() != nil || n != expected {
+		t.Fatalf("verified %d single-source jobs: %v", n, rows.Err())
+	}
+	t.Logf("validated %d federal selections in one transaction, before worker execution", n)
+	if os.Getenv("FEDERAL_LIVE") == "true" {
+		verifyFederalPublications(t, ctx, pool, ids)
+	}
+}
+
+// Only run with explicit opt-in. Match atlas-worker defaults but process one
+// execution at a time. Never use an environment-supplied database or cache.
+func verifyFederalPublications(t *testing.T, ctx context.Context, pool *pgxpool.Pool, ids []int64) {
+	t.Helper()
+	gdal, err := exec.LookPath("ogr2ogr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := artifact.New(t.TempDir(), 16<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer files.Close()
+	logger := slog.Default()
+	processor, err := pipeline.New(ctx, pool, files, logger, pipeline.Limits{
+		ArtifactRetention: 7 * 24 * time.Hour, ArtifactCacheBytes: 64 << 30,
+		WorkDir: t.TempDir(), OGRBinary: gdal, ExtractBytes: 32 << 30, FeatureBytes: 16 << 30, ArchiveFiles: 10000,
+		ArcGIS: acquisition.ArcGISPolicy{PageSize: 100, MaxFeatures: 1_000_000, MaxPageBytes: 64 << 20},
+		HTTP:   acquisition.Policy{Attempts: 4, RequestTimeout: 2 * time.Hour, InitialBackoff: time.Second, MaxBackoff: 30 * time.Second, MaxRetryAfter: 2 * time.Minute},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer processor.Close()
+	worker, err := execution.NewWorker(pool, logger, 6*time.Hour, execution.LoadLimits{Total: 1, Heavy: 1, PerHost: 1}, processor.Prepare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		stop, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := worker.Stop(stop); err != nil {
+			t.Error(err)
+		}
+	}()
+	pending := ids
+	for len(pending) > 0 {
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(5 * time.Second):
+		}
+		rows, err := pool.Query(ctx, `SELECT e.id,d.publication_schema,d.publication_table,e.state,e.status,COALESCE(e.failure_category,''),COALESCE(p.row_count,0),
+ EXISTS(SELECT 1 FROM atlas_etl.stage_runs r WHERE r.execution_id=e.id AND stage='publish' AND r.status='succeeded' AND r.output->>'publication'='skipped' AND r.output->>'empty'='true')
+ FROM atlas_etl.executions e JOIN atlas_etl.datasets d ON d.id=e.dataset_id
+ LEFT JOIN atlas_etl.publications p ON p.execution_id=e.id
+ WHERE e.id=ANY($1) AND e.status IN ('succeeded','failed','canceled')`, pending)
+		if err != nil {
+			t.Fatal(err)
+		}
+		finished := make(map[int64]bool)
+		for rows.Next() {
+			var id, count int64
+			var schema, table, state, status, failure string
+			var empty bool
+			if err := rows.Scan(&id, &schema, &table, &state, &status, &failure, &count, &empty); err != nil {
+				t.Fatal(err)
+			}
+			finished[id] = true
+			layer := schema + "." + table
+			switch {
+			case status != "succeeded":
+				t.Errorf("%s %s %s %s", layer, state, status, failure)
+			case empty && count == 0:
+				t.Logf("%s %s verified empty", layer, state)
+			default:
+				var n, valid int64
+				query := "SELECT count(*),count(*) FILTER (WHERE ST_IsValid(geom) AND NOT ST_IsEmpty(geom) AND ST_SRID(geom)=4326) FROM " + pgx.Identifier{schema, table}.Sanitize() + " WHERE state=$1"
+				if err := pool.QueryRow(ctx, query, state).Scan(&n, &valid); err != nil || empty || n == 0 || valid != n || count != n {
+					t.Errorf("%s %s recorded %d, found %d, valid %d, error %v", layer, state, count, n, valid, err)
+					continue
+				}
+				t.Logf("%s %s published %d", layer, state, n)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		next := pending[:0]
+		for _, id := range pending {
+			if !finished[id] {
+				next = append(next, id)
+			}
+		}
+		pending = next
+	}
+}

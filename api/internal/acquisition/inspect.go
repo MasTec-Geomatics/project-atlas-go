@@ -43,7 +43,7 @@ func (h *HTTP) AcquireSample(ctx context.Context, source registry.Retrieval, max
 			"typeName": {source.Layer}, "maxFeatures": {"1"},
 		}.Encode()
 		sample, _, err := retry(ctx, h.policy, func() (artifact.Artifact, *Failure) {
-			return h.wfsFeatures(ctx, endpoint.String(), 1, store)
+			return h.wfsFeatures(ctx, endpoint.String(), 1, store, false)
 		})
 		return sample, err
 	default:

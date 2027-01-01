@@ -20,6 +20,7 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/migrations"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/pipeline/pipelinedb"
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/registry"
+	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/spatial"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -271,10 +272,51 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	partitions, err := pipeline.partitions(ctx, "TX")
+	partitions, err := wfsPartitions(ctx, pool, "TX")
 	if err != nil || len(partitions) < 4 || len(partitions) > 9 {
 		t.Fatalf("unexpected state WFS partitions: %v %v", partitions, err)
 	}
+	t.Run("WFS publication fences the grid even when state bounds stay fixed", func(t *testing.T) {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO boundaries.states VALUES ('RI',
+				ST_GeomFromText('POLYGON((0 0,1 0,1 0.5,0.5 0.5,0.5 1,0 1,0 0))',4326))
+		`); err != nil {
+			t.Fatal(err)
+		}
+		grid, err := wfsPartitions(ctx, tx, "RI")
+		if err != nil || len(grid) != 3 {
+			t.Fatalf("initial grid %v: %v", grid, err)
+		}
+		planned := []source{{revision: 1}}
+		for _, revision := range []int64{2, 3} {
+			for _, cell := range grid {
+				planned = append(planned, source{revision: revision, bounds: &cell})
+			}
+		}
+		if err := confirmWFSPartitions(ctx, tx, "RI", planned); err != nil {
+			t.Fatal(err)
+		}
+		var acquired bool
+		if err := pool.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(hashtext('boundaries.states'))").Scan(&acquired); err != nil || acquired {
+			t.Fatalf("state writer acquired lock during publication: %t, %v", acquired, err)
+		}
+		planned[1], planned[2] = planned[2], planned[1]
+		if err := confirmWFSPartitions(ctx, tx, "RI", planned); !errors.Is(err, spatial.ErrValidation) {
+			t.Fatalf("reordered first revision: %v", err)
+		}
+		planned[1], planned[2] = planned[2], planned[1]
+		if _, err := tx.Exec(ctx, "UPDATE boundaries.states SET geom=ST_MakeEnvelope(0,0,1,1,4326) WHERE state='RI'"); err != nil {
+			t.Fatal(err)
+		}
+		if err := confirmWFSPartitions(ctx, tx, "RI", planned); !errors.Is(err, spatial.ErrValidation) {
+			t.Fatalf("unfetched fourth cell: %v", err)
+		}
+	})
 	t.Run("bounded WFS coverage", func(t *testing.T) {
 		if _, err := pool.Exec(ctx, `INSERT INTO boundaries.states VALUES
  ('AL', ST_MakeEnvelope(-86.64,32.5,-86.639,32.501,4326)),
@@ -282,16 +324,16 @@ func TestWorkerReusesVerifiedArtifactAndPublishes(t *testing.T) {
  ('XX', ST_MakeEnvelope(-160,55,-120,70,4326))`); err != nil {
 			t.Fatal(err)
 		}
-		small, err := pipeline.partitions(ctx, "AL")
+		small, err := wfsPartitions(ctx, pool, "AL")
 		if err != nil || len(small) != 1 || small[0] != [4]float64{-86.64, 32.5, -86.639, 32.501} {
 			t.Fatalf("unexpected edge bounds %v %v", small, err)
 		}
-		alaska, err := pipeline.partitions(ctx, "AK")
+		alaska, err := wfsPartitions(ctx, pool, "AK")
 		if err != nil || len(alaska) != 1500 {
 			t.Fatalf("unexpected large plan %d %v", len(alaska), err)
 		}
 		var failure *acquisition.Failure
-		if _, err := pipeline.partitions(ctx, "XX"); !errors.As(err, &failure) || failure.Kind != acquisition.WFSPartitionLimit {
+		if _, err := wfsPartitions(ctx, pool, "XX"); !errors.As(err, &failure) || failure.Kind != acquisition.WFSPartitionLimit {
 			t.Fatalf("unexpected overflow %v", err)
 		}
 	})

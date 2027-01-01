@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,6 +14,9 @@ import (
 	"github.com/MasTec-Geomatics/project-atlas-go/api/internal/spatial/spatialdb"
 	"github.com/jackc/pgx/v5"
 )
+
+// ErrOutsideCoverage indicates valid federal features were all removed by the exact state clip.
+var ErrOutsideCoverage = errors.New("no overlap with state outline")
 
 func PublishState(ctx context.Context, tx pgx.Tx, executionID int64, attempt int32) error {
 	q := spatialdb.New(tx)
@@ -39,6 +43,11 @@ func PublishState(ctx context.Context, tx pgx.Tx, executionID int64, attempt int
 		clipOverride = new(registry.FederalClip(layer))
 	}
 	if err := prepareCandidate(ctx, tx, executionID, attempt, target.State, clipOverride); err != nil {
+		if errors.Is(err, ErrOutsideCoverage) {
+			if cleanupErr := q.ClearStagedExecution(ctx, spatialdb.ClearStagedExecutionParams{ExecutionID: executionID, Attempt: attempt}); cleanupErr != nil {
+				return cleanupErr
+			}
+		}
 		return err
 	}
 	table := pgx.Identifier{target.PublicationSchema, target.PublicationTable}.Sanitize()
@@ -182,6 +191,9 @@ func prepareCandidate(ctx context.Context, tx pgx.Tx, executionID int64, attempt
 		return err
 	}
 	if empty {
+		if clipOverride != nil && *clipOverride {
+			return ErrOutsideCoverage
+		}
 		return ErrEmptyResult
 	}
 	if invalid {

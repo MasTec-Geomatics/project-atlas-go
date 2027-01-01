@@ -228,6 +228,26 @@ func TestPublicationKeepsExistingSlicesAndRejectsInvalidGeometry(t *testing.T) {
 	if _, err := Stage(ctx, pool, strings.NewReader(strings.Replace(valid, `"optional":null`, `"optional":12`, 1)), options); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("valid federal candidates outside the outline leave the previous slice intact", func(t *testing.T) {
+		probe, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = probe.Rollback(ctx) }()
+		if _, err := probe.Exec(ctx, `UPDATE atlas_etl.executions SET federal_only=true WHERE id=2;
+ INSERT INTO boundaries.states VALUES ('OK',ST_MakeEnvelope(-101,34,-98,36,4326))`); err != nil {
+			t.Fatal(err)
+		}
+		if err := PublishState(ctx, probe, 2, 1); !errors.Is(err, ErrOutsideCoverage) {
+			t.Fatalf("expected verified no overlap, got %v", err)
+		}
+		var preserved bool
+		if err := probe.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM hydro.streams WHERE state='OK' AND label='keep')
+ AND NOT EXISTS(SELECT 1 FROM atlas_etl.publications WHERE execution_id=2)
+ AND NOT EXISTS(SELECT 1 FROM atlas_etl.staged_features WHERE execution_id=2 AND attempt=1)`).Scan(&preserved); err != nil || !preserved {
+			t.Fatalf("unexpected publication or staging state: %v", err)
+		}
+	})
 	t.Run("federal-only publication requires an outline and clips even when the source flag is false", func(t *testing.T) {
 		for _, outline := range []bool{false, true} {
 			func() {
